@@ -21,6 +21,8 @@ export const CODE_SERVER_TOOLS = ["read_code", "search_code", "find_files", "lis
 
 const MAX_FILES = 100_000;
 const MAX_READ_BYTES = 5_000_000;
+/** read_code reads in pages, so a big file such as a huge pull request's saved diff can still be read. */
+const MAX_PAGED_BYTES = 50_000_000;
 const MAX_SEARCH_BYTES = 1_000_000;
 const MAX_LINE = 2_000;
 const READ_LINES = 400;
@@ -163,7 +165,7 @@ function readCode(roots: string[], args: Record<string, unknown>): string {
   const file = place(roots, args.path);
   const info = statSync(file);
   if (info.isDirectory()) throw new ToolError(`${shown(roots, file)} is a folder: use list_folder.`);
-  if (info.size > MAX_READ_BYTES) throw new ToolError(`${shown(roots, file)} is larger than ${MAX_READ_BYTES / 1_000_000} MB.`);
+  if (info.size > MAX_PAGED_BYTES) throw new ToolError(`${shown(roots, file)} is larger than ${MAX_PAGED_BYTES / 1_000_000} MB.`);
   if (looksBinary(file)) return `${shown(roots, file)} is a binary file.`;
   return numbered(readFileSync(file, "utf8"), args.offset, args.limit, shown(roots, file));
 }
@@ -202,15 +204,20 @@ function searchCode(roots: string[], args: Record<string, unknown>): string {
       continue;
     }
     const lines = text.split("\n");
+    const line = (j: number, hit: boolean) => `${rel}${hit ? ":" : "-"}${j + 1}${hit ? ":" : "-"}${cut(lines[j]!)}`;
+    // Where each line of this file went in the output, so a line first shown as context can become a match.
+    const at = new Map<number, number>();
     let last = -1;
     for (let i = 0; i < lines.length; i++) {
       // Very long lines, like minified code, are searched in part, so one can't hold the search up.
       if (!re.test(lines[i]!.slice(0, 4 * MAX_LINE))) continue;
       const from = Math.max(0, i - context, last + 1);
       if (context && out.length && from > last + 1) out.push("--");
+      const shownBefore = at.get(i);
+      if (shownBefore !== undefined) out[shownBefore] = line(i, true);
       for (let j = from; j <= Math.min(lines.length - 1, i + context); j++) {
-        if (j <= last) continue;
-        out.push(`${rel}${j === i ? ":" : "-"}${j + 1}${j === i ? ":" : "-"}${cut(lines[j]!)}`);
+        at.set(j, out.length);
+        out.push(line(j, j === i));
         last = j;
       }
       found++;
@@ -221,8 +228,9 @@ function searchCode(roots: string[], args: Record<string, unknown>): string {
     }
     if (stopped) break;
   }
-  if (!found) return `No matches for /${args.pattern}/${glob ? ` in files matching ${glob}` : ""}.`;
   const notes = [stopped ? `[stopped early: ${stopped}]` : "", listing.cut ? `[only the first ${MAX_FILES} files were searched]` : ""].filter(Boolean);
+  // A search that stopped early found nothing in what it read: it says so, not that nothing is there.
+  if (!found) return [`No matches for /${args.pattern}/${glob ? ` in files matching ${glob}` : ""}${notes.length ? " in the files searched" : ""}.`, ...notes].join("\n");
   return [...out, ...notes].join("\n");
 }
 

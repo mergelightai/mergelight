@@ -59,7 +59,7 @@ export interface ModelResult {
 export const TOOLING: Record<ProviderName, "shell" | "files"> = { codex: "shell", claude: "files", antigravity: "files" };
 
 /** With file tools only: what the prompts call them, and what was taken out of the checkout first. */
-export const FILE_TOOLS: Record<ProviderName, { all: string; read: string; removed: string }> = {
+export const FILE_TOOLS: Record<ProviderName, { all: string; read: string; removed: string; base?: string }> = {
   codex: { all: "", read: "", removed: "" },
   claude: { all: "the Read, Grep and Glob tools", read: "the Read tool", removed: "The folders .agents/skills and .codex/skills were removed from it" },
   antigravity: {
@@ -67,6 +67,7 @@ export const FILE_TOOLS: Record<ProviderName, { all: string; read: string; remov
     // MCP server, reads and searches instead (src/mcp/code-server.ts).
     all: "the mergelight_code tools: read_code reads a file with line numbers, search_code searches contents with a regular expression, find_files finds files by a glob, list_folder lists a folder, and read_file_at_commit shows a file as the merge base had it",
     read: "the read_code tool",
+    base: "the read_file_at_commit tool",
     removed: "The folders .agents, .agent, .gemini, .antigravity and .codex/skills, and every AGENTS.md and GEMINI.md, were removed from it",
   },
 };

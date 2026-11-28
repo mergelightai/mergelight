@@ -1,10 +1,10 @@
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CODE_SERVER_NAME, CODE_SERVER_TOOLS } from "../mcp/code-server.js";
 import { run } from "../run.js";
+import { agyHomes, tokensIn } from "./agy-login.js";
 import { agentEnv, LimitError, LoginError, scrubSecrets } from "./codex.js";
 import type { ModelOptions, ModelResult } from "./index.js";
 
@@ -38,9 +38,13 @@ export const AGY_TOKEN_FILE = join(".gemini", "antigravity-cli", "antigravity-oa
  */
 export const AGY_READ_TOOLS = ["view_file", "read_file", "grep_search", "find_by_name", "list_dir", "finish"];
 
-/** Folder and file names agy reads instructions, hooks, MCP servers, skills or rules from. */
+/**
+ * Folder and file names agy reads instructions, hooks, MCP servers, skills or rules from, in lower case.
+ * Names are compared in lower case: a Mac's disk ignores case, so agy opening .agents/mcp_config.json
+ * there would read a .AGENTS folder the pull request shipped.
+ */
 const AGY_FOLDERS = new Set([".agents", ".agent", ".gemini", ".antigravity"]);
-const AGY_FILES = new Set(["AGENTS.md", "GEMINI.md"]);
+const AGY_FILES = new Set(["agents.md", "gemini.md"]);
 
 /**
  * Removes, anywhere in the checkout, what agy would take orders from: .agents, .agent, .gemini and
@@ -61,7 +65,8 @@ export function removeAgyFiles(checkout: string): void {
       const path = join(dir, name);
       const kind = lstatSync(path, { throwIfNoEntry: false });
       if (!kind) continue;
-      if (AGY_FOLDERS.has(name) || AGY_FILES.has(name)) {
+      const lower = name.toLowerCase();
+      if (AGY_FOLDERS.has(lower) || AGY_FILES.has(lower)) {
         rmSync(path, { recursive: kind.isDirectory() && !kind.isSymbolicLink(), force: true });
         continue;
       }
@@ -217,33 +222,18 @@ export function agyResult(stdout: string): AgyResult | null {
   return found;
 }
 
-/** Every string inside a login file, such as its access and refresh tokens. Nothing when it isn't JSON. */
-export function tokensIn(login: string | undefined): string[] {
-  if (!login) return [];
-  const found: string[] = [];
-  const walk = (v: unknown) => {
-    if (typeof v === "string") found.push(v);
-    else if (v && typeof v === "object") Object.values(v).forEach(walk);
-  };
-  try {
-    walk(JSON.parse(login));
-  } catch {
-    return [];
-  }
-  return found;
-}
-
-/** The name of a run's home folder: this, then the six characters mkdtemp adds. */
-const HOME_PREFIX = "mergelight-agy-";
+/** The name of a run's home folder, inside agyHomes(): this, then the six characters mkdtemp adds. */
+const HOME_PREFIX = "home-";
 /** A home folder older than this belongs to a run that was killed: no run lasts this long. */
 const STALE_MS = 6 * 60 * 60_000;
 
 /**
- * Where a run's home folder goes. In GitHub Actions, the runner's own temp folder, which it empties
- * after every job, also on a self-hosted runner, so a job that is cancelled leaves no login behind.
+ * Where a run's home folder goes: one folder for all of them (agyHomes), which Codex's commands can't
+ * read when Codex reviews or checks in the same run. In GitHub Actions it is in the runner's own temp
+ * folder, which the runner empties after every job, so a job that is cancelled leaves no login behind.
  */
 export function homeBase(env: NodeJS.ProcessEnv = process.env): string {
-  return env.RUNNER_TEMP || tmpdir();
+  return agyHomes(env);
 }
 
 /**
@@ -260,8 +250,13 @@ export function sweepStaleHomes(base: string, now = Date.now()): void {
   for (const name of names) {
     if (!new RegExp(`^${HOME_PREFIX}[A-Za-z0-9]{6}$`).test(name)) continue;
     const path = join(base, name);
-    const kind = lstatSync(path, { throwIfNoEntry: false });
-    if (kind?.isDirectory() && !kind.isSymbolicLink() && now - kind.mtimeMs > STALE_MS) rmSync(path, { recursive: true, force: true });
+    // One that can't be removed, such as another user's, is left: it never stops this run.
+    try {
+      const kind = lstatSync(path, { throwIfNoEntry: false });
+      if (kind?.isDirectory() && !kind.isSymbolicLink() && now - kind.mtimeMs > STALE_MS) rmSync(path, { recursive: true, force: true });
+    } catch {
+      // Left as it is.
+    }
   }
 }
 
@@ -275,6 +270,7 @@ export async function runAntigravity(opts: ModelOptions): Promise<ModelResult> {
 
   removeAgyFiles(opts.cwd);
   const base = homeBase();
+  mkdirSync(base, { recursive: true, mode: 0o700 });
   sweepStaleHomes(base);
   const home = mkdtempSync(join(base, HOME_PREFIX));
   try {

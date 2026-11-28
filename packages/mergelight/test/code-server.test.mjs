@@ -53,6 +53,11 @@ test("search_code finds matches with context, and can be limited to a folder or 
   assert.match(await tools.search_code({ pattern: "nowhere-to-be-found" }), /No matches/);
   assert.match(await tools.search_code({ query: "too much" }), /refund\.ts:2:/, "the pattern under another name");
   await assert.rejects(tools.search_code({ pattern: "(" }), /isn't a valid regular expression/);
+  // Lines 2 and 3 of refund.ts both match: line 3 is a match, not context for line 2.
+  const both = await tools.search_code({ pattern: "amount", path: "src/billing", context: 1 });
+  assert.match(both, /^src\/billing\/refund\.ts:2:/m);
+  assert.match(both, /^src\/billing\/refund\.ts:3:/m);
+  assert.doesNotMatch(both, /^src\/billing\/refund\.ts-3-/m);
   assert.doesNotMatch(await tools.search_code({ pattern: "localhost" }), /leak/, "a link out of the checkout isn't searched");
 });
 

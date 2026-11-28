@@ -10,7 +10,7 @@ import { answerReplyBody, decisionsFromAnswer, teamAnswerFromEnv, withDecisions 
 import { publishTeamChecks } from "./publish/team-checks.js";
 import { answerRemembered, confirmReasons, approveCheck, checkHeldTitle, checkLimitTitle, checkLoginTitle, failCheck, failSummary, previousReview, publishReview, startCheck, startSummary, syncApproval, UNREVIEWED, APPROVALS_OFF, updatePendingSummary } from "./publish/publish.js";
 import { configuredModel, HeldLoginError, LimitError, LoginError, loginFailureMessage } from "./providers/codex.js";
-import { isProvider } from "./providers/index.js";
+import { isProvider, type ProviderName } from "./providers/index.js";
 import { heldLoginNotice, limitNotice, loginNotice } from "./publish/markdown.js";
 import { renderRejected, renderTerminal } from "./render.js";
 import { reviewPullRequest } from "./review.js";
@@ -55,7 +55,8 @@ Options
   --model <name>        Model for the hunters (default: your Codex config, or opus on Claude)
   --effort <level>      Reasoning effort: low, medium, high (default: high)
   --verify-with <name>  Who checks the findings: claude, codex or antigravity
-                        (default: claude when Claude Code is installed)
+                        (default: claude when Claude Code is installed; with
+                        --provider antigravity, Antigravity checks its own)
   --verify-missed <name>
                         The AI that was meant to check but had no login: the summary says so
   --verify-model <name> Model for the checker (default for claude: opus)
@@ -288,8 +289,9 @@ async function main(): Promise<number> {
       log(`mergelight: --for must be review or check, not "${values.for}"`);
       return 1;
     }
-    if (check && ((ai !== "codex" && ai !== "claude") || (reviewer !== "codex" && reviewer !== "claude") || ai === reviewer)) {
-      log("mergelight: connect --for check needs --ai and --reviewer, each codex or claude, and not the same.");
+    // The checker to connect is Codex or Claude; the reviewer can be any AI, Antigravity too.
+    if (check && ((ai !== "codex" && ai !== "claude") || !isProvider(reviewer) || ai === reviewer)) {
+      log("mergelight: connect --for check needs --ai, codex or claude, and --reviewer, codex, claude or antigravity, and not the same.");
       return 1;
     }
     // For a review, --ai claude offers only Claude's link: the workflow says Claude reviews, and it has no login yet.
@@ -305,7 +307,7 @@ async function main(): Promise<number> {
           log(`There's nowhere to save a ${ai === "codex" ? "ChatGPT" : "Claude"} login without the Mergelight AI app, so the reviewer's own AI checks this time.`);
           return 0;
         }
-        await connect(githubConnect(api, ref.number, headSha, log, process.env, { purpose: "check", ai: ai as "codex" | "claude", reviewer: reviewer as "codex" | "claude" }));
+        await connect(githubConnect(api, ref.number, headSha, log, process.env, { purpose: "check", ai: ai as "codex" | "claude", reviewer: reviewer as ProviderName }));
         return 0;
       }
       const login = ai === "claude" ? "Claude" : "ChatGPT";

@@ -15,7 +15,7 @@ export interface PromptInput {
   /** How the agent reads the checkout: shell commands (Codex) or file tools only (Claude). */
   tooling?: "shell" | "files";
   /** With file tools only: what the prompts call them, and what was taken out of the checkout. Claude's when not set. */
-  fileTools?: { all: string; read: string; removed: string };
+  fileTools?: { all: string; read: string; removed: string; base?: string };
   /** With file tools only: where in the checkout the full diff is saved, when it's too big to include. */
   diffFile?: string;
   /** What earlier review rounds of this pull request found, for the verifier to check again. */
@@ -386,7 +386,9 @@ export function buildCheckPrompt(input: PromptInput, check: TeamCheck, files: st
   const shown = files.slice(0, 50);
   const rest =
     input.tooling === "files"
-      ? "Only the head version of each file is in the checkout. If what you need to see is a line that was removed and isn't shown above, answer unsure."
+      ? input.fileTools?.base
+        ? `Only the head version of each file is in the checkout. To see a line that was removed and isn't shown above, read the file at ${input.mergeBase} with ${input.fileTools.base}.`
+        : "Only the head version of each file is in the checkout. If what you need to see is a line that was removed and isn't shown above, answer unsure."
       : `Read the rest yourself with git diff ${input.mergeBase}...${input.headSha} -- <path>, one file at a time.`;
   return `You are checking one thing about a pull request, for the team that owns the repository. The team wrote the check below in plain words. Decide whether this pull request passes it.
 

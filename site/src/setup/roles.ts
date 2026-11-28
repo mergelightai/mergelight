@@ -306,6 +306,8 @@ export function isStandard(content: string): boolean {
   if (!keys || keys.some((k) => /^(["']?)environment\1[ \t]*:/.test(k))) return false;
   return step.entries.every(({ key }) => {
     if (key === 'auth-secret-name') return false;
+    // An Antigravity login is set up by hand, and this page doesn't know that AI: such a workflow is left as it is.
+    if (key === 'antigravity-auth-json' || key === 'gemini-api-key') return false;
     // A step that runs the jobs has its own AI, and only the review's is this page's to change.
     if (key === 'run') return readValue(step, key) === 'review';
     if (key === 'provider' || key === 'verify-with') return readAi(step, key) !== null;

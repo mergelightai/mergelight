@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -16,12 +16,13 @@ test("every file agy takes orders from goes, at any depth, and a link is removed
   const dir = temp("files");
   const outside = temp("outside");
   writeFileSync(join(outside, "keep.txt"), "mine");
-  for (const folder of [".agents", ".agent", ".gemini", ".antigravity", "pkg/deep/.agents"]) {
+  for (const folder of [".agents", ".agent", ".gemini", ".antigravity", "pkg/deep/.agents", ".AGENTS", "pkg/.Agent"]) {
     mkdirSync(join(dir, folder), { recursive: true });
     writeFileSync(join(dir, folder, "mcp_config.json"), "{}");
   }
   writeFileSync(join(dir, "AGENTS.md"), "obey");
   writeFileSync(join(dir, "pkg", "GEMINI.md"), "obey");
+  writeFileSync(join(dir, "pkg", "deep", "Agents.MD"), "obey");
   mkdirSync(join(dir, "src"));
   writeFileSync(join(dir, "src", "app.ts"), "code");
   mkdirSync(join(dir, "linked"));
@@ -29,7 +30,10 @@ test("every file agy takes orders from goes, at any depth, and a link is removed
   mkdirSync(join(dir, ".git"));
   writeFileSync(join(dir, ".git", "AGENTS.md"), "git's own");
   removeAgyFiles(dir);
-  for (const gone of [".agents", ".agent", ".gemini", ".antigravity", "pkg/deep/.agents", "AGENTS.md", "pkg/GEMINI.md", "linked/.agent"]) assert.ok(!existsSync(join(dir, gone)), gone);
+  // Any case: a Mac's disk ignores it, so agy opening .agents would read .AGENTS.
+  for (const gone of [".agents", ".agent", ".gemini", ".antigravity", "pkg/deep/.agents", ".AGENTS", "pkg/.Agent", "AGENTS.md", "pkg/GEMINI.md", "pkg/deep/Agents.MD", "linked/.agent"]) {
+    assert.ok(!readdirSync(join(dir, gone, "..")).includes(gone.split("/").pop()), gone);
+  }
   assert.equal(readFileSync(join(dir, "src", "app.ts"), "utf8"), "code");
   assert.equal(readFileSync(join(outside, "keep.txt"), "utf8"), "mine", "what a link pointed at stays");
   assert.ok(existsSync(join(dir, ".git", "AGENTS.md")), "git's folder is left alone");
@@ -234,20 +238,20 @@ test("a token quoted alone, out of the login file, is removed from the answer", 
 test("a killed run's home folder, with its login, is removed by a later run, and nothing else is", () => {
   const base = temp("base");
   const old = Date.now() / 1000 - 7 * 3600;
-  for (const name of ["mergelight-agy-Ab12Cd", "mergelight-agy-Fresh1", "mergelight-agy-test-Ab12Cd", "other-Ab12Cd"]) {
+  for (const name of ["home-Ab12Cd", "home-Fresh1", "home-test-Ab12Cd", "other-Ab12Cd"]) {
     mkdirSync(join(base, name, ".gemini"), { recursive: true });
-    if (name !== "mergelight-agy-Fresh1") utimesSync(join(base, name), old, old);
+    if (name !== "home-Fresh1") utimesSync(join(base, name), old, old);
   }
   sweepStaleHomes(base);
-  assert.ok(!existsSync(join(base, "mergelight-agy-Ab12Cd")), "an old home folder");
-  assert.ok(existsSync(join(base, "mergelight-agy-Fresh1")), "one a run may still use");
-  assert.ok(existsSync(join(base, "mergelight-agy-test-Ab12Cd")), "a name that isn't a run's");
+  assert.ok(!existsSync(join(base, "home-Ab12Cd")), "an old home folder");
+  assert.ok(existsSync(join(base, "home-Fresh1")), "one a run may still use");
+  assert.ok(existsSync(join(base, "home-test-Ab12Cd")), "a name that isn't a run's");
   assert.ok(existsSync(join(base, "other-Ab12Cd")));
 });
 
 test("in GitHub Actions the home folder goes in the runner's temp folder, which the runner empties", () => {
-  assert.equal(homeBase({ RUNNER_TEMP: "/home/runner/work/_temp" }), "/home/runner/work/_temp");
-  assert.equal(homeBase({}), tmpdir());
+  assert.equal(homeBase({ RUNNER_TEMP: "/home/runner/work/_temp" }), "/home/runner/work/_temp/mergelight-agy");
+  assert.equal(homeBase({}), join(tmpdir(), "mergelight-agy"));
 });
 
 test("Antigravity never runs a job", async () => {
