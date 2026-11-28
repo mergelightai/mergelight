@@ -14,6 +14,8 @@ export interface PromptInput {
   diffTruncated: boolean;
   /** How the agent reads the checkout: shell commands (Codex) or file tools only (Claude). */
   tooling?: "shell" | "files";
+  /** With file tools only: what the prompts call them, and what was taken out of the checkout. Claude's when not set. */
+  fileTools?: { all: string; read: string; removed: string };
   /** With file tools only: where in the checkout the full diff is saved, when it's too big to include. */
   diffFile?: string;
   /** What earlier review rounds of this pull request found, for the verifier to check again. */
@@ -326,7 +328,7 @@ ${body}
 
 ${
   input.tooling === "files"
-    ? `The working directory is a read-only checkout of ${headSha}, the code under review. Read whatever you need with the Read, Grep and Glob tools. Only the head version is checked out: the diff shows what changed. The folders .agents/skills and .codex/skills were removed from it, so for those the diff is all there is.`
+    ? `The working directory is a read-only checkout of ${headSha}, the code under review. Read whatever you need with ${input.fileTools?.all ?? "the Read, Grep and Glob tools"}. Only the head version is checked out: the diff shows what changed. ${input.fileTools?.removed ?? "The folders .agents/skills and .codex/skills were removed from it"}, so for those the diff is all there is.`
     : `The working directory is a read-only checkout of ${headSha}, the code under review. Read whatever you need: rg, sed -n, cat, nl -ba, git log, git show ${mergeBase}:<path>, and git diff ${mergeBase}...${headSha} -- <path>. The folders .agents/skills and .codex/skills were removed from the checkout: read them with git show ${headSha}:<path>.`
 } ${
   followsRepo
@@ -343,7 +345,7 @@ function diffBlock(input: PromptInput): string {
   const { mergeBase, headSha, diffStat, diff, diffTruncated, diffFile } = input;
   const readItYourself =
     input.tooling === "files" && diffFile
-      ? `The diff is too large to include here. It is saved at ${diffFile}. Read it in parts with the Read tool, starting with the files that carry the most logic. Skip lockfiles and generated files.`
+      ? `The diff is too large to include here. It is saved at ${diffFile}. Read it in parts with ${input.fileTools?.read ?? "the Read tool"}, starting with the files that carry the most logic. Skip lockfiles and generated files.`
       : `The diff is too large to include here. Read it yourself with git diff ${mergeBase}...${headSha} -- <path>, one file at a time, starting with the files that carry the most logic. Skip lockfiles and generated files.`;
   return `# Changed files
 

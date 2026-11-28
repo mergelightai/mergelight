@@ -6,7 +6,7 @@ AI code review that runs on the ChatGPT or Claude plan you already pay for. Merg
 
 **Reviews on every pull request.** Set it up at [mergelight.dev/setup](https://mergelight.dev/setup). It runs in your own GitHub Actions, on your own plan. See the [GitHub Action guide](https://github.com/mergelightai/mergelight/blob/main/docs/github-action.md).
 
-**Findings in your coding agent.** One command adds the MCP server and the skill to Claude Code, Codex and Cursor:
+**Findings in your coding agent.** One command adds the MCP server and the skill to Claude Code, Codex, Cursor and Antigravity:
 
 ```bash
 npx @mergelight/cli init
@@ -70,7 +70,7 @@ Two more commands, used by the GitHub Action:
 - `mergelight post review.json` posts a review saved with `--out`.
 - `mergelight approve owner/repo#123 --by login` turns a 🟡 "needs a human" check green after someone approves the PR. A 🔴 "blocked" check stays blocked until a fix.
 
-`mergelight init` adds Mergelight to your coding agents, and `mergelight mcp` is the MCP server they start, so Claude Code, Codex or Cursor can read a PR's findings and mark them handled. `mergelight setup owner/repo` sets up the GitHub Action from a terminal.
+`mergelight init` adds Mergelight to your coding agents, and `mergelight mcp` is the MCP server they start, so Claude Code, Codex, Cursor or Antigravity can read a PR's findings and mark them handled. `mergelight setup owner/repo` sets up the GitHub Action from a terminal.
 
 The exit code is `2` when the review finds a bug that blocks the merge, `1` on errors and `0` otherwise. With `--post` it is `0` unless the review fails, since the check carries the verdict. On a personal `gh` login, where GitHub doesn't allow checks, the summary comment carries it instead.
 

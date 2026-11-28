@@ -86,21 +86,41 @@ function reason(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-async function callTool(params: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const tool = TOOLS.find((t) => t.name === params.name);
+/** One tool a server offers: what the client is told about it, and the code that answers. */
+export interface ServerTool {
+  name: string;
+  run: (args: Record<string, unknown>) => Promise<unknown>;
+  [key: string]: unknown;
+}
+
+/** What makes one server: who it is, what it says about itself, and its tools. */
+export interface ServerSpec {
+  info: { name: string; title: string; version: string };
+  instructions: string;
+  tools: ServerTool[];
+  /** How a result goes back as text. JSON by default. */
+  text?: (result: unknown) => string;
+}
+
+const FINDINGS: ServerSpec = { info: SERVER_INFO, instructions: INSTRUCTIONS, tools: TOOLS };
+
+export { version as SERVER_VERSION };
+
+async function callTool(spec: ServerSpec, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const tool = spec.tools.find((t) => t.name === params.name);
   if (!tool) throw { code: -32602, message: `Unknown tool: ${String(params.name)}` } satisfies RpcError;
   try {
     const result = await tool.run((params.arguments ?? {}) as Record<string, unknown>);
-    return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+    return { content: [{ type: "text", text: spec.text ? spec.text(result) : JSON.stringify(result, null, 2) }] };
   } catch (err) {
     return { content: [{ type: "text", text: reason(err) }], isError: true };
   }
 }
 
-const toolList = () => TOOLS.map(({ run: _, ...tool }) => tool);
+const toolList = (spec: ServerSpec) => spec.tools.map(({ run: _, ...tool }) => tool);
 
 /** Serves until the client closes the input. */
-export async function serve(input: NodeJS.ReadableStream = process.stdin, output: NodeJS.WritableStream = process.stdout): Promise<void> {
+export async function serve(input: NodeJS.ReadableStream = process.stdin, output: NodeJS.WritableStream = process.stdout, spec: ServerSpec = FINDINGS): Promise<void> {
   let initialized = false;
   /** Requests still being answered. A cancelled one leaves, so its answer never goes out. */
   const running = new Set<unknown>();
@@ -114,8 +134,8 @@ export async function serve(input: NodeJS.ReadableStream = process.stdin, output
       return {
         protocolVersion: typeof asked === "string" && LEGACY.includes(asked) ? asked : LEGACY[0],
         capabilities: CAPABILITIES,
-        serverInfo: SERVER_INFO,
-        instructions: INSTRUCTIONS,
+        serverInfo: spec.info,
+        instructions: spec.instructions,
       };
     }
     if (method === "ping") return {};
@@ -131,11 +151,11 @@ export async function serve(input: NodeJS.ReadableStream = process.stdin, output
       throw { code: -32602, message: `Missing ${VERSION_KEY} in _meta, and no initialize before this. Supported versions: ${SUPPORTED.join(", ")}.` } satisfies RpcError;
     }
     const modern = asked !== undefined;
-    const stamp = modern ? { resultType: "complete", _meta: { [SERVER_INFO_KEY]: SERVER_INFO } } : {};
+    const stamp = modern ? { resultType: "complete", _meta: { [SERVER_INFO_KEY]: spec.info } } : {};
 
-    if (method === "server/discover") return { supportedVersions: SUPPORTED, capabilities: CAPABILITIES, instructions: INSTRUCTIONS, ...CACHE, ...stamp };
-    if (method === "tools/list") return { tools: toolList(), ...(modern ? CACHE : {}), ...stamp };
-    if (method === "tools/call") return { ...(await callTool(params)), ...stamp };
+    if (method === "server/discover") return { supportedVersions: SUPPORTED, capabilities: CAPABILITIES, instructions: spec.instructions, ...CACHE, ...stamp };
+    if (method === "tools/list") return { tools: toolList(spec), ...(modern ? CACHE : {}), ...stamp };
+    if (method === "tools/call") return { ...(await callTool(spec, params)), ...stamp };
     throw { code: -32601, message: `Method not found: ${method}` } satisfies RpcError;
   }
 

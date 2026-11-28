@@ -19,13 +19,13 @@ const MAX_BODY = 65_000;
 /** Says when the AI the team asked to check had no login yet, so the reviewer's own AI checked instead. */
 export function checkerMissedLine(r: Pick<Review, "checker_missed" | "checker_missed_why" | "checker_missed_note" | "provider">): string | null {
   if (!r.checker_missed || r.checker_missed === r.provider.name) return null;
-  const name = (ai: "codex" | "claude") => (ai === "codex" ? "Codex" : "Claude");
-  const login = r.checker_missed === "codex" ? "ChatGPT" : "Claude";
+  const name = (ai: "codex" | "claude" | "antigravity") => ({ codex: "Codex", claude: "Claude", antigravity: "Antigravity" })[ai];
+  const login = { codex: "ChatGPT", claude: "Claude", antigravity: "Antigravity" }[r.checker_missed];
   const why = {
     "no-login": `it has no ${login} login yet`,
     "not-installed": `${name(r.checker_missed)} couldn't be installed on this run`,
     // Codex's could be a ChatGPT login or an OpenAI API key: the run log says which.
-    "login-failed": r.checker_missed === "codex" ? "its login didn't work" : `its ${login} login didn't work`,
+    "login-failed": r.checker_missed !== "claude" ? "its login didn't work" : `its ${login} login didn't work`,
     // A plan's usage or an API key's credit: it can be either.
     limit: "it hit its usage limit",
     sandbox: `${name(r.checker_missed)}'s sandbox couldn't start on this runner`,
@@ -81,13 +81,15 @@ export function inlineBody(f: Finding): string {
  * isn't known, and the model's own name when it isn't one these rules know.
  */
 export function modelLabel(name: string, model: string | null | undefined): string {
-  const brand = name === "codex" ? "Codex" : "Claude";
+  const brand = name === "codex" ? "Codex" : name === "antigravity" ? "Antigravity" : "Claude";
   // "opus[1m]" asks for the long context, and "claude-opus-5-5@20261101" names a dated build: the
   // model is the part before them.
   const m = model?.trim().replace(/\[[^\]]*\]$/, "").replace(/@[\w.-]*$/, "");
   if (!m || !/^[\w.-]{1,60}$/.test(m)) return brand;
   const cap = (w: string) => (/^gpt$/i.test(w) ? "GPT" : w.charAt(0).toUpperCase() + w.slice(1));
   if (name === "codex") return `${brand} ${m.split("-").map(cap).join("-")}`;
+  // Antigravity's own slugs, such as "gemini-4-neon-high": shown as they are.
+  if (name === "antigravity") return `${brand} (${m})`;
   // "claude-opus-5-5" and the older "claude-3-7-sonnet" both have a family name and version numbers.
   const parts = m.replace(/^claude-/, "").replace(/-\d{8}$/, "").split("-");
   const family = parts.find((p) => !/^\d+$/.test(p)) ?? "";

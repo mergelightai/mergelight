@@ -9,6 +9,7 @@ const output = [
   'MCP server and skill added for Claude Code',
   'MCP server and skill added for Codex',
   'MCP server and skill added for Cursor',
+  'MCP server and skill added for Antigravity',
 ];
 
 const tools = [

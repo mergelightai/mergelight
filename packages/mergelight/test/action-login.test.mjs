@@ -128,7 +128,7 @@ test("the refresh and its save come before the review", () => {
   assert.doesNotMatch(action, /Reply with the single word OK/, "the job no longer spends plan quota on a model call");
 });
 
-function choose({ wanted = "", checker = "", claude = "", codex = "", event = "pull_request", headRepo = "acme/widgets", actor = "someone", visibility = "private", permission = null }) {
+function choose({ wanted = "", checker = "", claude = "", codex = "", antigravity = "", run = "", event = "pull_request", headRepo = "acme/widgets", actor = "someone", visibility = "private", permission = null }) {
   const dir = mkdtempSync(join(tmpdir(), "mergelight-choose-"));
   const envFile = join(dir, "env");
   writeFileSync(envFile, "");
@@ -140,7 +140,7 @@ function choose({ wanted = "", checker = "", claude = "", codex = "", event = "p
   chmodSync(join(bin, "gh"), 0o755);
   const r = spawnSync("bash", ["-c", stepScript("Choose who reviews and who checks")], {
     encoding: "utf8",
-    env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_ENV: envFile, WANTED: wanted, WANTED_CHECKER: checker, HAS_CLAUDE: claude, HAS_CODEX: codex, GITHUB_EVENT_NAME: event, GITHUB_REPOSITORY: "acme/widgets", GITHUB_ACTOR: actor, HEAD_REPO: headRepo, VISIBILITY: visibility, COMMENT_BY: event === "issue_comment" ? "reader" : "" },
+    env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_ENV: envFile, WANTED: wanted, WANTED_CHECKER: checker, HAS_CLAUDE: claude, HAS_CODEX: codex, HAS_ANTIGRAVITY: antigravity, RUN: run, GITHUB_EVENT_NAME: event, GITHUB_REPOSITORY: "acme/widgets", GITHUB_ACTOR: actor, HEAD_REPO: headRepo, VISIBILITY: visibility, COMMENT_BY: event === "issue_comment" ? "reader" : "" },
   });
   const env = Object.fromEntries(readFileSync(envFile, "utf8").trim().split("\n").filter(Boolean).map((l) => l.split("=")));
   return { code: r.status, out: r.stdout, env };
@@ -180,7 +180,7 @@ test("the provider input wins, and a wrong one says what's wrong", () => {
   }
   const typo = choose({ wanted: "gemini" });
   assert.equal(typo.code, 1);
-  assert.match(typo.out, /provider must be claude or codex/);
+  assert.match(typo.out, /provider must be claude, codex or antigravity/);
 });
 
 
@@ -202,7 +202,50 @@ test("with a login for both AIs, the one that doesn't review checks, and a value
   assert.equal(one.env.MERGELIGHT_CONNECT_CHECK, "");
   const typo = choose({ checker: "gemini", codex: "1" });
   assert.equal(typo.code, 1);
-  assert.match(typo.out, /verify-with must be claude or codex/);
+  assert.match(typo.out, /verify-with must be claude, codex or antigravity/);
+});
+
+test("a repository with only an Antigravity login reviews with Antigravity, and adding one never moves the reviewer", () => {
+  const only = choose({ antigravity: "1" });
+  assert.equal(only.code, 0);
+  assert.equal(only.env.MERGELIGHT_PROVIDER, "antigravity");
+  assert.equal(only.env.MERGELIGHT_VERIFY, "antigravity");
+  assert.equal(only.env.MERGELIGHT_USES_ANTIGRAVITY, "1");
+  assert.equal(only.env.MERGELIGHT_USES_CODEX, "0");
+  assert.equal(only.env.MERGELIGHT_USES_CLAUDE, "0");
+  assert.equal(only.env.MERGELIGHT_NO_LOGIN, "0");
+  assert.equal(choose({ codex: "1", antigravity: "1" }).env.MERGELIGHT_PROVIDER, "codex");
+  assert.equal(choose({ claude: "1", antigravity: "1" }).env.MERGELIGHT_PROVIDER, "claude");
+  // Another AI with a login checks: Claude first, then Codex, then Antigravity.
+  assert.equal(choose({ codex: "1", antigravity: "1" }).env.MERGELIGHT_VERIFY, "antigravity");
+  assert.equal(choose({ claude: "1", codex: "1", antigravity: "1" }).env.MERGELIGHT_VERIFY, "claude");
+  assert.equal(choose({ wanted: "antigravity", claude: "1", codex: "1", antigravity: "1" }).env.MERGELIGHT_VERIFY, "claude");
+  assert.equal(choose({ wanted: "antigravity", codex: "1", antigravity: "1" }).env.MERGELIGHT_VERIFY, "codex");
+});
+
+test("Antigravity with no login skips with what to do, never asks for a sign-in, and never runs jobs", () => {
+  const none = choose({ wanted: "antigravity", codex: "1" });
+  assert.equal(none.code, 0);
+  assert.equal(none.env.MERGELIGHT_NO_LOGIN, "1");
+  assert.equal(none.env.MERGELIGHT_USES_ANTIGRAVITY, "0");
+  assert.equal(none.env.MERGELIGHT_CONNECT_CLAUDE, "0");
+  assert.equal(none.env.MERGELIGHT_CONNECT_CHECK, "");
+  assert.match(none.out, /ANTIGRAVITY_AUTH_JSON/);
+  // A checker with no login can't be connected: the reviewer checks, and the notice says how to add one.
+  const checker = choose({ wanted: "codex", codex: "1", checker: "antigravity" });
+  assert.equal(checker.env.MERGELIGHT_CONNECT_CHECK, "");
+  assert.equal(checker.env.MERGELIGHT_USES_ANTIGRAVITY, "0");
+  assert.match(checker.out, /no pull request can connect one/);
+  // Antigravity reviews only because it has the one login: connecting another AI would move the reviewer.
+  const moving = choose({ antigravity: "1", checker: "claude" });
+  assert.equal(moving.env.MERGELIGHT_CONNECT_CHECK, "");
+  assert.match(moving.out, /Set provider: antigravity/);
+  assert.equal(choose({ wanted: "antigravity", antigravity: "1", checker: "claude" }).env.MERGELIGHT_CONNECT_CHECK, "claude");
+  const jobs = choose({ antigravity: "1", run: "jobs" });
+  assert.equal(jobs.code, 0);
+  assert.equal(jobs.env.MERGELIGHT_NO_LOGIN, "1");
+  assert.equal(jobs.env.MERGELIGHT_USES_ANTIGRAVITY, "0", "nothing is installed for jobs it can't run");
+  assert.match(jobs.out, /Skipping the jobs: they run on Codex or Claude/);
 });
 
 test("a checker with no login is connected from the repository's own pull request, and nowhere else", () => {

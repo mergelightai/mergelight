@@ -43,6 +43,27 @@ function addSkill(deps: InitDeps, skills: string): void {
 
 const why = (r: { stdout: string; stderr: string }) => (r.stderr || r.stdout).trim().split("\n").at(-1)?.slice(0, 200) ?? "no reason given";
 
+/**
+ * Adds the server as "mergelight" to an agent's JSON file of MCP servers, keeping everything else in it.
+ * A file that isn't a JSON object is never overwritten: false, and it stays as it was.
+ */
+function addToMcpFile(file: string, entry: Record<string, unknown>): boolean {
+  let config: { mcpServers?: Record<string, unknown> } = {};
+  if (existsSync(file)) {
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+      config = parsed as { mcpServers?: Record<string, unknown> };
+    } catch {
+      return false;
+    }
+  }
+  const servers = config.mcpServers && typeof config.mcpServers === "object" ? config.mcpServers : {};
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify({ ...config, mcpServers: { ...servers, mergelight: entry } }, null, 2)}\n`);
+  return true;
+}
+
 export async function init(deps: InitDeps): Promise<number> {
   const server = serverCommand(deps.cliPath);
   let added = 0;
@@ -70,26 +91,31 @@ export async function init(deps: InitDeps): Promise<number> {
   const cursor = join(deps.home, ".cursor");
   if (existsSync(cursor)) {
     const file = join(cursor, "mcp.json");
-    let config: { mcpServers?: Record<string, unknown> } | null = {};
-    if (existsSync(file)) {
-      try {
-        const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
-        config = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as { mcpServers?: Record<string, unknown> }) : null;
-      } catch {
-        config = null;
-      }
-    }
-    if (config) {
-      const servers = config.mcpServers && typeof config.mcpServers === "object" ? config.mcpServers : {};
-      writeFileSync(file, `${JSON.stringify({ ...config, mcpServers: { ...servers, mergelight: { type: "stdio", ...server } } }, null, 2)}\n`);
+    if (addToMcpFile(file, { type: "stdio", ...server })) {
       addSkill(deps, join(cursor, "skills"));
       deps.log("✓ MCP server and skill added for Cursor");
       added++;
     } else deps.log(`Cursor: ${file} isn't valid JSON, so it's left as it is. To add Mergelight by hand, see ${DOCS}`);
   }
 
+  // Antigravity, Google's agent app and its CLI (agy). Both read one shared file for MCP servers. ~/.gemini alone
+  // is Gemini CLI's, so only the folders Antigravity makes, or its CLI on the PATH, count as a sign that it is here.
+  const gemini = join(deps.home, ".gemini");
+  const agyCli = existsSync(join(gemini, "antigravity-cli")) || (await has(deps, "agy"));
+  if (agyCli || ["antigravity", "antigravity-ide", "config"].some((d) => existsSync(join(gemini, d)))) {
+    const file = join(gemini, "config", "mcp_config.json");
+    // Antigravity has no "type" field: a server with a command is a local one.
+    if (addToMcpFile(file, server)) {
+      // The app reads global skills from config/skills, and the CLI from antigravity-cli/skills.
+      addSkill(deps, join(gemini, "config", "skills"));
+      if (agyCli) addSkill(deps, join(gemini, "antigravity-cli", "skills"));
+      deps.log("✓ MCP server and skill added for Antigravity");
+      added++;
+    } else deps.log(`Antigravity: ${file} isn't valid JSON, so it's left as it is. To add Mergelight by hand, see ${DOCS}`);
+  }
+
   if (!added) {
-    deps.log(`No coding agent was set up. Mergelight looks for Claude Code, Codex and Cursor. To add it by hand, see ${DOCS}`);
+    deps.log(`No coding agent was set up. Mergelight looks for Claude Code, Codex, Cursor and Antigravity. To add it by hand, see ${DOCS}`);
     return 1;
   }
   if (!(await has(deps, "gh"))) deps.log("The server reads pull requests with the GitHub CLI. Install it from https://cli.github.com and run: gh auth login");

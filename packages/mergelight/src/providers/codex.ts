@@ -24,7 +24,7 @@ export class LoginError extends Error {
 export class HeldLoginError extends LoginError {}
 
 /** Whose login: a ChatGPT plan, a Claude plan, or an OpenAI API key. */
-export type Plan = "ChatGPT" | "Claude" | "OpenAI" | "Anthropic" | "Codex";
+export type Plan = "ChatGPT" | "Claude" | "OpenAI" | "Anthropic" | "Codex" | "Antigravity";
 
 /** The plan has no usage left. Nothing is broken, so the person only needs to know that and when it comes back. */
 export class LimitError extends Error {
@@ -362,8 +362,8 @@ function psLine(pid: number): string | null {
   }
 }
 
-/** Tokens the runner holds that a reviewing agent has no use for. It only needs its own login. */
-const HIDDEN_ENV = new Set(["GH_TOKEN", "GITHUB_TOKEN", "SECRETS_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_RESULTS_URL", "ACTIONS_CACHE_URL", "MERGELIGHT_CLAUDE_TOKEN"]);
+/** Tokens the runner holds that a reviewing agent has no use for. It only needs its own login. Antigravity's two are handed to agy alone. */
+const HIDDEN_ENV = new Set(["ANTIGRAVITY_AUTH_JSON", "GEMINI_API_KEY", "GH_TOKEN", "GITHUB_TOKEN", "SECRETS_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_RESULTS_URL", "ACTIONS_CACHE_URL", "MERGELIGHT_CLAUDE_TOKEN"]);
 
 export function agentEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([name]) => !HIDDEN_ENV.has(name)));
@@ -387,7 +387,7 @@ export function scrubSecrets(text: string, home = codexHome(), env: NodeJS.Proce
   } catch {
     // No login file to compare with. The pattern below still applies.
   }
-  secrets.push(...[env.CLAUDE_CODE_OAUTH_TOKEN, env.ANTHROPIC_API_KEY].filter((v): v is string => typeof v === "string" && v.length >= 20));
+  secrets.push(...[env.CLAUDE_CODE_OAUTH_TOKEN, env.ANTHROPIC_API_KEY, env.ANTIGRAVITY_AUTH_JSON, env.GEMINI_API_KEY].filter((v): v is string => typeof v === "string" && v.length >= 20));
   return secrets.reduce((out, secret) => out.split(secret).join("[removed]"), text).replace(JWT, "[removed]").replace(ANTHROPIC_SECRET, "[removed]");
 }
 

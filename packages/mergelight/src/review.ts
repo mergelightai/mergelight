@@ -20,7 +20,7 @@ import {
 } from "./prompt.js";
 import { LimitError, LoginError, SandboxError } from "./providers/codex.js";
 import { MAX_REPO_RULES } from "./repo-rules.js";
-import { claudeAvailable, runModel as runOneModel, TOOLING, type ModelOptions, type ModelResult, type ProviderName } from "./providers/index.js";
+import { claudeAvailable, FILE_TOOLS, PROVIDER_LABEL, runModel as runOneModel, TOOLING, type ModelOptions, type ModelResult, type ProviderName } from "./providers/index.js";
 import { candidateSchema, checkSchema, reviewSchema, reviewSchemaWithDecisions } from "./schema.js";
 import { CHECK_TIMEOUT_MS, startTeamChecks, type ChecksRun } from "./checks.js";
 import { run } from "./run.js";
@@ -34,7 +34,7 @@ export interface ReviewOptions {
   at?: string;
   /** The commit the team's jobs wrote just before this review, and which jobs, so the reviewers know. */
   jobCommit?: { sha: string; jobs: string[] };
-  /** Who hunts for problems: codex, the default, or claude. */
+  /** Who hunts for problems: codex, the default, claude or antigravity. */
   provider?: ProviderName;
   model?: string;
   /** Reasoning effort for every Codex run. Defaults to high, whatever the user's Codex config says. */
@@ -222,11 +222,12 @@ export interface Verified {
 /** Tells the prompts which tools the agent has. Without a shell it can't run git diff, so a big diff goes into the checkout. */
 function forProvider(dir: string, input: PromptInput, provider: ProviderName): PromptInput {
   const tooling = TOOLING[provider];
-  if (tooling !== "files" || !input.diffTruncated) return { ...input, tooling };
+  const fileTools = tooling === "files" ? FILE_TOOLS[provider] : undefined;
+  if (tooling !== "files" || !input.diffTruncated) return { ...input, tooling, fileTools };
   const diffFile = ".mergelight/pr.diff";
   mkdirSync(join(dir, ".mergelight"), { recursive: true });
   writeFileSync(join(dir, diffFile), input.diff);
-  return { ...input, tooling, diffFile };
+  return { ...input, tooling, fileTools, diffFile };
 }
 
 /** The diff one of the team's checks reads: at most this much of it goes into the question. */
@@ -378,9 +379,10 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
       unread = notRead(input.actionSources);
     }
     // Who checks is known before the hunt, so the first reviewer that answers can name both models.
-    const verifyWith = opts.verifyWith ?? (provider === "claude" || (await claudeAvailable()) ? "claude" : "codex");
+    // Antigravity checks its own findings unless told otherwise: nothing says another AI here has a login.
+    const verifyWith = opts.verifyWith ?? (provider === "antigravity" ? "antigravity" : provider === "claude" || (await claudeAvailable()) ? "claude" : "codex");
     // The reviewer's model only carries over to the same AI: a Claude model name means nothing to Codex.
-    const verifyModel = verifyWith === "codex" ? (opts.verifyModel ?? (provider === "codex" ? opts.model : undefined)) : (opts.verifyModel ?? "opus");
+    const verifyModel = verifyWith === "claude" ? (opts.verifyModel ?? "opus") : (opts.verifyModel ?? (provider === verifyWith ? opts.model : undefined));
     let named = false;
     const nameModels = (reviewerModel: string | null) => {
       if (named) return;
@@ -463,7 +465,7 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
             (
               await runModel(provider, {
                 cwd: ws.dir,
-                prompt: buildCheckPrompt({ ...input, tooling: TOOLING[provider] }, check, files, await checkDiff(ws.dir, ws.mergeBase, ws.headSha, files)),
+                prompt: buildCheckPrompt({ ...input, tooling: TOOLING[provider], fileTools: TOOLING[provider] === "files" ? FILE_TOOLS[provider] : undefined }, check, files, await checkDiff(ws.dir, ws.mergeBase, ws.headSha, files)),
                 schema: checkSchema,
                 model: hunterModel,
                 effort,
@@ -480,7 +482,7 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
     // Step 2: the verifier tries to disprove each candidate and sorts the rest.
     // Opus checks better than Codex: in the eval it posted a third less and kept the same finds.
     if (!opts.verifyWith && verifyWith === "codex") progress("Claude Code isn't installed, so Codex checks the findings");
-    progress(`Checking ${found.length} candidate${found.length === 1 ? "" : "s"}${verifyWith === "codex" ? "" : ` with ${verifyWith}`}`);
+    progress(`Checking ${found.length} candidate${found.length === 1 ? "" : "s"}${verifyWith === "codex" ? "" : ` with ${PROVIDER_LABEL[verifyWith]}`}`);
     const servedModelSoFar = () => {
       const first = hunts.find((h) => h.status === "fulfilled");
       return first?.status === "fulfilled" ? first.value.model : null;
@@ -503,8 +505,8 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
     } catch (err) {
       if (verifyWith === provider || !(err instanceof LoginError || err instanceof LimitError || err instanceof SandboxError)) throw err;
       checkerFailed = err instanceof LimitError ? "limit" : err instanceof SandboxError ? "sandbox" : "login-failed";
-      progress(`${verifyWith === "codex" ? "Codex" : "Claude"} couldn't check (${err.message.slice(0, 120)}), so ${provider === "codex" ? "Codex" : "Claude"} checks the findings`);
-      const fallbackModel = provider === "codex" ? opts.model : (opts.model ?? "opus");
+      progress(`${PROVIDER_LABEL[verifyWith]} couldn't check (${err.message.slice(0, 120)}), so ${PROVIDER_LABEL[provider]} checks the findings`);
+      const fallbackModel = provider === "claude" ? (opts.model ?? "opus") : opts.model;
       // The live comment names the AI that checks now.
       opts.onModels?.({ reviewer: { name: provider, model: servedModelSoFar() }, checker: { name: provider, model: fallbackModel ?? null } });
       verified = await verifyWithAi(provider, fallbackModel);

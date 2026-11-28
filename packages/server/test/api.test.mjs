@@ -108,7 +108,7 @@ beforeEach(async () => {
 test("migrations apply once, and a second run changes nothing", async () => {
   await migrate(pool);
   const { rows } = await pool.query("select name from schema_migrations");
-  assert.deepEqual(rows.map((r) => r.name).sort(), ["001_base.sql", "002_memories.sql", "003_rules.sql", "004_skills.sql", "005_checks.sql", "006_written_skills.sql", "007_billing.sql", "008_billing_events.sql", "009_data_deleted.sql", "010_public_free.sql"]);
+  assert.deepEqual(rows.map((r) => r.name).sort(), ["001_base.sql", "002_memories.sql", "003_rules.sql", "004_skills.sql", "005_checks.sql", "006_written_skills.sql", "007_billing.sql", "008_billing_events.sql", "009_data_deleted.sql", "010_public_free.sql", "011_antigravity.sql"]);
 });
 
 test("the server's own role can't bypass the row rules, and a superuser is refused", async () => {
@@ -178,6 +178,14 @@ test("two review jobs in one run each get their row, and a second try of one rep
   assert.equal((await post(makeToken(), { ...REVIEW, report_id: randomUUID() })).status, 201);
   assert.equal((await post(makeToken(), { ...REVIEW, report_id: randomUUID(), pr: 43, provider: "codex" })).status, 201);
   assert.equal((await rowsOf(ACME.id, "select 1 from reviews")).length, 3);
+});
+
+test("Antigravity is stored as a reviewer and as a checker, and an AI not on the list is refused", async () => {
+  await connectOrg(pool, ACME.id, ACME.login);
+  assert.equal((await post(makeToken(), { ...REVIEW, report_id: randomUUID(), provider: "antigravity", verifier: "antigravity" })).status, 201);
+  assert.equal((await post(makeToken(), { ...REVIEW, report_id: randomUUID(), provider: "codex", verifier: "antigravity" })).status, 201);
+  assert.equal((await post(makeToken(), { ...REVIEW, report_id: randomUUID(), provider: "gemini" })).status, 400);
+  assert.equal((await rowsOf(ACME.id, "select 1 from reviews where provider = 'antigravity' or verifier = 'antigravity'")).length, 2);
 });
 
 test("a run can't report numbers for another pull request than the one GitHub signed it for", async () => {

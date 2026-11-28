@@ -42,9 +42,9 @@ export interface ReviewNumbers {
   counts: { bug: number; risk: number; hardening: number };
   tiers: { post: number; list: number; decision: number };
   major: number;
-  provider: "codex" | "claude";
+  provider: "codex" | "claude" | "antigravity";
   model: string | null;
-  verifier: "codex" | "claude" | null;
+  verifier: "codex" | "claude" | "antigravity" | null;
   duration_ms: number;
   files_changed: number;
   additions: number;

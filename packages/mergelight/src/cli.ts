@@ -10,6 +10,7 @@ import { answerReplyBody, decisionsFromAnswer, teamAnswerFromEnv, withDecisions 
 import { publishTeamChecks } from "./publish/team-checks.js";
 import { answerRemembered, confirmReasons, approveCheck, checkHeldTitle, checkLimitTitle, checkLoginTitle, failCheck, failSummary, previousReview, publishReview, startCheck, startSummary, syncApproval, UNREVIEWED, APPROVALS_OFF, updatePendingSummary } from "./publish/publish.js";
 import { configuredModel, HeldLoginError, LimitError, LoginError, loginFailureMessage } from "./providers/codex.js";
+import { isProvider } from "./providers/index.js";
 import { heldLoginNotice, limitNotice, loginNotice } from "./publish/markdown.js";
 import { renderRejected, renderTerminal } from "./render.js";
 import { reviewPullRequest } from "./review.js";
@@ -28,7 +29,7 @@ Usage
   mergelight review <pr> [options]       Review a pull request
   mergelight post <review.json>          Post a saved review to its pull request
   mergelight approve <pr> --by <login>   Turn a "needs a human" check green after approval
-  mergelight init                        Add Mergelight to your coding agents: Claude Code, Codex and Cursor
+  mergelight init                        Add Mergelight to your coding agents: Claude Code, Codex, Cursor and Antigravity
   mergelight mcp                         Run the MCP server, so your coding agent can read findings
   mergelight setup <owner/repo>          Set up the GitHub Action on a repository
   mergelight connect <pr>                In the Action: connect ChatGPT from the pull request
@@ -50,10 +51,10 @@ Options
   --no-approve          With --post or post: never approve the pull request, and take back an approval Mergelight gave
   --json                Print the review as JSON
   --out <file>          Also write the JSON review to a file
-  --provider <name>     Who hunts for problems: codex or claude (default: codex)
+  --provider <name>     Who hunts for problems: codex, claude or antigravity (default: codex)
   --model <name>        Model for the hunters (default: your Codex config, or opus on Claude)
   --effort <level>      Reasoning effort: low, medium, high (default: high)
-  --verify-with <name>  Who checks the findings: claude or codex
+  --verify-with <name>  Who checks the findings: claude, codex or antigravity
                         (default: claude when Claude Code is installed)
   --verify-missed <name>
                         The AI that was meant to check but had no login: the summary says so
@@ -219,19 +220,19 @@ async function main(): Promise<number> {
   const dryRun = Boolean(values["dry-run"]);
 
   const provider = values.provider;
-  if (provider !== undefined && provider !== "codex" && provider !== "claude") {
-    log(`mergelight: --provider must be codex or claude, not "${provider}"`);
+  if (provider !== undefined && !isProvider(provider)) {
+    log(`mergelight: --provider must be codex, claude or antigravity, not "${provider}"`);
     return 1;
   }
   const verifyWith = values["verify-with"];
-  if (verifyWith !== undefined && verifyWith !== "codex" && verifyWith !== "claude") {
-    log(`mergelight: --verify-with must be codex or claude, not "${verifyWith}"`);
+  if (verifyWith !== undefined && !isProvider(verifyWith)) {
+    log(`mergelight: --verify-with must be codex, claude or antigravity, not "${verifyWith}"`);
     return 1;
   }
   // The AI the team asked to check, which had no login, so the reviewer's own AI checked instead.
   const verifyMissed = values["verify-missed"];
-  if (verifyMissed !== undefined && verifyMissed !== "codex" && verifyMissed !== "claude") {
-    log(`mergelight: --verify-missed must be codex or claude, not "${verifyMissed}"`);
+  if (verifyMissed !== undefined && !isProvider(verifyMissed)) {
+    log(`mergelight: --verify-missed must be codex, claude or antigravity, not "${verifyMissed}"`);
     return 1;
   }
 
@@ -245,6 +246,11 @@ async function main(): Promise<number> {
   const ref = parsePrRef(target, values.repo ?? (await currentRepo()));
 
   if (command === "jobs") {
+    // A job changes files, and agy has no way to keep its hands inside one folder: jobs stay on Codex and Claude.
+    if (provider === "antigravity") {
+      log("mergelight: jobs run on Codex or Claude. Antigravity can review and check, but not run jobs.");
+      return 1;
+    }
     const progress = progressPrinter();
     try {
       // A log line clears the progress line first, so the two never run together in a terminal.
@@ -391,7 +397,7 @@ async function main(): Promise<number> {
     checkRunId = await startCheck(api, headSha, provider ?? "codex", handedOver, record);
     // Says which AI reviews from the start. The models' exact names follow once the first reviewer answers.
     // Without --provider the review runs on Codex, as reviewPullRequest decides.
-    const firstGuess = values.model ?? (provider === "claude" ? "opus" : configuredModel());
+    const firstGuess = values.model ?? (provider === "claude" ? "opus" : provider === "antigravity" ? null : configuredModel());
     summaryComment = await startSummary(api, ref.number, { reviewer: { name: provider ?? "codex", model: firstGuess ?? null } }, process.env.MERGELIGHT_PROMPT || undefined).catch((e) => {
       log(`Couldn't post the summary yet: ${(e as Error).message}`);
       return null;

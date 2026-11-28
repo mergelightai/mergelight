@@ -254,7 +254,7 @@ export async function writeCheck(api: GitHub, id: number | null | undefined, hea
  * happening. A login that can't write checks hears about it once, from the last write.
  */
 export async function startCheck(api: GitHub, headSha: string, provider?: string, handedOver?: number, started?: (id: number) => void): Promise<number | null> {
-  const tool = provider === "claude" ? "Claude" : provider === "codex" ? "Codex" : null;
+  const tool = provider === "claude" ? "Claude" : provider === "codex" ? "Codex" : provider === "antigravity" ? "Antigravity" : null;
   // Always a check of the review's own, for the commit it reads: approvals and verdicts then go to the
   // check this review made, never to an older one.
   const run = await writeCheck(api, null, headSha, {
