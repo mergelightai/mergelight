@@ -17,7 +17,7 @@ export const ORDER: { file: string; group: Group; label: string; description?: s
     file: 'introduction.md',
     group: 'Get started',
     label: 'What is Mergelight',
-    description: 'An AI code reviewer for GitHub pull requests that runs in your own GitHub Actions, on the Claude or ChatGPT plan you already pay for.',
+    description: 'An AI code reviewer for GitHub pull requests that runs in your own GitHub Actions, on the Claude, ChatGPT or Google AI plan you already pay for.',
   },
   {
     file: 'quickstart.md',

@@ -109,7 +109,8 @@ const say = (decision, reason) => { process.stdout.write(JSON.stringify({ decisi
 function real(p) {
   let at = p;
   for (let i = 0; i < 100; i++) {
-    try { return resolve(realpathSync(at), p.slice(at.length).replace(/^[\\\\/]+/, "")); } catch {}
+    // The system's realpath: Node's JavaScript one resolves "up/.." as text, without following "up".
+    try { return resolve(realpathSync.native(at), p.slice(at.length).replace(/^[\\\\/]+/, "")); } catch {}
     const up = dirname(at);
     if (up === at) return null;
     at = up;
@@ -141,6 +142,8 @@ process.stdin.on("end", () => {
     for (let p of paths) {
       if (p.startsWith("~")) say("deny", "Only files in the checkout.");
       if (p.startsWith("file:")) { try { p = decodeURIComponent(new URL(p).pathname); } catch { say("deny", "Only files in the checkout."); } }
+      // No read needs to climb out of a folder, and ".." after a link is where a check and a read disagree.
+      if (p.split(/[\\\\/]/).includes("..")) say("deny", "Paths with .. aren't read: name the file inside the checkout.");
       const r = real(isAbsolute(p) ? p : resolve(cwd, p));
       const describes = r && name === "read_file" && described.some((d) => r.startsWith(d.endsWith(sep) ? d : d + sep));
       if (!r || (!inside(r) && !describes)) say("deny", "Only files in the checkout.");

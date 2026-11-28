@@ -101,6 +101,20 @@ test("the guard lets the model read the code reader's tool descriptions, and not
   assert.equal(guard("grep_search", { SearchPath: described }, [repo], [described]), "deny", "reading only, not searching");
 });
 
+test("the guard follows links as the system does, and refuses paths that climb with ..", () => {
+  const repo = temp("linkrepo");
+  const outside = temp("linkout");
+  mkdirSync(join(outside, "inner"));
+  writeFileSync(join(outside, "secret.txt"), "x");
+  symlinkSync(join(outside, "inner"), join(repo, "up"));
+  symlinkSync("up/../secret.txt", join(repo, "evil"));
+  writeFileSync(join(repo, "secret.txt"), "decoy");
+  assert.equal(guard("read_file", { Path: join(repo, "evil") }, [repo]), "deny", "a link that climbs out through another link");
+  assert.equal(guard("read_file", { Path: `${repo}/up/../secret.txt` }, [repo]), "deny", "..");
+  assert.equal(guard("read_file", { Path: "up/../secret.txt" }, [repo]), "deny", ".. in a relative path");
+  assert.equal(guard("read_file", { Path: join(repo, "secret.txt") }, [repo]), "allow");
+});
+
 test("the guard says no when it can't read the call", () => {
   const dir = temp("broken");
   writeFileSync(join(dir, "guard.mjs"), GUARD_SCRIPT);

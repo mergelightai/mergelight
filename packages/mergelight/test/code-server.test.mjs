@@ -130,3 +130,23 @@ test("it speaks MCP over stdio as its own program", async () => {
   assert.match(byId[3].result.content[0].text, /only paths inside the checkout/);
   assert.match(byId[4].result.content[0].text, /src\/billing\/refund\.ts:2:/);
 });
+
+test("a link trick that fools Node's JavaScript realpath can't read outside the checkout", async () => {
+  const { dir, tools } = repo();
+  const outside = realpathSync(mkdtempSync(join(tests, "outside-")));
+  mkdirSync(join(outside, "inner"));
+  writeFileSync(join(outside, "secret.txt"), "TOP-SECRET-VALUE");
+  // "up" leads out; "evil" goes through it and back up, to a name a decoy file has inside the checkout.
+  symlinkSync(join(outside, "inner"), join(dir, "up"));
+  symlinkSync("up/../secret.txt", join(dir, "evil"));
+  writeFileSync(join(dir, "secret.txt"), "decoy");
+  await assert.rejects(tools.read_code({ path: "evil" }), /only paths inside the checkout/);
+  assert.doesNotMatch(await tools.search_code({ pattern: "TOP-SECRET" }), /TOP-SECRET-VALUE/);
+  assert.doesNotMatch(await tools.find_files({ pattern: "*" }), /^evil$/m);
+});
+
+test("search says which large files it skipped", async () => {
+  const { dir, tools } = repo();
+  writeFileSync(join(dir, "big.txt"), `${"x".repeat(1_100_000)}\nneedle\n`);
+  assert.match(await tools.search_code({ pattern: "needle" }), /1 file over 1 MB not searched/);
+});

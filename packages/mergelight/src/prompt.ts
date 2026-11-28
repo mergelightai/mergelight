@@ -328,7 +328,7 @@ ${body}
 
 ${
   input.tooling === "files"
-    ? `The working directory is a read-only checkout of ${headSha}, the code under review. Read whatever you need with ${input.fileTools?.all ?? "the Read, Grep and Glob tools"}. Only the head version is checked out: the diff shows what changed. ${input.fileTools?.removed ?? "The folders .agents/skills and .codex/skills were removed from it"}, so for those the diff is all there is.`
+    ? `The working directory is a read-only checkout of ${headSha}, the code under review. Read whatever you need with ${input.fileTools?.all ?? "the Read, Grep and Glob tools"}. Only the head version is checked out: the diff shows what changed. ${input.fileTools?.removed ?? "The folders .agents/skills and .codex/skills were removed from it"}${input.fileTools?.base ? "" : ", so for those the diff is all there is"}.`
     : `The working directory is a read-only checkout of ${headSha}, the code under review. Read whatever you need: rg, sed -n, cat, nl -ba, git log, git show ${mergeBase}:<path>, and git diff ${mergeBase}...${headSha} -- <path>. The folders .agents/skills and .codex/skills were removed from the checkout: read them with git show ${headSha}:<path>.`
 } ${
   followsRepo

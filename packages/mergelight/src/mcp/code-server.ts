@@ -13,8 +13,13 @@ import { serve, SERVER_VERSION, type ServerSpec } from "./server.js";
  * arguments, to show a file as an older commit had it.
  *
  * Every path is followed through links first and must end inside one of the folders the server was
- * started with, so a link the pull request planted can't lead out of the checkout.
+ * started with, so a link the pull request planted can't lead out of the checkout. Links are followed by
+ * the operating system (realpath.native), never by Node's JavaScript realpath, which resolves "up/.."
+ * as text: a link "evil -> up/../passwd" next to "up -> /etc" and a decoy "passwd" would pass that check
+ * while opening the link reads /etc/passwd. What is read is the real path the check saw, never the link.
  */
+
+const real = (p: string) => realpathSync.native(p);
 
 export const CODE_SERVER_NAME = "mergelight_code";
 export const CODE_SERVER_TOOLS = ["read_code", "search_code", "find_files", "list_folder", "read_file_at_commit"];
@@ -39,7 +44,7 @@ class ToolError extends Error {}
 function realRoots(roots: string[]): string[] {
   const out = roots.map((r) => {
     try {
-      return realpathSync(r);
+      return real(r);
     } catch {
       return resolve(r);
     }
@@ -55,14 +60,14 @@ function place(roots: string[], given: unknown): string {
   const p = typeof given === "string" && given.trim() ? given.trim() : ".";
   if (p.startsWith("~") || /^[a-z]+:/i.test(p)) throw new ToolError(`${p}: only paths inside the checkout can be read.`);
   const abs = isAbsolute(p) ? p : resolve(roots[0]!, p);
-  let real: string;
+  let found: string;
   try {
-    real = realpathSync(abs);
+    found = real(abs);
   } catch {
     throw new ToolError(`${p}: no such file or folder.`);
   }
-  if (!insideOf(roots, real)) throw new ToolError(`${p}: only paths inside the checkout can be read.`);
-  return real;
+  if (!insideOf(roots, found)) throw new ToolError(`${p}: only paths inside the checkout can be read.`);
+  return found;
 }
 
 /** How a path is shown: relative to the checkout when it's in it. */
@@ -117,9 +122,10 @@ function filesUnder(roots: string[], dir: string): { files: string[]; cut: boole
       if (kind.isDirectory()) todo.push(path);
       else if (kind.isFile()) files.push(path);
       else if (kind.isSymbolicLink()) {
+        // The file the link really leads to, as the system follows it, is the one listed and read.
         try {
-          const real = realpathSync(path);
-          if (insideOf(roots, real) && statSync(real).isFile()) files.push(path);
+          const target = real(path);
+          if (insideOf(roots, target) && statSync(target).isFile()) files.push(target);
         } catch {
           // A broken link has nothing to read.
         }
@@ -188,6 +194,7 @@ function searchCode(roots: string[], args: Record<string, unknown>): string {
   const started = Date.now();
   const out: string[] = [];
   let found = 0;
+  let large = 0;
   let stopped: string | null = null;
   for (const file of listing.files) {
     const rel = shown(roots, file);
@@ -198,7 +205,11 @@ function searchCode(roots: string[], args: Record<string, unknown>): string {
     }
     let text: string;
     try {
-      if (statSync(file).size > MAX_SEARCH_BYTES || looksBinary(file)) continue;
+      if (statSync(file).size > MAX_SEARCH_BYTES) {
+        large++;
+        continue;
+      }
+      if (looksBinary(file)) continue;
       text = readFileSync(file, "utf8");
     } catch {
       continue;
@@ -228,7 +239,11 @@ function searchCode(roots: string[], args: Record<string, unknown>): string {
     }
     if (stopped) break;
   }
-  const notes = [stopped ? `[stopped early: ${stopped}]` : "", listing.cut ? `[only the first ${MAX_FILES} files were searched]` : ""].filter(Boolean);
+  const notes = [
+    stopped ? `[stopped early: ${stopped}]` : "",
+    listing.cut ? `[only the first ${MAX_FILES} files were searched]` : "",
+    large ? `[${large} file${large === 1 ? "" : "s"} over ${MAX_SEARCH_BYTES / 1_000_000} MB not searched: read ${large === 1 ? "it" : "them"} with read_code]` : "",
+  ].filter(Boolean);
   // A search that stopped early found nothing in what it read: it says so, not that nothing is there.
   if (!found) return [`No matches for /${args.pattern}/${glob ? ` in files matching ${glob}` : ""}${notes.length ? " in the files searched" : ""}.`, ...notes].join("\n");
   return [...out, ...notes].join("\n");
@@ -240,8 +255,9 @@ function findFiles(roots: string[], args: Record<string, unknown>): string {
   if (!pattern) throw new ToolError('pattern is required: a glob such as "**/*.test.ts" or "*.sql".');
   const listing = filesUnder(roots, place(roots, args.path));
   const hits = listing.files.map((f) => shown(roots, f)).filter((rel) => globMatch(pattern, rel));
-  if (!hits.length) return `No files match ${pattern}.`;
-  return [...hits.slice(0, FIND_MAX), ...(hits.length > FIND_MAX ? [`[${hits.length - FIND_MAX} more: narrow the pattern]`] : [])].join("\n");
+  const partial = listing.cut ? [`[only the first ${MAX_FILES} files were looked at: narrow it with path]`] : [];
+  if (!hits.length) return [`No files match ${pattern}.`, ...partial].join("\n");
+  return [...hits.slice(0, FIND_MAX), ...(hits.length > FIND_MAX ? [`[${hits.length - FIND_MAX} more: narrow the pattern]`] : []), ...partial].join("\n");
 }
 
 function listFolder(roots: string[], args: Record<string, unknown>): string {

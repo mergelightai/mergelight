@@ -80,6 +80,7 @@ Options
   -v, --version         Show the version
 
 Reviews run on your own logged-in Codex CLI, and Claude Code if you check with it.
+Antigravity logs in with ANTIGRAVITY_AUTH_JSON (a Google AI plan's login) or GEMINI_API_KEY.
 Your code and your AI login are never sent to Mergelight.
 `;
 
