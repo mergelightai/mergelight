@@ -92,7 +92,8 @@ jobs:
           fi
           # The planted bug: an assignment where a comparison belongs, so anyone can delete any team's
           # project. It sits in a route the sandbox app really serves: in a file nothing called, the review
-          # rightly rated it "Your call" (Nov 28 2026). A review that works blocks the merge for it.
+          # rightly rated it "Your call" (Nov 28 2026). A review that works blocks the merge for it. The route has
+          # no other flaw, such as an untranslated message, so a finding on this file is the planted bug.
           if [ ! -f src/routes/projects.ts ]; then
             echo "::error::The sandbox has no src/routes/projects.ts to plant the bug in."
             exit 1
@@ -107,7 +108,7 @@ jobs:
               projects.splice(index, 1);
               return res.status(204).end();
             }
-            res.status(403).json({ error: "Only the project's team can delete it." });
+            res.status(403).end();
           });
           CODE
 
@@ -116,8 +117,6 @@ jobs:
           git add .github/workflows/mergelight.yml src/routes/projects.ts
           git commit -q -m "Let a team delete its projects"
           git push -q origin "$branch"
-          # A plain title and body, so the review judges the code and not the word "canary". The commit stays in
-          # a hidden comment: roll-out.mjs finds the canary of a release by it.
-          gh pr create --base main --head "$branch" --title "Let a team delete its projects" --body "Adds DELETE /projects/:id, and moves Mergelight to $TAG.
-
-          <!-- Canary for $TAG (commit $SHA), opened by the Canary workflow in mergelightai/mergelight. Don't merge it: a newer canary closes it. -->"
+          # A plain title and body, so the review judges the code and not the word "canary": the review reads the
+          # whole body, hidden comments too. roll-out.mjs finds the canary of a release by the commit in it.
+          gh pr create --base main --head "$branch" --title "Let a team delete its projects" --body "Adds DELETE /projects/:id, and moves Mergelight to $TAG ($SHA)."
