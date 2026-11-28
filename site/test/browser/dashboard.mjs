@@ -887,7 +887,7 @@ const done = async (t) => {
   await wait(500);
   let page = await t.text();
   expect(/The dashboard isn't on for quiet/.test(page) && /Pick a plan to turn the dashboard on/.test(page) && /Buy Light/.test(page), `an org with nothing stored offers its owner a plan (${page.slice(0, 160)})`);
-  expect(/\$7 a month, plus tax where it applies/.test(page), 'one developer on Light is $7 a month');
+  expect(/\$10 a month, plus tax where it applies/.test(page), 'one developer on Light is $10 a month');
   await t.shot('plan-picker');
   await t.page.evaluate(() => [...document.querySelectorAll('[role=radio]')].find((b) => b.textContent.startsWith('Pro'))?.click());
   await t.page.evaluate(() => {
@@ -897,7 +897,7 @@ const done = async (t) => {
   });
   await t.page.keyboard.type('3');
   await wait(200);
-  expect(/\$42 a month/.test(await t.text()) && /Buy Pro/.test(await t.text()), 'Pro for 3 developers is $42 a month');
+  expect(/\$60 a month/.test(await t.text()) && /Buy Pro/.test(await t.text()), 'Pro for 3 developers is $60 a month');
   await t.click('main button', 'Buy Pro');
   await t.page.waitForFunction(() => window.__paddle?.opened, { timeout: 5000 }).catch(() => null);
   const opened = await t.page.evaluate(() => window.__paddle);
@@ -948,7 +948,7 @@ const done = async (t) => {
   await t.signIn();
   await t.view('Settings');
   let page = await t.text();
-  expect(/Pro for 3 developers, \$42 a month plus tax where it applies\. Paid until December 11, 2026, and it renews then unless an owner cancels\./.test(page), `Settings shows the plan, the developers and the price (${page.slice(0, 200)})`);
+  expect(/Pro for 3 developers, \$60 a month plus tax where it applies\. Paid until December 11, 2026, and it renews then unless an owner cancels\./.test(page), `Settings shows the plan, the developers and the price (${page.slice(0, 200)})`);
   expect(/What acme pays for stays on file, so the plan keeps running/.test(page), 'and says that deleting the data keeps the plan running');
   await t.shot('billing-settings');
   await t.click('button', 'Change plan');
@@ -956,7 +956,7 @@ const done = async (t) => {
   // Each choice shows what the plan holds under its name, so it is picked by how it starts.
   await t.page.click('[aria-label="Plan"]');
   await wait(350);
-  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Light, $7 per developer a month'))?.click());
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Light, $10 per developer a month'))?.click());
   await wait(300);
   await t.page.evaluate(() => {
     const input = document.querySelector('[role=dialog] input[inputmode=numeric]');
@@ -965,7 +965,7 @@ const done = async (t) => {
   });
   await t.page.keyboard.type('5');
   await wait(200);
-  expect(/\$35 a month/.test(await t.dialog()), 'the form says what the new plan costs');
+  expect(/\$50 a month/.test(await t.dialog()), 'the form says what the new plan costs');
   await t.click('[role=dialog] button', 'Change');
   await wait(900);
   expect(JSON.stringify(t.plans.changes) === JSON.stringify([{ org: 1001, plan: 'light', seats: 5 }]), `the change goes to the server once (${JSON.stringify(t.plans.changes)})`);

@@ -34,8 +34,8 @@ export interface Billing {
 
 /** As the site's pricing shows them, per developer a month. Paddle's checkout shows the real total, with tax. */
 export const PLANS: Record<PlanName, { name: string; price: number; what: string }> = {
-  light: { name: 'Light', price: 7, what: 'The dashboard: memory, team rules, skills and checks.' },
-  pro: { name: 'Pro', price: 14, what: 'Everything in Light, plus Jobs.' },
+  light: { name: 'Light', price: 10, what: 'The dashboard: memory, team rules, skills and checks.' },
+  pro: { name: 'Pro', price: 20, what: 'Everything in Light, plus Jobs.' },
 };
 const MAX_SEATS = 1000;
 
