@@ -73,6 +73,11 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           branch="canary/$TAG"
+          # Before anything is closed, so a sandbox without the file keeps its old canary.
+          if [ ! -f src/routes/projects.ts ]; then
+            echo "::error::The sandbox has no src/routes/projects.ts to plant the bug in."
+            exit 1
+          fi
           # Close the canaries of older releases, and of this one when it runs again. A newer release's canary
           # stays: its review may still be running.
           gh pr list --state open --limit 100 --json number,headRefName,author --jq '.[] | select((.headRefName | startswith("canary/")) and (.author.login | test("mergelight-release"))) | "\(.number) \(.headRefName | ltrimstr("canary/"))"' |
@@ -85,30 +90,34 @@ jobs:
           git push origin --delete "$branch" 2> /dev/null || true
 
           git switch -c "$branch"
-          sed -i -E "s|^( *- uses: mergelightai/mergelight@)[^ ]+.*$|\1$SHA # $TAG, canary|" .github/workflows/mergelight.yml
+          sed -i -E "s|^( *- uses: mergelightai/mergelight@)[^ ]+.*$|\1$SHA # $TAG|" .github/workflows/mergelight.yml
           if ! grep -q "mergelightai/mergelight@$SHA" .github/workflows/mergelight.yml; then
             echo "::error::Couldn't find the Mergelight step in the sandbox's .github/workflows/mergelight.yml."
             exit 1
           fi
-          # The planted bug: an assignment where a comparison belongs, so anyone can delete any project.
-          # A review that works calls this out; one that says it's safe to merge is broken.
-          mkdir -p canary
-          cat > canary/delete-project.js << 'CODE'
-          // Deletes a project. Only the project's owner may do it.
-          export function deleteProject(db, user, projectId) {
-            const project = db.projects.get(projectId);
-            if (!project) throw new Error("No such project.");
-            if (project.ownerId = user.id) {
-              db.projects.delete(projectId);
-              return true;
+          # The planted bug: an assignment where a comparison belongs, so anyone can delete any team's
+          # project. It sits in a route the sandbox app really serves: in a file nothing called, the review
+          # rightly rated it "Your call" (Nov 28 2026). A review that works blocks the merge for it. The route has
+          # no other flaw, such as an untranslated message, so a finding on this file is the planted bug.
+          cat >> src/routes/projects.ts << 'CODE'
+
+          // Deletes a project. Only the project's own team may delete it.
+          projectsRouter.delete("/:id", (req, res) => {
+            const index = projects.findIndex((p) => p.id === req.params.id);
+            if (index === -1) return res.status(404).json({ error: t(req, "project.notFound") });
+            if (projects[index].teamId = req.user!.teamId) {
+              projects.splice(index, 1);
+              return res.status(204).end();
             }
-            throw new Error("Only the owner can delete this project.");
-          }
+            res.status(403).end();
+          });
           CODE
 
           git config user.name "Mergelight canary"
           git config user.email "noreply@mergelight.dev"
-          git add .github/workflows/mergelight.yml canary/delete-project.js
-          git commit -q -m "Canary for $TAG"
+          git add .github/workflows/mergelight.yml src/routes/projects.ts
+          git commit -q -m "Let a team delete its projects"
           git push -q origin "$branch"
-          gh pr create --base main --head "$branch" --title "Canary: $TAG" --body "Opened by the Canary workflow in mergelightai/mergelight. It runs the review with $TAG (commit $SHA) on one planted bug. The roll-out moves \`@v0\` to $TAG only once this review finished and found something. Don't merge it: a newer canary closes it."
+          # A plain title and body, so the review judges the code and not the word "canary": the review reads the
+          # whole body, hidden comments too. roll-out.mjs finds the canary of a release by the commit in it.
+          gh pr create --base main --head "$branch" --title "Let a team delete its projects" --body "Adds DELETE /projects/:id, and moves Mergelight to $TAG ($SHA)."
