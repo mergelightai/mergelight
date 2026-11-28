@@ -1990,6 +1990,29 @@ await scenario('old-workflow-gets-antigravity-to-check', { secrets: ['CODEX_AUTH
   expect(!/Merge PR #9|Resume/.test(t), 'nothing left to do');
 });
 
+await scenario('merge-first-keeps-an-antigravity-checker', { secrets: ['CLAUDE_CODE_OAUTH_TOKEN'] }, async ({ world, until, click, reachLive, choose }) => {
+  await reachLive();
+  await choose('Add ChatGPT');
+  await click('[role=radiogroup][aria-label="Reviews your PRs"] label', 'ChatGPT');
+  await wait(200);
+  await click('[role=radiogroup][aria-label="Checks what it finds"] label', 'Antigravity');
+  await wait(200);
+  await click('button', 'Open PR');
+  await until((x) => /Merge your PR first/.test(x), 'the step that waits for the merge');
+  const put = world.writes.find((w) => w.m === 'PUT');
+  // Left to the default, Claude would check, as it has a login and the Action takes it first.
+  expect(unb64(put.body.content) === TEMPLATE.replace(LAST_INPUT, `${LAST_INPUT}          provider: codex\n          verify-with: antigravity\n`), 'names the reviewer and keeps the chosen checker');
+
+  world.merged = true;
+  let t = await until((x) => /codex login && gh secret set CODEX_AUTH_JSON --repo acme\/api/.test(x), 'ChatGPT first, once merged');
+  world.secrets.push('CODEX_AUTH_JSON');
+  t = await until((x) => x.includes(AGY_COMMAND), 'then Antigravity');
+  expect(/Connect Antigravity to check reviews/.test(t), 'Antigravity is still to connect, to check');
+  world.secrets.push('ANTIGRAVITY_AUTH_JSON');
+  t = await until((x) => /Mergelight is on/.test(x) && /Reviews with ChatGPT, checked by Antigravity/.test(x), 'live, with the chosen checker');
+  expect(!/Resume/.test(t), 'nothing left to connect');
+});
+
 await scenario('antigravity-only-reviews-and-suggests-claude', { secrets: ['ANTIGRAVITY_AUTH_JSON'] }, async ({ page, picked, reachLive, choose }) => {
   const { live } = await reachLive();
   expect(/Reviews with Antigravity, checked by Antigravity/.test(live), 'the only login reviews and checks, as the Action does');

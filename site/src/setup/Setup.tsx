@@ -12,7 +12,7 @@ import Ambient from '../sections/Ambient';
 import { Check, GitHubIcon, SURFACE, WELL } from '../ui';
 import type { ConnectLink } from './github';
 import { compareVersions, cleanUrl, finishSignIn, GitHubError, INSTALL_URL, onlyAi, onRef, OpenPrError, ScanLimitError, readConnectLink, readInstalled, rememberConnect, rememberRepo, reviewAppUrl, takeRememberedConnect, takeRememberedRepo, isPinned, mockClient, pinned, realClient, APPROVE_FILE, REFRESH_FILE, signInUrl, wakeTokenServer, withReviewer, WorkflowEditError, type CheckStatus, type ConnectCode, type GitHubClient, type Release, type Repo, type RepoDetails, type SetupPr, type WorkflowFile } from './github';
-import { AIS, aiName, anyLogin, checkerFor, connectsAfterMerge, isStandard, readsPlanLogin, runsOnBase, waitsForBase, LOGIN_INPUTS, LOGIN_SECRET, loginInputs, loginsFrom, loginsIn, passesLogin, passingAntigravity, readRoles, reviewerFixedBy, rolesFor, withInputs, withoutInputs, withRoles, type Ai, type Logins, type Roles } from './roles';
+import { AIS, aiName, anyLogin, checkerFor, connectsAfterMerge, defaultPicksChecker, isStandard, readsPlanLogin, runsOnBase, waitsForBase, LOGIN_INPUTS, LOGIN_SECRET, loginInputs, loginsFrom, loginsIn, passesLogin, passingAntigravity, readRoles, reviewerFixedBy, rolesFor, withInputs, withoutInputs, withRoles, type Ai, type Logins, type Roles } from './roles';
 
 const CHATGPT_SECURITY = 'https://chatgpt.com/settings/security';
 /** Where Google says how to install Antigravity's CLI, agy. */
@@ -1004,7 +1004,10 @@ export default function Setup() {
       // choice. One AI for both is written out in full, as the default would make the other AI check.
       const hold = Boolean(set && needs.some((ai) => connectsAfterMerge(set, logins, want, ai)));
       const onBase = needs.filter((ai) => waitsForBase(liveFile, logins, ai));
-      const leaveChecker = hold && want.checker !== want.reviewer;
+      // Only where the default picks the chosen checker: with a third AI connected, it may pick that one instead. Then the
+      // checker stays named. Its run can't ask for it before the merge unless the reviewer has a login there already, and
+      // no run ever asks for Antigravity.
+      const leaveChecker = hold && want.checker !== want.reviewer && defaultPicksChecker(want, loginsIn(full, secretNames));
       const named = withInputs(liveFile, [['provider', want.reviewer]]);
       const dropped = leaveChecker && named ? withoutInputs(named, ['verify-with']) : null;
       // Antigravity's login inputs go in either way, as no workflow from before this page knew Antigravity has them.

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { checkerFor, connectsAfterMerge, defaultReviewer, reviewsPullRequests, isStandard, readsPlanLogin, runsOnBase, waitsForBase, stepInScalar, loginsFrom, loginsIn, passesLogin, readRoles, reviewerFixedBy, rolesFor, withInputs, withoutInputs, withRoles } from '../../src/setup/roles.ts';
+import { checkerFor, connectsAfterMerge, defaultPicksChecker, defaultReviewer, reviewsPullRequests, isStandard, readsPlanLogin, runsOnBase, waitsForBase, stepInScalar, loginsFrom, loginsIn, passesLogin, readRoles, reviewerFixedBy, rolesFor, withInputs, withoutInputs, withRoles } from '../../src/setup/roles.ts';
 
 const template = readFileSync(new URL('../../../examples/mergelight.yml', import.meta.url), 'utf8');
 const both = { claude: true, codex: true, antigravity: false };
@@ -220,6 +220,14 @@ test("Antigravity reviews and checks by the Action's own order", () => {
   assert.deepEqual(rolesFor({ provider: 'antigravity', verifyWith: null }, { ...claudeOnly, antigravity: true }), { reviewer: 'antigravity', checker: 'claude' });
   assert.deepEqual(rolesFor({ provider: 'antigravity', verifyWith: null }, claudeOnly), { reviewer: 'antigravity', checker: 'antigravity' }, 'a reviewer without a login checks itself');
   assert.deepEqual(readRoles(step(['provider: antigravity', 'verify-with: antigravity'])), { provider: 'antigravity', verifyWith: 'antigravity' });
+});
+
+test("a checker is left to the Action's default only where the default picks it", () => {
+  assert.equal(defaultPicksChecker({ reviewer: 'claude', checker: 'codex' }, claudeOnly), true, 'two AIs: the other one checks');
+  assert.equal(defaultPicksChecker({ reviewer: 'codex', checker: 'claude' }, claudeOnly), true);
+  assert.equal(defaultPicksChecker({ reviewer: 'codex', checker: 'antigravity' }, claudeOnly), false, 'Claude has a login, and the default takes it first');
+  assert.equal(defaultPicksChecker({ reviewer: 'antigravity', checker: 'codex' }, claudeOnly), false, 'so with Antigravity reviewing');
+  assert.equal(defaultPicksChecker({ reviewer: 'codex', checker: 'antigravity' }, none), true, 'no other login');
 });
 
 test('the page suggests a connected checker first, and else the other of Claude and ChatGPT', () => {

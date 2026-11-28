@@ -100,6 +100,13 @@ export function rolesFor(set: SetRoles, logins: Logins): Roles {
 }
 
 /**
+ * Whether a change that waits for its merge can leave the checker to the Action's default: once both chosen AIs have a
+ * login, the default has to pick the chosen checker. With three AIs it may not, as it takes Claude first, then Codex,
+ * then Antigravity. `logins` is what the changed workflow gets now.
+ */
+export const defaultPicksChecker = (want: Roles, logins: Logins): boolean => rolesFor({ provider: want.reviewer, verifyWith: null }, { ...logins, [want.reviewer]: true, [want.checker]: true }).checker === want.checker;
+
+/**
  * Whether the login for `adding` has to wait until the pull request that sets `want` is merged. A login is a secret of
  * the whole repo, so it reaches the workflow that runs now at once. When that workflow doesn't name the reviewer, the
  * new login can move its reviews to the other AI before anyone merges the change: also when moving them is the person's
