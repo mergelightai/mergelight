@@ -103,6 +103,8 @@ test("the summary counts the planted file only in a finding to fix, not in the i
   assert.equal(summaryFlags(`${intro}**1 minor bug to fix**\n\n- 🟠 Minor bug: [Anyone can delete any project](u) \`${PLANTED_FILE}:5\``), true, "one list with no heading");
   assert.equal(summaryFlags(`${intro}**Nothing left to fix**\n\n<details><summary>Left alone: 1</summary>\n- x \`${PLANTED_FILE}:5\``), false);
   assert.equal(summaryFlags(undefined), false);
+  // Canaries from before the bug moved into a real route still count, so @v0 can stay on their release.
+  assert.equal(summaryFlags(`${intro}#### To fix\n- 🔴 Major bug: [Anyone can delete any project](u) \`canary/delete-project.js:5\``), true, "the old planted file");
 });
 
 test("a review run again after 3 hours gets its own 3 hours", () => {

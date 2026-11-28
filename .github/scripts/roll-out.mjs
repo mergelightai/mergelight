@@ -13,19 +13,22 @@ import { pathToFileURL } from "node:url";
 export const CANARY_REPO = "mergelightai/action-sandbox";
 export const canaryBranch = (tag) => `canary/${tag}`;
 
-export const PLANTED_FILE = "canary/delete-project.js";
+// The planted bug sits in a route the app really serves. In a file nothing called, the review rightly
+// rated it "Your call" (Nov 28 2026: v0.1.21's canary twice). Canaries before that used the old file.
+export const PLANTED_FILE = "src/routes/projects.ts";
+export const PLANTED_FILES = [PLANTED_FILE, "canary/delete-project.js"];
 export const CANARY_TIMEOUT_MS = 3 * 60 * 60 * 1000;
 /** The apps that post Mergelight's review: the Mergelight AI app, or the workflow's own token. */
 export const REVIEW_APPS = ["mergelight-ai", "github-actions"];
 
 /**
- * Whether a review summary lists a finding on the planted file. Only the findings to fix count: the
+ * Whether a review summary lists a finding on a planted file. Only the findings to fix count: the
  * summary's opening text, the "Left alone" list and "Your call" can name the file without flagging
  * the bug. So the search starts at "#### To fix" or "#### Also worth fixing", or, in a summary with
  * only one list and no heading, at its bold headline. It stops at either of the others, and a
  * finding shows as `file:line`.
  */
-export function summaryFlags(summary, file = PLANTED_FILE) {
+export function summaryFlags(summary, files = PLANTED_FILES) {
   const text = summary ?? "";
   const starts = ["#### To fix", "#### Also worth fixing"].map((m) => text.indexOf(m)).filter((i) => i >= 0);
   if (starts.length === 0) {
@@ -36,7 +39,8 @@ export function summaryFlags(summary, file = PLANTED_FILE) {
   const from = Math.min(...starts);
   const ends = ["<details><summary>Left alone", "#### Your call"].map((m) => text.indexOf(m, from)).filter((i) => i >= 0);
   const findings = text.slice(from, ends.length ? Math.min(...ends) : undefined);
-  return new RegExp(`${file.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}:\\d`).test(findings);
+  const escape = (file) => file.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  return new RegExp(`(${files.map(escape).join("|")}):\\d`).test(findings);
 }
 
 /**
@@ -117,7 +121,7 @@ async function readCanary(tag, sha, publishedAt, isNewest, token) {
   let flaggedPlantedFile = summaryFlags(check?.output?.summary);
   if (check?.status === "completed" && !flaggedPlantedFile) {
     const comments = await github(`repos/${CANARY_REPO}/pulls/${pull.number}/comments?per_page=100`, token);
-    flaggedPlantedFile = comments.some((c) => c.path === PLANTED_FILE && REVIEW_APPS.some((app) => c.user?.login === `${app}[bot]`));
+    flaggedPlantedFile = comments.some((c) => PLANTED_FILES.includes(c.path) && REVIEW_APPS.some((app) => c.user?.login === `${app}[bot]`));
   }
   const { verdict, why } = canaryVerdict({ check, flaggedPlantedFile, openedAt: pull.created_at });
   return { verdict, note: `${pull.html_url}: ${why}` };
