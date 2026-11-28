@@ -2013,6 +2013,21 @@ await scenario('merge-first-keeps-an-antigravity-checker', { secrets: ['CLAUDE_C
   expect(!/Resume/.test(t), 'nothing left to connect');
 });
 
+await scenario('merge-first-names-the-checker-when-the-reviewer-has-no-login', { secrets: ['ANTIGRAVITY_AUTH_JSON'] }, async ({ world, until, click, reachLive, choose }) => {
+  await reachLive();
+  await choose('Add another AI');
+  await click('[role=radiogroup][aria-label="Reviews your PRs"] label', 'Claude');
+  await wait(200);
+  await click('[role=radiogroup][aria-label="Checks what it finds"] label', 'ChatGPT');
+  await wait(200);
+  await click('button', 'Open PR');
+  await until((x) => /Merge your PR first/.test(x), 'the step that waits for the merge');
+  const put = world.writes.find((w) => w.m === 'PUT');
+  // Claude has no login, so a run asks for Claude first and never for the checker: naming it is safe, and without it
+  // the page would stop asking for ChatGPT once merged, and Antigravity would check.
+  expect(unb64(put.body.content) === TEMPLATE.replace(LAST_INPUT, `${LAST_INPUT}          provider: claude\n          verify-with: codex\n`), 'names both the reviewer and the checker');
+});
+
 await scenario('antigravity-only-reviews-and-suggests-claude', { secrets: ['ANTIGRAVITY_AUTH_JSON'] }, async ({ page, picked, reachLive, choose }) => {
   const { live } = await reachLive();
   expect(/Reviews with Antigravity, checked by Antigravity/.test(live), 'the only login reviews and checks, as the Action does');

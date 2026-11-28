@@ -1004,10 +1004,11 @@ export default function Setup() {
       // choice. One AI for both is written out in full, as the default would make the other AI check.
       const hold = Boolean(set && needs.some((ai) => connectsAfterMerge(set, logins, want, ai)));
       const onBase = needs.filter((ai) => waitsForBase(liveFile, logins, ai));
-      // Only where the default picks the chosen checker: with a third AI connected, it may pick that one instead. Then the
-      // checker stays named. Its run can't ask for it before the merge unless the reviewer has a login there already, and
-      // no run ever asks for Antigravity.
-      const leaveChecker = hold && want.checker !== want.reviewer && defaultPicksChecker(want, loginsIn(full, secretNames));
+      // Only where it has to: the reviewer has a login already, so a run would ask for a named checker before the merge.
+      // Without one, a run asks for the reviewer first and never for the checker. And only where the default picks the
+      // chosen checker: with a third AI connected, it may pick that one instead. Otherwise the checker stays named.
+      const changedLogins = loginsIn(full, secretNames);
+      const leaveChecker = hold && want.checker !== want.reviewer && changedLogins[want.reviewer] && defaultPicksChecker(want, changedLogins);
       const named = withInputs(liveFile, [['provider', want.reviewer]]);
       const dropped = leaveChecker && named ? withoutInputs(named, ['verify-with']) : null;
       // Antigravity's login inputs go in either way, as no workflow from before this page knew Antigravity has them.
