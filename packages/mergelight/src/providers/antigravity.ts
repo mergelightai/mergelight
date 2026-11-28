@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CODE_SERVER_NAME, CODE_SERVER_TOOLS } from "../mcp/code-server.js";
 import { run } from "../run.js";
-import { agyHomes, tokensIn } from "./agy-login.js";
+import { agyHomes, safeAgyHomes, tokensIn } from "./agy-login.js";
 import { agentEnv, LimitError, LoginError, scrubSecrets } from "./codex.js";
 import type { ModelOptions, ModelResult } from "./index.js";
 
@@ -65,7 +65,8 @@ export function removeAgyFiles(checkout: string): void {
       const path = join(dir, name);
       const kind = lstatSync(path, { throwIfNoEntry: false });
       if (!kind) continue;
-      const lower = name.toLowerCase();
+      // NFKC and an upper-case pass first, so look-alikes a disk may fold, such as a long s or a ligature, match too.
+      const lower = name.normalize("NFKC").toUpperCase().toLowerCase();
       if (AGY_FOLDERS.has(lower) || AGY_FILES.has(lower)) {
         rmSync(path, { recursive: kind.isDirectory() && !kind.isSymbolicLink(), force: true });
         continue;
@@ -174,7 +175,7 @@ export function agySettings(apiKey: boolean, readable: string[] = []): Record<st
 }
 
 /** What agy says when its login is missing, refused or ran out. Only its own error output is read for this. */
-const LOGIN_FAILURE = /authentication required|authentication failed|authentication expired|please log back in|api key not valid|API_KEY_INVALID|invalid_grant|unauthenticated|401/i;
+const LOGIN_FAILURE = /authentication required|authentication failed|authentication expired|please log back in|api key not valid|API_KEY_INVALID|invalid_grant|unauthenticated|(?<![\d.])401(?![\d.])/i;
 const QUOTA = /RESOURCE_EXHAUSTED|quota exceeded|exceeded your current quota|out of credits|rate limit/i;
 
 export function antigravityLoginMessage(): string {
@@ -269,8 +270,7 @@ export async function runAntigravity(opts: ModelOptions): Promise<ModelResult> {
   }
 
   removeAgyFiles(opts.cwd);
-  const base = homeBase();
-  mkdirSync(base, { recursive: true, mode: 0o700 });
+  const base = safeAgyHomes();
   sweepStaleHomes(base);
   const home = mkdtempSync(join(base, HOME_PREFIX));
   try {
@@ -343,8 +343,10 @@ export async function runAntigravity(opts: ModelOptions): Promise<ModelResult> {
     const parsed = agyResult(result.stdout);
     const own = `${result.stderr}\n${parsed?.error ?? ""}`;
     if (!parsed || parsed.status !== "SUCCESS" || parsed.structured_output === undefined) {
+      // A used-up quota first: its message can carry numbers, such as a retry delay, that look like a status.
+      // An API key's quota is the key's project's, not a plan's.
+      if (QUOTA.test(own)) throw new LimitError(login.apiKey && !login.token ? "Gemini" : "Antigravity", null);
       if (LOGIN_FAILURE.test(own)) throw new LoginError(process.env.GITHUB_ACTIONS === "true" ? antigravityLoginMessage() : "Antigravity's login didn't work. Check ANTIGRAVITY_AUTH_JSON or GEMINI_API_KEY.", "Antigravity");
-      if (QUOTA.test(own)) throw new LimitError("Antigravity", null);
       const how = parsed ? `status ${parsed.status ?? "unknown"}${parsed.structured_output === undefined && parsed.status === "SUCCESS" ? ", no structured answer" : ""}` : `exit code ${result.code}, no result`;
       const tail = scrub(own.trim().split("\n").slice(-6).join("\n")).slice(0, 600);
       throw new Error(`Antigravity didn't finish (${how}).${opts.logFile ? ` Log: ${opts.logFile}` : ""}\n${tail}`);

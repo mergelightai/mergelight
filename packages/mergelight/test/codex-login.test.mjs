@@ -238,7 +238,7 @@ test("a review's commands can't read where credentials live, but can read its ow
   assert.ok(reviewHidden({}, null, "/root").includes("/root/.ssh"));
   assert.ok(!reviewHidden({ MERGELIGHT_CACHE: "/run/secrets/cache" }, null, "/home/x").includes("/run/secrets"), "nor a folder that holds a cache set elsewhere");
   // Antigravity's home folders, with its Google login, when it reviews or checks in the same run.
-  assert.ok(reviewHidden({ RUNNER_TEMP: "/home/runner/work/_temp" }, null, "/home/runner").includes("/home/runner/work/_temp/mergelight-agy"));
+  assert.ok(reviewHidden({ RUNNER_TEMP: "/home/runner/work/_temp" }, null, "/home/runner").includes(`/home/runner/work/_temp/mergelight-agy-${process.getuid()}`));
   // They reach Codex as places its commands can't read.
   const args = sandboxArgs("/codex-home", undefined, hidden).join(" ");
   assert.match(args, /"\/opt\/actions-runner\/\.credentials"="none"/);

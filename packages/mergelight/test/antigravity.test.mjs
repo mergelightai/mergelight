@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { agyResult, antigravityLogin, GUARD_SCRIPT, homeBase, removeAgyFiles, runAntigravity, sweepStaleHomes } from "../dist/providers/antigravity.js";
 import { LimitError, LoginError } from "../dist/providers/codex.js";
+import { safeAgyHomes } from "../dist/providers/agy-login.js";
 
 // One folder for every test's files, removed when the tests end.
 const tests = realpathSync(mkdtempSync(join(tmpdir(), "mergelight-agytest-")));
@@ -16,7 +17,7 @@ test("every file agy takes orders from goes, at any depth, and a link is removed
   const dir = temp("files");
   const outside = temp("outside");
   writeFileSync(join(outside, "keep.txt"), "mine");
-  for (const folder of [".agents", ".agent", ".gemini", ".antigravity", "pkg/deep/.agents", ".AGENTS", "pkg/.Agent"]) {
+  for (const folder of [".agents", ".agent", ".gemini", ".antigravity", "pkg/deep/.agents", ".AGENTS", "pkg/.Agent", "pkg/.agent\u017f"]) {
     mkdirSync(join(dir, folder), { recursive: true });
     writeFileSync(join(dir, folder, "mcp_config.json"), "{}");
   }
@@ -31,7 +32,7 @@ test("every file agy takes orders from goes, at any depth, and a link is removed
   writeFileSync(join(dir, ".git", "AGENTS.md"), "git's own");
   removeAgyFiles(dir);
   // Any case: a Mac's disk ignores it, so agy opening .agents would read .AGENTS.
-  for (const gone of [".agents", ".agent", ".gemini", ".antigravity", "pkg/deep/.agents", ".AGENTS", "pkg/.Agent", "AGENTS.md", "pkg/GEMINI.md", "pkg/deep/Agents.MD", "linked/.agent"]) {
+  for (const gone of [".agents", ".agent", ".gemini", ".antigravity", "pkg/deep/.agents", ".AGENTS", "pkg/.Agent", "pkg/.agent\u017f", "AGENTS.md", "pkg/GEMINI.md", "pkg/deep/Agents.MD", "linked/.agent"]) {
     assert.ok(!readdirSync(join(dir, gone, "..")).includes(gone.split("/").pop()), gone);
   }
   assert.equal(readFileSync(join(dir, "src", "app.ts"), "utf8"), "code");
@@ -221,7 +222,9 @@ test("a refused login, a used-up quota and a missing answer each say what happen
   };
   await assert.rejects(run({ stdout: `${JSON.stringify({ event: "result", result: { status: "ERROR", error: "Error 400, Message: API key not valid." } })}\n` }), LoginError);
   await assert.rejects(run({ stderr: "Authentication required. Please visit the URL to log in", code: 1 }), LoginError);
-  await assert.rejects(run({ stdout: `${JSON.stringify({ event: "result", result: { status: "ERROR", error: "429 RESOURCE_EXHAUSTED" } })}\n` }), LimitError);
+  await assert.rejects(run({ stdout: `${JSON.stringify({ event: "result", result: { status: "ERROR", error: "429 RESOURCE_EXHAUSTED" } })}\n` }), (e) => e instanceof LimitError && e.plan === "Gemini", "an API key's quota, not a plan's");
+  await assert.rejects(run({ stderr: "Error 429 RESOURCE_EXHAUSTED retryDelay: 3.401s", code: 1 }), LimitError, "a retry delay isn't a 401");
+  await assert.rejects(run({ stdout: `${JSON.stringify({ event: "result", result: { status: "ERROR", error: "429 RESOURCE_EXHAUSTED" } })}\n` }, { ANTIGRAVITY_AUTH_JSON: '{"t":"x"}' }), (e) => e instanceof LimitError && e.plan === "Antigravity", "a plan's limit");
   await assert.rejects(run({ stdout: `${JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "no json" } })}\n` }), /no structured answer/);
   await assert.rejects(run({ stderr: "boom AIza-test-key-0123456789", code: 1 }), (e) => !e.message.includes("AIza-test-key-0123456789"));
   await assert.rejects(run({ stdout: success }, { GEMINI_API_KEY: undefined }), LoginError, "no login at all");
@@ -250,8 +253,21 @@ test("a killed run's home folder, with its login, is removed by a later run, and
 });
 
 test("in GitHub Actions the home folder goes in the runner's temp folder, which the runner empties", () => {
-  assert.equal(homeBase({ RUNNER_TEMP: "/home/runner/work/_temp" }), "/home/runner/work/_temp/mergelight-agy");
-  assert.equal(homeBase({}), join(tmpdir(), "mergelight-agy"));
+  // With the user's id, so users on one machine never share it.
+  assert.equal(homeBase({ RUNNER_TEMP: "/home/runner/work/_temp" }), `/home/runner/work/_temp/mergelight-agy-${process.getuid()}`);
+  assert.equal(homeBase({}), join(tmpdir(), `mergelight-agy-${process.getuid()}`));
+});
+
+test("the folder for logins must be this user's own and closed to others, or no login goes in it", () => {
+  const base = temp("runner");
+  const path = safeAgyHomes({ RUNNER_TEMP: base });
+  assert.equal(statSync(path).mode & 0o777, 0o700);
+  chmodSync(path, 0o755);
+  assert.throws(() => safeAgyHomes({ RUNNER_TEMP: base }), /isn't a private folder/, "one others can open");
+  rmSync(path, { recursive: true });
+  mkdirSync(join(base, "elsewhere"), { mode: 0o700 });
+  symlinkSync(join(base, "elsewhere"), path);
+  assert.throws(() => safeAgyHomes({ RUNNER_TEMP: base }), /isn't a private folder/, "a link to another folder");
 });
 
 test("Antigravity never runs a job", async () => {

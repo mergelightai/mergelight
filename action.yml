@@ -389,7 +389,7 @@ runs:
           esac
           local dir="$RUNNER_TEMP/agy-bin"
           rm -rf "$dir" && mkdir -p "$dir" || return 1
-          curl -fsSL --retry 3 -o "$dir/agy.tar.gz" "$base/$path" || return 1
+          curl -fsSL --retry 3 --connect-timeout 30 --max-time 300 -o "$dir/agy.tar.gz" "$base/$path" || return 1
           local got
           got="$( (sha512sum "$dir/agy.tar.gz" 2>/dev/null || shasum -a 512 "$dir/agy.tar.gz") | cut -d' ' -f1)"
           if [ "$got" != "$sum" ]; then
@@ -398,7 +398,8 @@ runs:
             return 1
           fi
           tar -xzf "$dir/agy.tar.gz" -C "$dir" && rm -f "$dir/agy.tar.gz" && mv "$dir/antigravity" "$dir/agy" && chmod 755 "$dir/agy" || return 1
-          AGY_CLI_DISABLE_AUTO_UPDATE=1 HOME="$(mktemp -d)" "$dir/agy" --version > /dev/null || return 1
+          mkdir -p "$RUNNER_TEMP/agy-version-home" && AGY_CLI_DISABLE_AUTO_UPDATE=1 HOME="$RUNNER_TEMP/agy-version-home" "$dir/agy" --version > /dev/null || return 1
+          rm -rf "$RUNNER_TEMP/agy-version-home"
           echo "$dir" >> "$GITHUB_PATH"
         }
         install_agy && exit 0

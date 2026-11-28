@@ -139,6 +139,9 @@ export function limitNotice(plan: string, resets: string | null): FailureNotice 
   if (plan === "OpenAI") {
     return { heading: "⏳ Mergelight: the OpenAI API key has no usage left", body: "This pull request wasn't reviewed, because the OpenAI API key has no usage left: its credit ran out, or its account reached its spending limit. Check both in the OpenAI account, then push a new commit, and the review runs again." };
   }
+  if (plan === "Gemini") {
+    return { heading: "⏳ Mergelight: the Gemini API key has no usage left", body: "This pull request wasn't reviewed, because the Gemini API key has no usage left: its Google project ran out of quota, or reached its spending limit. Check the project's quota and billing in Google AI Studio, then push a new commit, and the review runs again." };
+  }
   if (plan === "Anthropic") {
     return { heading: "⏳ Mergelight: the Anthropic API key has no credit left", body: "This pull request wasn't reviewed, because the Anthropic API key has no credit left. Add credit to its account, then push a new commit, and the review runs again." };
   }

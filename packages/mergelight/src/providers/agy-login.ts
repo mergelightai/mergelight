@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -13,7 +13,24 @@ import { join } from "node:path";
  * in the runner's own temp folder, which the runner empties after every job, also on a self-hosted runner.
  */
 export function agyHomes(env: NodeJS.ProcessEnv = process.env): string {
-  return join(env.RUNNER_TEMP || tmpdir(), "mergelight-agy");
+  // The user's id in the name: on a shared machine every user has their own, and none can block another's.
+  const uid = typeof process.getuid === "function" ? `-${process.getuid()}` : "";
+  return join(env.RUNNER_TEMP || tmpdir(), `mergelight-agy${uid}`);
+}
+
+/**
+ * Makes the folder above, or checks the one that is there: a real folder, not a link, that this user owns
+ * and nobody else can open. Otherwise another user on the machine could read or swap a login put in it.
+ */
+export function safeAgyHomes(env: NodeJS.ProcessEnv = process.env): string {
+  const path = agyHomes(env);
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+  const kind = lstatSync(path);
+  const mine = typeof process.getuid !== "function" || kind.uid === process.getuid();
+  if (!kind.isDirectory() || kind.isSymbolicLink() || !mine || (process.platform !== "win32" && (kind.mode & 0o077) !== 0)) {
+    throw new Error(`${path} isn't a private folder of this user's, so Antigravity's login isn't put in it. Remove it, and run again.`);
+  }
+  return path;
 }
 
 /** The folder above, as written and where it really is, for a sandbox that must hide it. */

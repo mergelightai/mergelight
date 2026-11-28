@@ -25,7 +25,7 @@ export class LoginError extends Error {
 export class HeldLoginError extends LoginError {}
 
 /** Whose login: a ChatGPT plan, a Claude plan, or an OpenAI API key. */
-export type Plan = "ChatGPT" | "Claude" | "OpenAI" | "Anthropic" | "Codex" | "Antigravity";
+export type Plan = "ChatGPT" | "Claude" | "OpenAI" | "Anthropic" | "Codex" | "Antigravity" | "Gemini";
 
 /** The plan has no usage left. Nothing is broken, so the person only needs to know that and when it comes back. */
 export class LimitError extends Error {
@@ -38,6 +38,8 @@ export class LimitError extends Error {
         ? "The OpenAI API key has no usage left: its credit ran out, or it reached its spending limit."
         : plan === "Anthropic"
           ? "The Anthropic API key has no credit left."
+          : plan === "Gemini"
+            ? "The Gemini API key has no usage left: its Google project ran out of quota, or reached its limit."
           : `Your ${plan} plan hit its usage limit.${resets ? ` Resets: ${resets}.` : ""}`,
     );
     this.plan = plan;

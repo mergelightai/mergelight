@@ -3,7 +3,7 @@ import { LegalPage, List, P, linkClass, mail, type Section } from '../legal/Lega
 
 // Every sentence here must stay true to the code. When a change touches what the token server,
 // the server, the Action or the pages send or keep, change this page in the same pull request.
-const UPDATED = 'November 16, 2026';
+const UPDATED = 'November 28, 2026';
 
 const SECTIONS: Section[] = [
   {
@@ -23,7 +23,7 @@ const SECTIONS: Section[] = [
       <List
         items={[
           'Your code, your diffs and your AI login never reach Mergelight.',
-          'Reviews run in your own GitHub Actions runner, and talk to OpenAI or Anthropic directly, under your own account.',
+          'Reviews run in your own GitHub Actions runner, and talk to OpenAI, Anthropic or Google directly, under your own account.',
           'This website has no analytics, no ads and no tracking.',
           'We only keep data for an organization that uses the Mergelight dashboard. The list of what we keep is below.',
           'We never sell data, and we never use it to train AI.',
@@ -38,7 +38,7 @@ const SECTIONS: Section[] = [
       <List
         items={[
           'Your source code and your diffs.',
-          'Your Claude or ChatGPT login, and every other secret in your repository.',
+          'Your Claude, ChatGPT or Google AI login, and every other secret in your repository.',
           <>The titles and text of your pull requests, and what the AI writes about your code. The one exception is a finding your team declines with a reason, when your organization uses the dashboard (see <a href="#dashboard" className={linkClass}>The dashboard</a>).</>,
         ]}
       />
@@ -51,10 +51,10 @@ const SECTIONS: Section[] = [
       <>
         <List
           items={[
-            'The Mergelight Action runs in your own GitHub Actions runner. There, Codex or Claude Code sends your code to OpenAI or Anthropic under your account and their terms. We are not part of that.',
+            'The Mergelight Action runs in your own GitHub Actions runner. There, Codex, Claude Code or Antigravity sends your code to OpenAI, Anthropic or Google under your account and their terms. We are not part of that.',
             <>So that reviews can post as the Mergelight AI app, each run asks our token server for a GitHub token. To prove where it runs, the run sends a pass that GitHub signs (an OIDC token). The pass names the repository, its owner, the GitHub account that started the run, the branch, the commit, the event, the workflow and the run, with GitHub's numeric ids for the account, the repository and its owner.</>,
             'The token server checks the pass, asks GitHub for a short-lived token for that one repository, and sends it back to the run. It keeps nothing: it has no database and writes no files, its logs hold only the names of errors, and it does not read IP addresses.',
-            'To keep your AI login fresh, the run saves it to your own repository secrets. For that, it first asks our token server for a short-lived token that can write your repository\'s secrets, with the same signed pass. A scheduled job in your repository does the same every few days. The login itself goes from your runner to GitHub, never to us.',
+            'To keep your ChatGPT or Claude login fresh, the run saves it to your own repository secrets. An Antigravity login you save yourself, and the run doesn\'t save it back. For that, it first asks our token server for a short-lived token that can write your repository\'s secrets, with the same signed pass. A scheduled job in your repository does the same every few days. The login itself goes from your runner to GitHub, never to us.',
             'After you connect a ChatGPT login, the Action posts part of the account\'s email address on the pull request, so your team can see whose plan pays for reviews. That comment lives on GitHub, not with us.',
             <>When your organization uses the dashboard, the Action's <code className="font-mono text-[0.92em] text-fg">server</code> input is set. Then each run also sends a pass that GitHub signs to our dashboard server, with the review's numbers and the findings your team declined (see <a href="#dashboard" className={linkClass}>The dashboard</a>).</>,
             <>You can leave us out: set the Action's <code className="font-mono text-[0.92em] text-fg">token-server</code> and <code className="font-mono text-[0.92em] text-fg">server</code> inputs to empty in every Mergelight workflow in your repository, including the ones that refresh the login and approve pull requests. Reviews then post as github-actions[bot], and nothing at all reaches us.</>,
@@ -193,7 +193,7 @@ export default function Privacy() {
     <LegalPage
       title="Privacy policy"
       updated={UPDATED}
-      intro="Mergelight is AI code review that runs in your own GitHub Actions, on the Claude or ChatGPT plan you already pay for. This page says what data reaches us, what we keep, for how long, and what we never see."
+      intro="Mergelight is AI code review that runs in your own GitHub Actions, on the Claude, ChatGPT or Google AI plan you already pay for. This page says what data reaches us, what we keep, for how long, and what we never see."
       sections={SECTIONS}
     />
   );
