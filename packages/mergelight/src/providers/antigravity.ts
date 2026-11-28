@@ -178,13 +178,13 @@ export function agySettings(apiKey: boolean, readable: string[] = []): Record<st
 }
 
 /** What agy says when its login is missing, refused or ran out. Only its own error output is read for this. */
-const LOGIN_FAILURE = /authentication required|authentication failed|authentication expired|please log back in|api key not valid|API_KEY_INVALID|invalid_grant|unauthenticated|(?<![\d.])401(?![\d.])/i;
+const LOGIN_FAILURE = /authentication required|authentication failed|authentication expired|please log back in|api key not valid|API_KEY_INVALID|invalid_grant|unauthenticated|(?<![\d.])401(?!\d|\.\d)/i;
 /**
  * Google refused the login for this use: a Gemini API key whose project doesn't have the API turned on, or
  * that is restricted from it, answers 403 PERMISSION_DENIED. A login problem, not a broken run, so a checker
  * with it hands the check to the reviewer, as with any login that doesn't work.
  */
-const REFUSED = /PERMISSION_DENIED|(?<![\d.])403(?![\d.])/;
+const REFUSED = /PERMISSION_DENIED|(?<![\d.])403(?!\d|\.\d)/;
 const QUOTA = /RESOURCE_EXHAUSTED|quota exceeded|exceeded your current quota|out of credits|rate limit/i;
 
 export function antigravityLoginMessage(): string {
@@ -357,12 +357,17 @@ export async function runAntigravity(opts: ModelOptions): Promise<ModelResult> {
       if (QUOTA.test(own)) throw new LimitError(login.apiKey && !login.token ? "Gemini" : "Antigravity", null);
       if (LOGIN_FAILURE.test(own)) throw new LoginError(process.env.GITHUB_ACTIONS === "true" ? antigravityLoginMessage() : "Antigravity's login didn't work. Check ANTIGRAVITY_AUTH_JSON or GEMINI_API_KEY.", "Antigravity");
       if (REFUSED.test(own)) {
-        throw new LoginError(
-          login.apiKey && !login.token
-            ? "Google refused the Gemini API key (403). Check that the key's Google project has the Gemini API turned on, and that the key isn't restricted from it, in Google AI Studio. Then push a commit."
-            : "Google refused the Antigravity login (403): the account may not be allowed to use Antigravity. Save a login of an account that can, as the ANTIGRAVITY_AUTH_JSON secret, then push a commit.",
-          "Antigravity",
-        );
+        // Google's own reason goes along, such as a key reported as leaked, and the steps fit where it ran.
+        const actions = process.env.GITHUB_ACTIONS === "true";
+        const said = scrub(own.trim().split("\n").filter(Boolean).slice(-3).join(" ")).slice(0, 400);
+        const reason = said ? ` Google said: ${said}` : "";
+        const key = actions
+          ? "Google refused the Gemini API key (403). Check that its Google Cloud project has the Gemini API turned on (Google Cloud Console, APIs & Services) and that the key isn't restricted from it, or save another key as the GEMINI_API_KEY secret. Then push a commit."
+          : "Google refused the Gemini API key in GEMINI_API_KEY (403). Check that its Google Cloud project has the Gemini API turned on (Google Cloud Console, APIs & Services) and that the key isn't restricted from it, or set another key.";
+        const account = actions
+          ? "Google refused the Antigravity login (403): the account may not be allowed to use Antigravity. Save a login of an account that can, as the ANTIGRAVITY_AUTH_JSON secret, then push a commit."
+          : "Google refused the Antigravity login in ANTIGRAVITY_AUTH_JSON (403): the account may not be allowed to use Antigravity. Use a login of an account that can.";
+        throw new LoginError(`${login.apiKey && !login.token ? key : account}${reason}`, "Antigravity");
       }
       const how = parsed ? `status ${parsed.status ?? "unknown"}${parsed.structured_output === undefined && parsed.status === "SUCCESS" ? ", no structured answer" : ""}` : `exit code ${result.code}, no result`;
       const tail = scrub(own.trim().split("\n").slice(-6).join("\n")).slice(0, 600);
