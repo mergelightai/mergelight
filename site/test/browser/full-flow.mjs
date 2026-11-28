@@ -194,7 +194,7 @@ await run('new-repo', {}, ({ writes, file, refresh, pull, after, approve }) => {
   expect(/github\.repository &&\n      !contains\(fromJSON\('\["main"\]'\), github\.head_ref\)\)\n/.test(file ?? ''), "the branches it skips go into the pull request part of the condition, not the comment's");
 });
 const withLogin = await run('has-login', { login: true }, ({ after, file }) => {
-  expect(file?.includes('          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}\n          provider: codex\n'), 'names ChatGPT as the reviewer, so a second login later changes nothing');
+  expect(file?.includes('          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}\n          provider: codex\n'), 'names ChatGPT as the reviewer, so a second login later changes nothing');
   expect(/Your PR is open/.test(after) && /First review running/.test(after), 'goes straight to the timeline');
   expect(/reviewing this same PR/.test(after), 'explains what it is reviewing');
   expect(/You can close this page/.test(after), 'says the page can be closed');

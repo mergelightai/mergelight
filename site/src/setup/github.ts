@@ -1,5 +1,5 @@
 /** What the setup page reads from GitHub, in the browser, with the person's own token. */
-import { aiName, defaultReviewer, reviewsPullRequests, withInputs, type Logins, type Roles } from './roles';
+import { aiName, anyLogin, defaultReviewer, reviewsPullRequests, withInputs, type Logins, type Roles } from './roles';
 import { readConnectCode, type ConnectCode } from './connect';
 import { hasCommentTrigger } from './comment-trigger';
 
@@ -76,7 +76,7 @@ export interface RepoDetails {
    * be read, and without it a login may be missing here that the Action still gets.
    */
   allSecretsSeen: boolean;
-  /** An API key or a Claude login needs no refreshing, so such a repo doesn't need the refresh workflow. */
+  /** An API key, a Claude login or an Antigravity login needs no refreshing, so such a repo doesn't need the refresh workflow. */
   hasApiKey: boolean;
   /** What's on the base branch already, if anything. */
   installed: Installed | null;
@@ -168,7 +168,7 @@ function wanted(file: WorkflowFile, current: string | null): string {
 
 /** The file a new repo gets. It names the AI that reviews when there's a login to tell, so adding a second login later can't move reviews to the other AI. */
 export function withReviewer(content: string, logins: Logins): string {
-  if (!logins.claude && !logins.codex) return content;
+  if (!anyLogin(logins)) return content;
   return withInputs(content, [['provider', defaultReviewer(logins)]]) ?? content;
 }
 
@@ -277,8 +277,8 @@ const WORKFLOW_PATH = `${WORKFLOWS}/mergelight.yml`;
 export const REFRESH_FILE = 'mergelight-refresh.yml';
 export const APPROVE_FILE = 'mergelight-approve.yml';
 const REFRESH_PATH = `${WORKFLOWS}/${REFRESH_FILE}`;
-/** The secrets that can run a review. Only a ChatGPT login has to be refreshed. */
-const NO_REFRESH_SECRETS = ['OPENAI_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'];
+/** The secrets that can run a review. Only a ChatGPT login has to be refreshed: Antigravity's is never saved back. */
+const NO_REFRESH_SECRETS = ['OPENAI_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTIGRAVITY_AUTH_JSON', 'GEMINI_API_KEY'];
 const LOGIN_SECRETS = ['CODEX_AUTH_JSON', ...NO_REFRESH_SECRETS];
 const SETUP_TITLE = 'Add Mergelight code review';
 const SETUP_BODY = [
@@ -300,9 +300,9 @@ const updateBody = (release: Release, notes: { refresh: string; approve: string;
   `Moves the workflow to [${release.tag}](https://github.com/mergelightai/mergelight/releases/tag/${release.tag}), pinned to its exact commit. ${notes.comments ? 'Besides the Mergelight version lines, the review workflow changes in one way.' : 'Only the Mergelight version lines change.'}${notes.comments}${notes.refresh}${notes.approve} This pull request reviews itself with the new version.`;
 /** Says nothing about which AI, so it stays true when a second change lands on the same pull request. */
 const ROLES_TITLE = 'Set who reviews and who checks in Mergelight';
-const rolesBody = (refresh: string) =>
+const rolesBody = (refresh: string, roles: Roles) =>
   [
-    `Sets which AI reviews your pull requests in [Mergelight](https://mergelight.dev), and which AI checks what the review found. Only the \`provider\` and \`verify-with\` lines in the workflow change.${refresh}`,
+    `Sets which AI reviews your pull requests in [Mergelight](https://mergelight.dev), and which AI checks what the review found. Only the \`provider\` and \`verify-with\` lines in the workflow change${roles.reviewer === 'antigravity' || roles.checker === 'antigravity' ? ', and the lines that pass an Antigravity login go in if they were missing' : ''}.${refresh}`,
     '',
     'This pull request is reviewed the new way, so you can see it work. Merge it to keep it.',
   ].join('\n');
@@ -749,7 +749,7 @@ export function realClient(token: string): GitHubClient {
         // GitHub runs a comment's workflow from the default branch, so on another branch the trigger waits for that.
         const comments = review?.current && !hasCommentTrigger(review.current.content) && hasCommentTrigger(review.content) ? `${COMMENTS_NOTE}${branch === repo.defaultBranch ? '' : ` GitHub runs that trigger from ${repo.defaultBranch}, so it works once this change is there too.`}` : '';
         const notes = { refresh, approve: adds(APPROVE_FILE) ? APPROVE_NOTE : '', comments };
-        const body = update ? updateBody(update, notes) : change.kind === 'roles' ? rolesBody(refresh) : change.kind === 'refresh' ? refreshBody(repo, branch) : SETUP_BODY;
+        const body = update ? updateBody(update, notes) : change.kind === 'roles' ? rolesBody(refresh, change.roles) : change.kind === 'refresh' ? refreshBody(repo, branch) : SETUP_BODY;
         const pull = await call<{ number: number; html_url: string; head: { sha: string } }>('POST', `${r}/pulls`, { title, head, base: branch, body });
         return { number: pull.number, url: pull.html_url, headSha: pull.head.sha };
       } catch (err) {
@@ -815,7 +815,7 @@ export function mockClient(): GitHubClient {
             ? readInstalled(workflowWith('0123456789012345678901234567890123456789 # v0.1.0'))
             : null;
   // acme/claude is live with only a Claude login, and acme/both is live with both.
-  const loginsOf = (name: string): Logins => ({ claude: name === 'acme/claude' || name === 'acme/both', codex: ['acme/platform', 'acme/old', 'acme/behind', 'acme/both'].includes(name) });
+  const loginsOf = (name: string): Logins => ({ claude: name === 'acme/claude' || name === 'acme/both', codex: ['acme/platform', 'acme/old', 'acme/behind', 'acme/both'].includes(name), antigravity: false });
   const namesOf = (name: string, more: string[] = []) => [...(loginsOf(name).claude ? ['CLAUDE_CODE_OAUTH_TOKEN'] : []), ...(loginsOf(name).codex ? ['CODEX_AUTH_JSON'] : []), ...more];
   return {
     repos: () => later([repo('api'), repo('app'), repo('behind'), repo('both'), repo('claude'), repo('docs', false), repo('old'), repo('platform'), repo('site')]),

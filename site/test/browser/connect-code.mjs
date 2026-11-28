@@ -89,7 +89,7 @@ async function scenario(name, start, body) {
       if (p === '/pulls') return json(req, []);
       if (p === '/pulls/7') return json(req, { merged: false, head: { sha: world.head }, base: { ref: 'main' } });
       if (p === '/issues/7/comments') return world.commentsStatus === 200 ? json(req, world.comments) : json(req, { message: 'no' }, world.commentsStatus);
-      if (p === '/actions/secrets') return json(req, { secrets: [...(world.login ? [{ name: 'CODEX_AUTH_JSON' }] : []), ...(world.claudeSaved ? [{ name: 'CLAUDE_CODE_OAUTH_TOKEN' }] : [])] });
+      if (p === '/actions/secrets') return json(req, { secrets: [...(world.login ? [{ name: 'CODEX_AUTH_JSON' }] : []), ...(world.claudeSaved ? [{ name: 'CLAUDE_CODE_OAUTH_TOKEN' }] : []), ...(world.agySaved ? [{ name: 'ANTIGRAVITY_AUTH_JSON' }] : [])] });
       if (p.startsWith('/contents/')) return world.installed && p.endsWith('mergelight.yml') || (world.installed && p.includes('mergelight.yml?')) ? json(req, { sha: 'filesha', content: Buffer.from(`    steps:\n      - uses: mergelightai/mergelight@${'b'.repeat(40)} # v0.1.0\n        with:\n          codex-auth-json: \${{ secrets.CODEX_AUTH_JSON }}\n          claude-code-oauth-token: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n`).toString('base64') }) : json(req, {}, 404);
       if (p.startsWith('/git/ref/heads/')) return json(req, { object: { sha: 'basesha' } });
       const run = p.match(/^\/commits\/([^/]+)\/check-runs/);
@@ -396,7 +396,7 @@ await scenario('link-from-the-pull-request', { comments: [CLAUDE_COMMENT()], che
   await click('label', 'API key');
   const keyed = await until((x) => /OPENAI_API_KEY/.test(x), 'the API key steps');
   expect(/OpenAI/.test(keyed) && /Anthropic/.test(keyed) && !/Your plan.*ChatGPT/.test(keyed), 'the tiles name who bills for a key');
-  expect(await page.evaluate(() => document.querySelectorAll('[role=radiogroup] svg').length === 2), 'both AIs have their logo');
+  expect(await page.evaluate(() => document.querySelectorAll('[role=radiogroup] svg').length === 3), 'each AI has its logo, Gemini for Antigravity');
   await wait(700);
   await shot('key');
 });
@@ -458,6 +458,19 @@ await scenario('api-key-instead', { comments: [comment(BOT, askFor())], checks: 
   await click('button', 'OPENAI_API_KEY');
   await until((x) => /Copied/.test(x), 'copied');
   expect(!(await text()).includes(CODE), 'copying the secret name still works');
+});
+
+await scenario('antigravity-saved-while-the-code-shows', { comments: [comment(BOT, askFor())], checks: { headsha: WAITING } }, async ({ page, world, until, click, reach }) => {
+  await reach();
+  await until((x) => x.includes(CODE), 'the code');
+  await click('label', 'Antigravity');
+  let t = await until((x) => /AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy/.test(x), 'the line for Antigravity');
+  expect(/We'll move on when it's saved/.test(t) && /Push any commit to your pull request to start the review/.test(t), 'says a new commit starts the review');
+  world.agySaved = true;
+  // The run still waits for a ChatGPT code, and only a new run uses the Google login.
+  t = await until((x) => /It's saved\. Push a commit to your PR to start the review\./.test(x), 'the saved note');
+  expect(/Connect your AI/.test(t), 'and stays on this step until a new run reviews');
+  expect(await page.evaluate(() => [...document.querySelectorAll('[role=radiogroup] label')].some((l) => l.textContent.startsWith('Antigravity'))), 'with Antigravity still picked');
 });
 
 await scenario('review-fails-with-a-login', { login: true, checks: { headsha: FAILED } }, async ({ until, reach, shot }) => {

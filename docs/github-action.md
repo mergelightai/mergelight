@@ -41,10 +41,10 @@ Pull requests from forks and from Dependabot aren't reviewed, because GitHub giv
 
 Antigravity is Google's coding agent. Mergelight runs its CLI, `agy`, with your Google AI plan or a Gemini API key.
 
-**With your Google AI plan.** Run this on your computer, with [`agy` installed](https://antigravity.google/docs/cli) and the [GitHub CLI](https://cli.github.com) logged in. It signs in to a login just for this repository, in a folder of its own, saves it as the `ANTIGRAVITY_AUTH_JSON` secret, and deletes the folder. Your own `agy` login isn't touched. Sign in when `agy` shows the link, then paste the code it asks for:
+**With your Google AI plan.** Run this on your computer, with [`agy` installed](https://antigravity.google/docs/cli) and the [GitHub CLI](https://cli.github.com) logged in. It signs in to a login just for this repository, in a folder of its own, saves it as the `ANTIGRAVITY_AUTH_JSON` secret, and deletes the folder. `agy` runs in that folder too, so agent files in the folder you're in, such as a project's `.agents` settings, aren't loaded. Your own `agy` login isn't touched. Sign in when `agy` shows the link, then paste the code it asks for:
 
 ```bash
-d="$(mktemp -d)" && HOME="$d" AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy -p "Reply with OK" && gh secret set ANTIGRAVITY_AUTH_JSON --repo <owner/repo> < "$d/.gemini/antigravity-cli/antigravity-oauth-token" && echo "Saved the Antigravity login in <owner/repo>."; s=$?; [ -n "$d" ] && rm -rf "$d"; (exit $s)
+d="$(mktemp -d)" && (cd "$d" && HOME="$d" AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy -p "Reply with OK") && gh secret set ANTIGRAVITY_AUTH_JSON --repo <owner/repo> < "$d/.gemini/antigravity-cli/antigravity-oauth-token" && echo "Saved the Antigravity login in <owner/repo>."; s=$?; [ -n "$d" ] && rm -rf "$d"; (exit $s)
 ```
 
 **With a Gemini API key,** billed per use: make one in [Google AI Studio](https://aistudio.google.com/apikey) and save it as the `GEMINI_API_KEY` secret.
@@ -68,12 +68,14 @@ Then pass the secret to the step, and set `provider: antigravity` when another A
 Go to **[mergelight.dev/setup](https://mergelight.dev/setup/)** and continue with GitHub. Everything happens in your browser, one step at a time:
 
 1. **Pick a repo.** If it isn't listed, add it on GitHub, and the list refreshes when you come back.
-2. **Add Mergelight.** Choose what it reviews: pull requests into one branch, or every pull request. With one branch, merges like `staging` into `main` are skipped, so code pushed straight to `staging` isn't reviewed. With every pull request, GitHub only runs the file on branches that have it, so other branches join once it's merged into them. The page then opens a pull request with the file, using your own sign-in in your browser. It also adds the job that turns a 🟡 check green when someone approves, and, unless the repository has an API key or a Claude login and no ChatGPT login, the job that keeps a ChatGPT login fresh, because a review that starts while another is refreshing the login can fail. It reviews itself, and you decide whether to merge. If GitHub refuses, the page offers GitHub's editor with the file filled in instead.
+2. **Add Mergelight.** Choose what it reviews: pull requests into one branch, or every pull request. With one branch, merges like `staging` into `main` are skipped, so code pushed straight to `staging` isn't reviewed. With every pull request, GitHub only runs the file on branches that have it, so other branches join once it's merged into them. The page then opens a pull request with the file, using your own sign-in in your browser. It also adds the job that turns a 🟡 check green when someone approves, and, unless the repository has an API key, a Claude login or an Antigravity login and no ChatGPT login, the job that keeps a ChatGPT login fresh, because a review that starts while another is refreshing the login can fail. It reviews itself, and you decide whether to merge. If GitHub refuses, the page offers GitHub's editor with the file filled in instead.
 3. **Connect your AI,** if the repo isn't connected yet:
    - **ChatGPT plan**: the pull request shows a link and a code. Enter the code, and the review starts. First turn on "Enable device code sign-in" in your [ChatGPT security settings](https://chatgpt.com/settings/security). It's in beta, and on a workspace an admin turns it on.
    - **Claude plan**: the pull request links to the setup page. Confirm on Claude's own page, then paste the code Claude shows you into the setup page. The login lasts about a year, so there's nothing to refresh. Without the page: run `claude setup-token` on your computer, add the token to the repository's secrets as `CLAUDE_CODE_OAUTH_TOKEN`, then push a commit.
    - **Anthropic API key**: add it to the repository's secrets as `ANTHROPIC_API_KEY`, then push a commit. Anthropic bills it per use.
    - **OpenAI API key**: add it to the repository's secrets as `OPENAI_API_KEY`, then push a commit. OpenAI bills it per use.
+   - **Google AI plan, through Antigravity**: no pull request can connect it, so the setup page shows the line from [Antigravity](#antigravity) to run on your computer. Then push a commit.
+   - **Gemini API key**: add it to the repository's secrets as `GEMINI_API_KEY`, then push a commit. Google bills it per use.
 
 The first review runs on that same pull request, so you can see what a review looks like. The page follows it live, but you can close the page: the review keeps running, and the result shows up on the pull request. Merge the pull request to turn on reviews for new ones.
 

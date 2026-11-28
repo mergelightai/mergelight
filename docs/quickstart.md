@@ -13,11 +13,13 @@ Turn on Mergelight for one GitHub repository and see its first review on a real 
 | Claude plan | Confirm on Claude's page, then paste a code into the setup page | Your Claude plan |
 | OpenAI API key | Save it as a repository secret | OpenAI, per use |
 | Anthropic API key | Save it as a repository secret | Anthropic, per use |
+| Google AI plan, through Antigravity | Run one line on your computer, which the setup page shows | Your Google AI plan |
+| Gemini API key, through Antigravity | Save it as a repository secret | Google, per use |
 
 - **ChatGPT plan:** first turn on "Enable device code sign-in" in your [ChatGPT security settings](https://chatgpt.com/settings/security). It's in beta, and on a workspace an admin turns it on.
 - **Claude plan:** reviews run on Opus, which uses a lot of a Claude plan. On a small plan, a few reviews can use up the week.
 
-You install nothing on your computer.
+You install nothing on your computer, unless you use Antigravity with your Google AI plan: its line needs Antigravity's CLI, [`agy`](https://antigravity.google/docs/cli), and the [GitHub CLI](https://cli.github.com).
 
 ## Set it up
 
@@ -25,11 +27,12 @@ Open [mergelight.dev/setup](https://mergelight.dev/setup/) and choose **Continue
 
 1. **Pick a repo.** The first time, the page sends you to GitHub to choose which repositories Mergelight can see, which installs the **Mergelight Setup** app. To add one later, choose **Don't see your repo? Add it on GitHub**.
 2. **Install Mergelight AI,** if the page asks for "One more install". Your repository is already selected, so approve it on GitHub and come back.
-3. **Add Mergelight.** If the repository has more than one long-lived branch, such as `main` and `staging`, choose what it reviews: **New work** (pull requests into one branch) or **Every PR**. Then choose the **Add to** button with your repository's name. The page opens a pull request called "Add Mergelight code review", with your own sign-in. It adds small files to `.github/workflows/`: the review, a job that turns a 🟡 check green when someone approves, and, unless the repository has an API key or a Claude login and no ChatGPT login, a job that keeps a ChatGPT login fresh. **View files** shows them first. If GitHub refuses, the page offers GitHub's editor with the file filled in.
+3. **Add Mergelight.** If the repository has more than one long-lived branch, such as `main` and `staging`, choose what it reviews: **New work** (pull requests into one branch) or **Every PR**. Then choose the **Add to** button with your repository's name. The page opens a pull request called "Add Mergelight code review", with your own sign-in. It adds small files to `.github/workflows/`: the review, a job that turns a 🟡 check green when someone approves, and, unless the repository has an API key, a Claude login or an Antigravity login and no ChatGPT login, a job that keeps a ChatGPT login fresh. **View files** shows them first. If GitHub refuses, the page offers GitHub's editor with the file filled in.
 4. **Connect your AI,** if the repository has no login yet. Choose **Your plan** or **API key**, then the AI:
    - **ChatGPT:** the page shows a code, which is also on the pull request. Choose **Open OpenAI** and enter it. The code lasts 15 minutes: if it runs out, push a new commit to the pull request to get a new one.
    - **Claude:** choose **Open Claude** and confirm there. Then paste the code Claude shows you into the page and choose **Connect**.
-   - **API key:** choose **Open GitHub secrets** and add the key as `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. Then push any commit to the pull request.
+   - **Antigravity:** no pull request can connect it. Copy the line the page shows and run it on your computer. It signs in to a Google login of its own and saves it as the `ANTIGRAVITY_AUTH_JSON` secret, so your own `agy` stays signed in. Then push any commit to the pull request.
+   - **API key:** choose **Open GitHub secrets** and add the key as `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`. Then push any commit to the pull request.
 5. **Watch the first review.** It runs on that same pull request, so you see what a review looks like. It usually takes 2 to 15 minutes. You can close the page: the review keeps running, and the result shows up on the pull request.
 6. **Merge the pull request.** From then on, new pull requests are reviewed by themselves.
 
@@ -55,7 +58,7 @@ Mergelight uses two apps, so that a leak of the key on Mergelight's server can't
 - Draft pull requests wait until they're marked ready for review.
 - Pull requests from forks and from Dependabot aren't reviewed, because GitHub gives their runs no secrets.
 - The workflows are pinned to the commit of a release. When a newer one is out, the review says so, and the setup page's **Update to** button opens a pull request that updates it.
-- To add a second AI, open the setup page again and pick the repository. The **Your AI** box offers **Add Claude** or **Add ChatGPT**. Then one AI reviews and the other checks its findings.
+- To add a second AI, open the setup page again and pick the repository. The **Your AI** box offers **Add Claude**, **Add ChatGPT** or **Add another AI**. Then one AI reviews and another checks its findings. To choose Antigravity in a repository set up before the page offered it, the pull request also adds the lines that pass its login to the workflow.
 
 ## Set it up from a terminal
 
