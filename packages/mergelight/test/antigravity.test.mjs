@@ -242,6 +242,19 @@ test("a refused login, a used-up quota and a missing answer each say what happen
   await assert.rejects(run({ stdout: `${JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "no json" } })}\n` }), /no structured answer/);
   await assert.rejects(run({ stderr: "boom AIza-test-key-0123456789", code: 1 }), (e) => !e.message.includes("AIza-test-key-0123456789"));
   await assert.rejects(run({ stdout: success }, { GEMINI_API_KEY: undefined }), LoginError, "no login at all");
+  // A key Google refuses for this use is a login problem, so a checker with it lets the reviewer check.
+  await assert.rejects(run({ stdout: `${JSON.stringify({ event: "result", result: { status: "ERROR", error: "Error 403, Message: Generative Language API has not been used in project 12 before or it is disabled., Status: PERMISSION_DENIED" } })}\n` }), (e) => e instanceof LoginError && /Gemini API key.*\(403\)/.test(e.message) && /not been used in project/.test(e.message));
+  await assert.rejects(run({ stderr: "Error 403 PERMISSION_DENIED", code: 1 }, { ANTIGRAVITY_AUTH_JSON: '{"t":"x"}' }), (e) => e instanceof LoginError && /Antigravity login.*\(403\)/.test(e.message));
+  await assert.rejects(run({ stderr: "retrying in 1.403s, then failed", code: 1 }), (e) => !(e instanceof LoginError), "a delay isn't a 403");
+  // Google's own reason goes along, and the steps fit where it ran: a terminal names the variable, Actions the secret.
+  const leaked = { stdout: `${JSON.stringify({ event: "result", result: { status: "ERROR", error: "Error 403. Your API key was reported as leaked. Please use another API key." } })}\n` };
+  await assert.rejects(withEnv({ GITHUB_ACTIONS: undefined }, () => run(leaked)), (e) => e instanceof LoginError && /in GEMINI_API_KEY/.test(e.message) && !/push a commit/.test(e.message) && /reported as leaked/.test(e.message) && /Google Cloud Console/.test(e.message));
+  await assert.rejects(withEnv({ GITHUB_ACTIONS: "true" }, () => run(leaked)), (e) => e instanceof LoginError && /GEMINI_API_KEY secret/.test(e.message) && /push a commit/.test(e.message) && /reported as leaked/.test(e.message));
+  await assert.rejects(run({ stderr: "Request failed with status 403.", code: 1 }), LoginError, "a 403 at the end of a sentence");
+  // A checker's fallback logs the first 500 characters: Google's reason, up to 400 of them, comes first, so it fits.
+  await assert.rejects(withEnv({ GITHUB_ACTIONS: "true" }, () => run(leaked)), (e) => /reported as leaked/.test(e.message.slice(0, 120)));
+  const blocked = `Requests to this API generativelanguage.googleapis.com method google.ai.generativelanguage.v1beta.GenerativeService.StreamGenerateContent are blocked.`;
+  await assert.rejects(run({ stderr: `Error 403, Message: ${blocked}`, code: 1 }), (e) => e.message.slice(0, 500).includes("are blocked"));
 });
 
 test("a token quoted alone, out of the login file, is removed from the answer", async () => {

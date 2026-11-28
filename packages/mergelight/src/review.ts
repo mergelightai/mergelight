@@ -505,7 +505,8 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
     } catch (err) {
       if (verifyWith === provider || !(err instanceof LoginError || err instanceof LimitError || err instanceof SandboxError)) throw err;
       checkerFailed = err instanceof LimitError ? "limit" : err instanceof SandboxError ? "sandbox" : "login-failed";
-      progress(`${PROVIDER_LABEL[verifyWith]} couldn't check (${err.message.slice(0, 120)}), so ${PROVIDER_LABEL[provider]} checks the findings`);
+      // Long enough for the reason a provider gives, such as Google's own words on a refused key (at most 400).
+      progress(`${PROVIDER_LABEL[verifyWith]} couldn't check (${err.message.slice(0, 500)}), so ${PROVIDER_LABEL[provider]} checks the findings`);
       const fallbackModel = provider === "claude" ? (opts.model ?? "opus") : opts.model;
       // The live comment names the AI that checks now.
       opts.onModels?.({ reviewer: { name: provider, model: servedModelSoFar() }, checker: { name: provider, model: fallbackModel ?? null } });
