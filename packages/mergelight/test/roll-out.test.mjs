@@ -29,7 +29,7 @@ test("a canary passes only when its review finished and flagged the planted bug"
 test("a canary that flags only other things fails", () => {
   const result = canaryVerdict({ check: { status: "completed", output: { title: "🟡 Needs a human: 1 risk to fix" } }, flaggedPlantedFile: false, openedAt: "2026-11-12T20:00:00Z" });
   assert.equal(result.verdict, "failed");
-  assert.match(result.why, new RegExp(PLANTED_FILE));
+  assert.match(result.why, /planted bug/);
 });
 
 test("a canary with no finished review after 3 hours fails, so a release that hangs still says so", () => {

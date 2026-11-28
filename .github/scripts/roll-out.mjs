@@ -60,7 +60,7 @@ export function canaryVerdict({ check, flaggedPlantedFile, openedAt, now = Date.
   }
   const title = check.output?.title ?? "";
   if (!/^(🔴|🟡) |^🟢 Approved by /u.test(title)) return { verdict: "failed", why: title || "the review ended without a result" };
-  if (!flaggedPlantedFile) return { verdict: "failed", why: `the review didn't flag the planted bug in ${PLANTED_FILE}` };
+  if (!flaggedPlantedFile) return { verdict: "failed", why: "the review didn't flag the planted bug" };
   return { verdict: "passed", why: title };
 }
 

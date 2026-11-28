@@ -73,6 +73,11 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           branch="canary/$TAG"
+          # Before anything is closed, so a sandbox without the file keeps its old canary.
+          if [ ! -f src/routes/projects.ts ]; then
+            echo "::error::The sandbox has no src/routes/projects.ts to plant the bug in."
+            exit 1
+          fi
           # Close the canaries of older releases, and of this one when it runs again. A newer release's canary
           # stays: its review may still be running.
           gh pr list --state open --limit 100 --json number,headRefName,author --jq '.[] | select((.headRefName | startswith("canary/")) and (.author.login | test("mergelight-release"))) | "\(.number) \(.headRefName | ltrimstr("canary/"))"' |
@@ -94,10 +99,6 @@ jobs:
           # project. It sits in a route the sandbox app really serves: in a file nothing called, the review
           # rightly rated it "Your call" (Nov 28 2026). A review that works blocks the merge for it. The route has
           # no other flaw, such as an untranslated message, so a finding on this file is the planted bug.
-          if [ ! -f src/routes/projects.ts ]; then
-            echo "::error::The sandbox has no src/routes/projects.ts to plant the bug in."
-            exit 1
-          fi
           cat >> src/routes/projects.ts << 'CODE'
 
           // Deletes a project. Only the project's own team may delete it.
