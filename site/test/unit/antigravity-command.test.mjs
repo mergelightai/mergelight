@@ -40,12 +40,15 @@ function sandbox(tools) {
   return { root, bin };
 }
 
-/** Writes a login where agy keeps it with file storage on, under the HOME the line gives it. */
-const AGY = 'mkdir -p "$HOME/.gemini/antigravity-cli" && printf \'{"token":"t"}\' > "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"\n';
+/**
+ * Writes a login where agy keeps it with file storage on, under the HOME the line gives it, and notes the folder it ran
+ * in: agy loads the agent settings of that folder, so it must be the line's own.
+ */
+const AGY = 'mkdir -p "$HOME/.gemini/antigravity-cli" && printf \'{"token":"t"}\' > "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" && [ "$(pwd -P)" = "$(cd "$HOME" && pwd -P)" ] && pwd > "$HOME/../../ran-in"\n';
 
 test('the line is the one the docs give', () => {
   assert.ok(line, 'the page builds the line here');
-  const fromDocs = docs.match(/^d="\$\(mktemp -d\)" && HOME="\$d" AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy .*$/m)?.[0];
+  const fromDocs = docs.match(/^d="\$\(mktemp -d\)" && \(cd "\$d" && HOME="\$d" AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy .*$/m)?.[0];
   assert.ok(fromDocs, 'the docs give a line');
   assert.equal(commandFor('<owner/repo>'), fromDocs);
 });
@@ -66,6 +69,7 @@ for (const shell of shells) {
       assert.match(out, /Saved the Antigravity login in acme\/api\./, 'and it says so');
       assert.ok(existsSync(join(root, 'victim', 'keep.txt')), 'the folder beside it is untouched');
       assert.equal(execFileSync('ls', ['-A', join(root, 'victim folder')]).toString(), '', 'and its own folder is gone');
+      assert.ok(existsSync(join(root, 'ran-in')), "agy ran in the line's own folder, not the one the person is in");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -41,10 +41,10 @@ Pull requests from forks and from Dependabot aren't reviewed, because GitHub giv
 
 Antigravity is Google's coding agent. Mergelight runs its CLI, `agy`, with your Google AI plan or a Gemini API key.
 
-**With your Google AI plan.** Run this on your computer, with [`agy` installed](https://antigravity.google/docs/cli) and the [GitHub CLI](https://cli.github.com) logged in. It signs in to a login just for this repository, in a folder of its own, saves it as the `ANTIGRAVITY_AUTH_JSON` secret, and deletes the folder. Your own `agy` login isn't touched. Sign in when `agy` shows the link, then paste the code it asks for:
+**With your Google AI plan.** Run this on your computer, with [`agy` installed](https://antigravity.google/docs/cli) and the [GitHub CLI](https://cli.github.com) logged in. It signs in to a login just for this repository, in a folder of its own, saves it as the `ANTIGRAVITY_AUTH_JSON` secret, and deletes the folder. `agy` runs in that folder too, so agent files in the folder you're in, such as a project's `.agents` settings, aren't loaded. Your own `agy` login isn't touched. Sign in when `agy` shows the link, then paste the code it asks for:
 
 ```bash
-d="$(mktemp -d)" && HOME="$d" AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy -p "Reply with OK" && gh secret set ANTIGRAVITY_AUTH_JSON --repo <owner/repo> < "$d/.gemini/antigravity-cli/antigravity-oauth-token" && echo "Saved the Antigravity login in <owner/repo>."; s=$?; [ -n "$d" ] && rm -rf "$d"; (exit $s)
+d="$(mktemp -d)" && (cd "$d" && HOME="$d" AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy -p "Reply with OK") && gh secret set ANTIGRAVITY_AUTH_JSON --repo <owner/repo> < "$d/.gemini/antigravity-cli/antigravity-oauth-token" && echo "Saved the Antigravity login in <owner/repo>."; s=$?; [ -n "$d" ] && rm -rf "$d"; (exit $s)
 ```
 
 **With a Gemini API key,** billed per use: make one in [Google AI Studio](https://aistudio.google.com/apikey) and save it as the `GEMINI_API_KEY` secret.

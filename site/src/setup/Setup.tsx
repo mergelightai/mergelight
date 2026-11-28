@@ -126,11 +126,13 @@ const aAi = (ai: Ai) => `${ai === 'antigravity' ? 'an' : 'a'} ${aiName(ai)}`;
 
 /**
  * The line that saves a repo's own Antigravity login, the one the Action's docs give: `agy` signs in to a Google login
- * of its own in a fresh folder, never the person's own, which `gh` saves as the secret. Every use of the folder is
- * quoted, each step waits for the one before, and the folder is removed after, with the save's own result kept.
+ * of its own in a fresh folder, never the person's own, which `gh` saves as the secret. It runs in that folder too, as
+ * `agy` loads the agent settings, like MCP servers, of the folder it starts in, which may be some project's. Every use
+ * of the folder is quoted, each step waits for the one before, and the folder is removed after, with the save's own
+ * result kept.
  */
 const antigravityCommand = (repo: string) =>
-  `d="$(mktemp -d)" && HOME="$d" AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy -p "Reply with OK" && gh secret set ${LOGIN_SECRET[LOGIN_INPUTS.antigravity[0]]} --repo ${repo} < "$d/.gemini/antigravity-cli/antigravity-oauth-token" && echo "Saved the Antigravity login in ${repo}."; s=$?; [ -n "$d" ] && rm -rf "$d"; (exit $s)`;
+  `d="$(mktemp -d)" && (cd "$d" && HOME="$d" AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy -p "Reply with OK") && gh secret set ${LOGIN_SECRET[LOGIN_INPUTS.antigravity[0]]} --repo ${repo} < "$d/.gemini/antigravity-cli/antigravity-oauth-token" && echo "Saved the Antigravity login in ${repo}."; s=$?; [ -n "$d" ] && rm -rf "$d"; (exit $s)`;
 
 /** Who could enter a ChatGPT code shown on a pull request of a repo that isn't private. */
 const seenBy = (visibility: Repo['visibility']) => (visibility === 'internal' ? 'This repo is internal, so anyone in your enterprise who can see your PR' : 'This repo is public, so anyone who can see your PR');
@@ -953,7 +955,7 @@ export default function Setup() {
    * change that leaves the checker to the Action's default has no run that asks.
    */
   /** What the connect step is for: a change of AI's AI, or the reviewer the workflow names. */
-  const connectAsk = rolesAsk ?? (setupNeed ? { ai: setupNeed, forCheck: false } : null);
+  const connectAsk = rolesAsk ?? (setupNeed ? { ai: setupNeed, forCheck: false } : askedCheck === 'antigravity' ? { ai: 'antigravity' as const, forCheck: true } : null);
   // A merged PR starts no run, so where none ran on it, or none showed a code, a code can't come: the command is the way.
   const noRun = prMerged && Boolean(pr) && !status && !connectCode?.code;
   const commandWhy: CommandWhy | null = connectAsk && connectAsk.ai !== 'codex' ? null : sharedChatgpt ? 'shared' : rolesAsk && repo && rolesAsk.forCheck && repo.visibility !== 'private' ? repo.visibility : rolesAsk?.forCheck && rolesChange?.implicit ? 'hold' : noRun ? 'base' : null;
@@ -1094,8 +1096,18 @@ export default function Setup() {
     }
   };
 
-  /** The AI a change of AI connects next, so its connection can be picked up again after leaving it. */
-  const resume = rolesNeed;
+  /**
+   * A checker the live workflow names that has no login: Antigravity, which no run ever asks for, so only this page can
+   * say so. The Action has the reviewer check meanwhile.
+   */
+  const idleChecker = liveFile && currentRoles && currentRoles.checker === 'antigravity' && currentRoles.reviewer !== 'antigravity' && !ownLogins.antigravity && passesLogin(liveFile, 'antigravity') ? ('antigravity' as const) : null;
+  /** The AI a change of AI connects next, so its connection can be picked up again after leaving it, or the idle checker. */
+  const resume = rolesNeed ?? idleChecker;
+  /** Connects the AI a change of AI still needs, or the idle checker, for which the step asks just like a run would. */
+  const connectResume = () => {
+    if (!rolesNeed && idleChecker) setAskedCheck(idleChecker);
+    setView('connect');
+  };
 
   // Once ChatGPT has the repo's own login, the pull request that was waiting for it opens. Only once: it's cleared first.
   useEffect(() => {
@@ -1115,7 +1127,7 @@ export default function Setup() {
     : elsewhere.some((r) => r.file)
       ? 'Mergelight reviews more than one branch here, so you set provider and verify-with in each by hand.'
       : `We couldn't read every workflow on ${unread?.branch ?? branch}, so you set provider and verify-with in your workflow by hand.`;
-  const yourAi = liveFile && <YourAi roles={currentRoles} logins={ownLogins} locked={rolesLocked} branchesNote={branchesNote} oldNote={oldNote} onUpdate={updateOk && update && view !== 'add' ? { tag: update.tag, go: () => setView('add') } : null} pending={rolesChange && pr && !merged ? { pr, roles: rolesChange.roles } : null} resume={resume} busy={adding} onChange={openRoles} onConnect={() => setView('connect')} />;
+  const yourAi = liveFile && <YourAi roles={currentRoles} logins={ownLogins} locked={rolesLocked} branchesNote={branchesNote} oldNote={oldNote} onUpdate={updateOk && update && view !== 'add' ? { tag: update.tag, go: () => setView('add') } : null} pending={rolesChange && pr && !merged ? { pr, roles: rolesChange.roles } : null} resume={resume} resumeLabel={rolesNeed ? 'Resume' : 'Connect'} busy={adding} onChange={openRoles} onConnect={connectResume} />;
   /** The AI that reviews on the workflow a connection is for, when that's known: a checker connected now checks its findings. */
   const connectSet = connectFile ? readRoles(connectFile) : null;
   const connectReviewer = rolesChange?.roles.reviewer ?? (connectSet ? rolesFor(connectSet, connectLogins).reviewer : null);
@@ -1173,7 +1185,7 @@ export default function Setup() {
               )}
               {view === 'finish' && repo && <FinishStep repo={repo} branch={branch} fileUrl={fileUrl} pr={pr} capped={scanCapped} onBack={back.finish!} />}
               {/* A new AI to connect, like the reviewer of a workflow read just now, a new PR or a new run starts the step over: what it learned from the last one doesn't hold. */}
-              {view === 'connect' && repo && <ConnectStep key={`${rolesNeed ?? setupNeed ?? ''} ${pr?.number ?? ''} ${pr?.headSha ?? ''}`} repo={repo} pr={pr} status={status} code={connectCode} ask={connectAsk} commandWhy={commandWhy} hold={(rolesChange?.hold && !rolesChange.mergedRead) || (rolesNeed && rolesChange?.onBase.includes(rolesNeed) && !prMerged) || (!rolesChange && setupHold && !prMerged) ? branch : null} holdOnBase={!rolesChange?.hold} merged={prMerged} thenPr={Boolean(rolesChange?.connectFirst)} accepts={accepts} acceptsUnknown={(startOnClaude && linkFile === 'unknown') || (rolesChange ? rolesFile === 'unknown' : !startOnClaude && pendingRead === 'unknown')} visibility={repo.visibility} named={readRoles(rolesChange?.content ?? liveFile ?? workflow)?.provider ?? null} reviewer={connectReviewer} ended={runEnded || Boolean(pr && missedSha === pr.headSha)} onBack={back.connect!} onSkip={() => setView('live')} startOnClaude={startOnClaude || rolesNeed === 'claude'} onClaudeCode={(url, c) => client!.sendClaudeCode(repo, url, c)} />}
+              {view === 'connect' && repo && <ConnectStep key={`${rolesNeed ?? setupNeed ?? ''} ${pr?.number ?? ''} ${pr?.headSha ?? ''}`} repo={repo} pr={pr} status={status} code={connectCode} ask={connectAsk} commandWhy={commandWhy} hold={(rolesChange?.hold && !rolesChange.mergedRead) || (rolesNeed && rolesChange?.onBase.includes(rolesNeed) && !prMerged) || (!rolesChange && setupHold && !prMerged) ? branch : null} holdOnBase={!rolesChange?.hold} merged={prMerged} thenPr={Boolean(rolesChange?.connectFirst)} accepts={accepts} acceptsUnknown={(startOnClaude && linkFile === 'unknown') || (rolesChange ? rolesFile === 'unknown' : !startOnClaude && pendingRead === 'unknown')} visibility={repo.visibility} named={readRoles(rolesChange?.content ?? liveFile ?? workflow)?.provider ?? null} reviewer={connectReviewer} saved={connectLogins.antigravity} ended={runEnded || Boolean(pr && missedSha === pr.headSha)} onBack={back.connect!} onSkip={() => setView('live')} startOnClaude={startOnClaude || rolesNeed === 'claude'} onClaudeCode={(url, c) => client!.sendClaudeCode(repo, url, c)} />}
               {/* Only an update's own pull request is an update: a change of AI on a repo that could update isn't one. */}
               {view === 'live' && repo && <LiveStep repo={repo} pr={shownPr} backTo={startOnClaude ? pr : null} status={status} hasLogin={hasLogin} merged={merged} updatedTo={startOnClaude || rolesChange ? null : updatePr} ai={yourAi} onAnother={anotherRepo} />}
               {view === 'roles' && repo && liveFile && currentRoles && !rolesLocked && <RolesStep current={currentRoles} openPr={openPr} logins={logins} own={ownLogins} visibility={repo.visibility} refreshMissing={!refreshLive} sharedLogin={sharedChatgpt} antigravityOk={antigravityOk} defaultBranch={repo.defaultBranch} file={liveFile} branch={branch} changing={changingRoles} failed={rolesFailed} accessUrl={repo.accessUrl} onBack={changingRoles ? () => undefined : back.roles!} onConfirm={(r) => void changeRoles(r)} />}
@@ -2076,9 +2088,10 @@ function FinishStep({ repo, branch, fileUrl, pr, capped, onBack }: { repo: Repo;
  * `holdOnBase`, it's the branch whose workflow the pull request's run reads, which doesn't ask for this AI.
  * `merged` is a pull request that's merged already, so a new commit on it starts no run. `accepts` is the login inputs
  * the workflow has, when that's known: a login saved for an input it doesn't have would never be used. `reviewer` is the
- * AI that reviews, when that's known, whose findings a checker connected here checks.
+ * AI that reviews, when that's known, whose findings a checker connected here checks. `saved` is an Antigravity login the
+ * workflow takes being there already.
  */
-function ConnectStep({ repo, pr, status, code: found, ask = null, commandWhy = null, visibility = 'private', hold = null, holdOnBase = false, merged = false, thenPr = false, accepts = null, acceptsUnknown = false, named = null, reviewer = null, ended = false, onBack, onSkip, startOnClaude, onClaudeCode }: { repo: Repo; pr: SetupPr | null; status: CheckStatus | null; code: ConnectCode | null; ask?: { ai: Ai; forCheck: boolean } | null; commandWhy?: CommandWhy | null; visibility?: Repo['visibility']; hold?: string | null; holdOnBase?: boolean; merged?: boolean; thenPr?: boolean; accepts?: string[] | null; acceptsUnknown?: boolean; named?: Ai | null; reviewer?: Ai | null; ended?: boolean; onBack: () => void; onSkip: () => void; startOnClaude: boolean; onClaudeCode: (url: string, code: string) => Promise<void> }) {
+function ConnectStep({ repo, pr, status, code: found, ask = null, commandWhy = null, visibility = 'private', hold = null, holdOnBase = false, merged = false, thenPr = false, accepts = null, acceptsUnknown = false, named = null, reviewer = null, saved = false, ended = false, onBack, onSkip, startOnClaude, onClaudeCode }: { repo: Repo; pr: SetupPr | null; status: CheckStatus | null; code: ConnectCode | null; ask?: { ai: Ai; forCheck: boolean } | null; commandWhy?: CommandWhy | null; visibility?: Repo['visibility']; hold?: string | null; holdOnBase?: boolean; merged?: boolean; thenPr?: boolean; accepts?: string[] | null; acceptsUnknown?: boolean; named?: Ai | null; reviewer?: Ai | null; saved?: boolean; ended?: boolean; onBack: () => void; onSkip: () => void; startOnClaude: boolean; onClaudeCode: (url: string, code: string) => Promise<void> }) {
   const failed = couldntFinish(status) || ended;
   // A code from a run that has gone on without it can't be used any more.
   const code = found?.code && !failed ? found : null;
@@ -2147,7 +2160,9 @@ function ConnectStep({ repo, pr, status, code: found, ask = null, commandWhy = n
   // With a pull request open, the run that makes the code is on its way or already going.
   const coming = Boolean(pr) && !failed && !waiting;
   const noteEnded = 'This link has ended';
-  const note = mode === 'antigravity' ? "We'll move on when it's saved" : byCommand ? (thenPr ? "We'll open your PR once it's saved" : commandWhy === 'shared' || commandWhy === 'base' ? "We'll move on when it's saved" : "Until it's saved, Claude checks its own reviews") : mode !== 'chatgpt' ? "We'll move on when you're connected" : code ? 'Waiting for you to enter the code' : failed ? "Couldn't connect. Check that step 1 is on." : waiting ? 'Your code is ready on the pull request' : "We'll move on when you're connected";
+  // A run that asks for ChatGPT or Claude keeps this step open after a Google login is saved: only a new run uses it.
+  const savedNote = provider === 'google' && saved ? (pr && !merged ? "It's saved. Push a commit to your PR to start the review." : "It's saved. Open a new PR to start the review.") : null;
+  const note = savedNote ?? (mode === 'antigravity' ? "We'll move on when it's saved" : byCommand ? (thenPr ? "We'll open your PR once it's saved" : commandWhy === 'shared' || commandWhy === 'base' ? "We'll move on when it's saved" : `Until it's saved, ${aiName(reviewer && reviewer !== 'codex' ? reviewer : 'claude')} checks its own reviews`) : mode !== 'chatgpt' ? "We'll move on when you're connected" : code ? 'Waiting for you to enter the code' : failed ? "Couldn't connect. Check that step 1 is on." : waiting ? 'Your code is ready on the pull request' : "We'll move on when you're connected");
   // The run takes a little while to make the code, so this has to look busy, not stuck.
   const gettingCode = mode === 'chatgpt' && coming && !code && !byCommand;
   // The run offers Claude too. Once it has posted without a Claude link, none is coming: the repo was set up before that existed.
@@ -2536,7 +2551,7 @@ const rolesGoal = (r: Roles) => (r.reviewer === r.checker ? `review and check wi
  * could be read, or no AI has a login yet, so connecting one comes first. `resume` is an AI a change of AI still has to
  * connect.
  */
-function YourAi({ roles, logins, locked, branchesNote, oldNote, onUpdate, pending, resume, busy, onChange, onConnect }: { roles: Roles | null; logins: Logins; locked: RolesLock | null; branchesNote: string; oldNote: string; onUpdate: { tag: string; go: () => void } | null; pending: { pr: SetupPr; roles: Roles } | null; resume: Ai | null; busy: boolean; onChange: () => void; onConnect: () => void }) {
+function YourAi({ roles, logins, locked, branchesNote, oldNote, onUpdate, pending, resume, resumeLabel = 'Resume', busy, onChange, onConnect }: { roles: Roles | null; logins: Logins; locked: RolesLock | null; branchesNote: string; oldNote: string; onUpdate: { tag: string; go: () => void } | null; pending: { pr: SetupPr; roles: Roles } | null; resume: Ai | null; resumeLabel?: string; busy: boolean; onChange: () => void; onConnect: () => void }) {
   // With one AI connected, a second one is what's worth adding.
   const connected = AIS.filter((ai) => logins[ai]);
   const action = connected.length !== 1 ? 'Change' : connected[0] === 'claude' ? 'Add ChatGPT' : connected[0] === 'codex' ? 'Add Claude' : 'Add another AI';
@@ -2601,7 +2616,7 @@ function YourAi({ roles, logins, locked, branchesNote, oldNote, onUpdate, pendin
         <div className="mt-2.5 flex items-center justify-between gap-3">
           <span className="text-[13.5px] leading-relaxed text-muted">{aiName(resume)} isn't connected yet.</span>
           <button type="button" onClick={onConnect} className={small}>
-            Resume
+            {resumeLabel}
           </button>
         </div>
       )}
@@ -2648,7 +2663,7 @@ function RolesStep(props: { current: Roles; openPr: SetupPr | null | undefined; 
   const nothing = same && !refreshAdds;
   // The organization's ChatGPT login can't be refreshed here, so the repo's own comes before the PR.
   const connectsFirst = !nothing && sharedLogin && need.includes('codex');
-  const blocked = changing || checking || (nothing && !need.length) || edited === null || Boolean(unpassed);
+  const blocked = changing || checking || (nothing && !need.length) || edited === null || Boolean(unpassed) || (chosen.includes('antigravity') && !antigravityOk);
   const options = (recommended: Ai | null, fixed = false) => AIS.map((ai) => ({ id: ai, title: aiName(ai), icon: AI_MARK[ai], note: ai === recommended ? 'Recommended' : undefined, disabled: (fixed && ai !== current.reviewer) || (ai === 'antigravity' && !antigravityOk) }));
 
   // Each pull request from here says only what it changes, so one that changes the workflow already comes first.

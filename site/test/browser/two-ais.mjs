@@ -1947,7 +1947,7 @@ const AGY_LINES = '          antigravity-auth-json: ${{ secrets.ANTIGRAVITY_AUTH
 /** A workflow this page wrote before it knew Antigravity: no lines pass its login. */
 const BEFORE_AGY = TEMPLATE.replace(AGY_LINES, '');
 const BEFORE_LAST = '          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}\n';
-const AGY_COMMAND = 'd="$(mktemp -d)" && HOME="$d" AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy -p "Reply with OK" && gh secret set ANTIGRAVITY_AUTH_JSON --repo acme/api < "$d/.gemini/antigravity-cli/antigravity-oauth-token"';
+const AGY_COMMAND = 'd="$(mktemp -d)" && (cd "$d" && HOME="$d" AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy -p "Reply with OK") && gh secret set ANTIGRAVITY_AUTH_JSON --repo acme/api < "$d/.gemini/antigravity-cli/antigravity-oauth-token"';
 
 await scenario('old-workflow-gets-antigravity-to-check', { secrets: ['CODEX_AUTH_JSON'], refresh: REFRESH, file: BEFORE_AGY.replace(BEFORE_LAST, `${BEFORE_LAST}          provider: codex\n`) }, async ({ page, world, until, click, picked, shot, reachLive, choose }) => {
   expect(BEFORE_AGY !== TEMPLATE, 'the template passes an Antigravity login');
@@ -2026,6 +2026,19 @@ await scenario('merge-first-names-the-checker-when-the-reviewer-has-no-login', {
   // Claude has no login, so a run asks for Claude first and never for the checker: naming it is safe, and without it
   // the page would stop asking for ChatGPT once merged, and Antigravity would check.
   expect(unb64(put.body.content) === TEMPLATE.replace(LAST_INPUT, `${LAST_INPUT}          provider: claude\n          verify-with: codex\n`), 'names both the reviewer and the checker');
+});
+
+await scenario('named-antigravity-checker-without-a-login', { secrets: ['CODEX_AUTH_JSON'], refresh: REFRESH, file: TEMPLATE.replace(LAST_INPUT, `${LAST_INPUT}          provider: codex\n          verify-with: antigravity\n`) }, async ({ world, until, click, reachLive }) => {
+  // Someone opened the change and left before saving the login: no run ever asks for Antigravity, so the page says so.
+  const { live } = await reachLive();
+  expect(/Reviews with ChatGPT, checked by Antigravity/.test(live) && /Antigravity isn't connected yet\./.test(live), 'says Antigravity checks once connected, and that it is not yet');
+  await wait(800);
+  await click('section[aria-label="Your AI"] button', 'Connect');
+  let t = await until((x) => x.includes(AGY_COMMAND), 'the line for Antigravity');
+  expect(/Connect Antigravity to check reviews/.test(t) && /Then it checks what ChatGPT finds/.test(t), 'connects it to check');
+  world.secrets.push('ANTIGRAVITY_AUTH_JSON');
+  t = await until((x) => /Mergelight is on/.test(x), 'live once saved');
+  expect(/Reviews with ChatGPT, checked by Antigravity/.test(t) && !/isn't connected yet/.test(t), 'and nothing is left to connect');
 });
 
 await scenario('antigravity-only-reviews-and-suggests-claude', { secrets: ['ANTIGRAVITY_AUTH_JSON'] }, async ({ page, picked, reachLive, choose }) => {
