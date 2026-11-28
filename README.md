@@ -1,6 +1,6 @@
 # Mergelight
 
-AI code review that runs on the Claude or ChatGPT plan you already pay for.
+AI code review that runs on the Claude, ChatGPT or Google AI plan you already pay for.
 
 Mergelight reviews every pull request with your own subscription, so there is no per-review bill. It runs in your own GitHub Actions, and your code and AI login never reach Mergelight.
 

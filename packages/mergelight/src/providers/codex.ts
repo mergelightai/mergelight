@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { run } from "../run.js";
+import { agyHomesHidden, tokensIn } from "./agy-login.js";
 import type { ModelOptions, ModelResult } from "./index.js";
 
 export type CodexOptions = ModelOptions;
@@ -24,7 +25,7 @@ export class LoginError extends Error {
 export class HeldLoginError extends LoginError {}
 
 /** Whose login: a ChatGPT plan, a Claude plan, or an OpenAI API key. */
-export type Plan = "ChatGPT" | "Claude" | "OpenAI" | "Anthropic" | "Codex";
+export type Plan = "ChatGPT" | "Claude" | "OpenAI" | "Anthropic" | "Codex" | "Antigravity" | "Gemini";
 
 /** The plan has no usage left. Nothing is broken, so the person only needs to know that and when it comes back. */
 export class LimitError extends Error {
@@ -37,6 +38,8 @@ export class LimitError extends Error {
         ? "The OpenAI API key has no usage left: its credit ran out, or it reached its spending limit."
         : plan === "Anthropic"
           ? "The Anthropic API key has no credit left."
+          : plan === "Gemini"
+            ? "The Gemini API key has no usage left: its Google project ran out of quota, or reached its limit."
           : `Your ${plan} plan hit its usage limit.${resets ? ` Resets: ${resets}.` : ""}`,
     );
     this.plan = plan;
@@ -287,7 +290,8 @@ const HOME_CREDENTIALS = [".ssh", ".aws", ".azure", ".kube", ".docker", ".gnupg"
 export function reviewHidden(env: NodeJS.ProcessEnv = process.env, install: string | null = runnerInstall(), home: string = homedir()): string[] {
   const runnerFiles = install ? [".credentials", ".credentials_rsaparams", ".runner", ".env", ".path"].map((f) => join(install, f)) : [];
   const named = [env.KUBECONFIG, env.GOOGLE_APPLICATION_CREDENTIALS, env.AWS_SHARED_CREDENTIALS_FILE, env.AWS_CONFIG_FILE, env.GH_CONFIG_DIR, env.DOCKER_CONFIG, env.AZURE_CONFIG_DIR].flatMap((v) => v?.split(":") ?? []);
-  const places = [...runnerFiles, ...named, "/root", "/run/secrets", "/var/run/secrets", ...HOME_CREDENTIALS.map((f) => join(home, f))].filter((p) => p !== "" && p !== "/");
+  // Antigravity's home folders hold its Google login while it reviews or checks in the same run.
+  const places = [...runnerFiles, ...named, "/root", "/run/secrets", "/var/run/secrets", ...HOME_CREDENTIALS.map((f) => join(home, f)), ...agyHomesHidden(env)].filter((p) => p !== "" && p !== "/");
   const real = places.map((p) => {
     try {
       return realpathSync(p);
@@ -323,7 +327,7 @@ export function jobHidden(env: NodeJS.ProcessEnv = process.env, install: string 
   const runnerPlace = install && !system(install) ? deepEnough(install) : undefined;
   // The work folders worked out from where the runner keeps checkouts are let go when they are system folders too.
   const inferred = (p: string | undefined) => (p && !system(p) ? deepEnough(p) : undefined);
-  const places = [inferred(homedir()), inferred(dirname(homedir())), "/root", "/run/secrets", "/var/run/secrets", env.MERGELIGHT_CACHE, env.RUNNER_TEMP, env.GITHUB_WORKSPACE, inferred(work), inferred(workParent), runnerPlace, ...named, tmpdir(), "/tmp", ...runnerFiles].filter((p): p is string => typeof p === "string" && p !== "" && p !== "/");
+  const places = [...agyHomesHidden(env), inferred(homedir()), inferred(dirname(homedir())), "/root", "/run/secrets", "/var/run/secrets", env.MERGELIGHT_CACHE, env.RUNNER_TEMP, env.GITHUB_WORKSPACE, inferred(work), inferred(workParent), runnerPlace, ...named, tmpdir(), "/tmp", ...runnerFiles].filter((p): p is string => typeof p === "string" && p !== "" && p !== "/");
   const real = places.map((p) => {
     try {
       return realpathSync(p);
@@ -362,8 +366,8 @@ function psLine(pid: number): string | null {
   }
 }
 
-/** Tokens the runner holds that a reviewing agent has no use for. It only needs its own login. */
-const HIDDEN_ENV = new Set(["GH_TOKEN", "GITHUB_TOKEN", "SECRETS_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_RESULTS_URL", "ACTIONS_CACHE_URL", "MERGELIGHT_CLAUDE_TOKEN"]);
+/** Tokens the runner holds that a reviewing agent has no use for. It only needs its own login. Antigravity's two are handed to agy alone. */
+const HIDDEN_ENV = new Set(["ANTIGRAVITY_AUTH_JSON", "GEMINI_API_KEY", "GH_TOKEN", "GITHUB_TOKEN", "SECRETS_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_RESULTS_URL", "ACTIONS_CACHE_URL", "MERGELIGHT_CLAUDE_TOKEN"]);
 
 export function agentEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([name]) => !HIDDEN_ENV.has(name)));
@@ -387,7 +391,9 @@ export function scrubSecrets(text: string, home = codexHome(), env: NodeJS.Proce
   } catch {
     // No login file to compare with. The pattern below still applies.
   }
-  secrets.push(...[env.CLAUDE_CODE_OAUTH_TOKEN, env.ANTHROPIC_API_KEY].filter((v): v is string => typeof v === "string" && v.length >= 20));
+  secrets.push(...[env.CLAUDE_CODE_OAUTH_TOKEN, env.ANTHROPIC_API_KEY, env.ANTIGRAVITY_AUTH_JSON, env.GEMINI_API_KEY].filter((v): v is string => typeof v === "string" && v.length >= 20));
+  // Each token inside the Antigravity login too: one can be quoted alone.
+  secrets.push(...tokensIn(env.ANTIGRAVITY_AUTH_JSON).filter((v) => v.length >= 16));
   return secrets.reduce((out, secret) => out.split(secret).join("[removed]"), text).replace(JWT, "[removed]").replace(ANTHROPIC_SECRET, "[removed]");
 }
 

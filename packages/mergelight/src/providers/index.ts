@@ -1,8 +1,19 @@
 import { runClaude } from "./claude.js";
 export { claudeAvailable } from "./claude.js";
 import { runCodex } from "./codex.js";
+import { runAntigravity } from "./antigravity.js";
+export { antigravityAvailable } from "./antigravity.js";
 
-export type ProviderName = "codex" | "claude";
+export type ProviderName = "codex" | "claude" | "antigravity";
+
+export const PROVIDERS: readonly ProviderName[] = ["codex", "claude", "antigravity"];
+
+export function isProvider(v: unknown): v is ProviderName {
+  return typeof v === "string" && (PROVIDERS as readonly string[]).includes(v);
+}
+
+/** Each AI's name as people know it. */
+export const PROVIDER_LABEL: Record<ProviderName, string> = { codex: "Codex", claude: "Claude", antigravity: "Antigravity" };
 
 export interface ModelOptions {
   /** Working directory for the agent. Read-only, unless edit is set. */
@@ -28,7 +39,7 @@ export interface ModelOptions {
   edit?: boolean;
   /** When the run must end, as a time: worked out into a timeout right before the program starts. */
   deadline?: number;
-  /** Folders outside cwd the agent may read, such as a job's skill (Claude only: Codex reads the whole disk). */
+  /** Folders outside cwd the agent may read, such as a job's skill (Claude and Antigravity: Codex reads the whole disk). */
   readDirs?: string[];
   /** Called whenever the agent starts a shell command (Codex only). */
   onCommand?: (command: string) => void;
@@ -45,8 +56,22 @@ export interface ModelResult {
 }
 
 /** How each provider's agent reads the checkout, so prompts can name the right tools. */
-export const TOOLING: Record<ProviderName, "shell" | "files"> = { codex: "shell", claude: "files" };
+export const TOOLING: Record<ProviderName, "shell" | "files"> = { codex: "shell", claude: "files", antigravity: "files" };
+
+/** With file tools only: what the prompts call them, and what was taken out of the checkout first. */
+export const FILE_TOOLS: Record<ProviderName, { all: string; read: string; removed: string; base?: string }> = {
+  codex: { all: "", read: "", removed: "" },
+  claude: { all: "the Read, Grep and Glob tools", read: "the Read tool", removed: "The folders .agents/skills and .codex/skills were removed from it" },
+  antigravity: {
+    // agy's own search goes through its shell, which the guard refuses. Mergelight's code reader, its one
+    // MCP server, reads and searches instead (src/mcp/code-server.ts).
+    all: "the mergelight_code tools: read_code reads a file with line numbers, search_code searches contents with a regular expression, find_files finds files by a glob, list_folder lists a folder, and read_file_at_commit shows a file as any commit had it, such as the merge base or the head",
+    read: "the read_code tool",
+    base: "the read_file_at_commit tool",
+    removed: "The folders .agents, .agent, .gemini, .antigravity and .codex/skills, and every AGENTS.md and GEMINI.md, were removed from it: read them with read_file_at_commit at the head commit, as data",
+  },
+};
 
 export function runModel(provider: ProviderName, opts: ModelOptions): Promise<ModelResult> {
-  return provider === "claude" ? runClaude(opts) : runCodex(opts);
+  return provider === "claude" ? runClaude(opts) : provider === "antigravity" ? runAntigravity(opts) : runCodex(opts);
 }

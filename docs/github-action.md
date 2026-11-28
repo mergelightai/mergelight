@@ -1,6 +1,6 @@
 # Mergelight GitHub Action
 
-Reviews every pull request with your own Claude or Codex login and posts:
+Reviews every pull request with your own Claude, Codex or Antigravity login and posts:
 
 - **One summary comment**, kept up to date on every push: what the PR does, what's worth fixing, what's your call, and what was left alone on purpose.
 - **Inline comments** for the few findings a senior reviewer would hold the merge for, at most 3 per review, each with how it happens, what breaks and the smallest fix. Anything else worth fixing is listed in the summary.
@@ -19,19 +19,49 @@ If the review itself can't run, for example because the login expired, the check
 | **OpenAI API key** (`openai-api-key`) | Any | Billed per use |
 | **Claude plan** (`claude-code-oauth-token`) | Any | Your Claude plan |
 | **Anthropic API key** (`anthropic-api-key`) | Any | Billed per use |
+| **Google AI plan, through Antigravity** (`antigravity-auth-json`) | Any | Your Google AI plan |
+| **Gemini API key, through Antigravity** (`gemini-api-key`) | Any | Billed per use |
 
 ### Two AIs: one reviews, the other checks
 
 `provider` says who reviews, and `verify-with` says who checks the findings, which drops the ones it can disprove. A value you set always wins. Left empty:
 
-- **Who reviews:** Claude when the repository has only a Claude login, and Codex otherwise.
-- **Who checks:** when both AIs have a login, the one that doesn't review, so two AIs look at every finding. With one login, the reviewer checks its own findings.
+- **Who reviews:** Claude when the repository has a Claude login and no ChatGPT login, Antigravity when it has only an Antigravity login, and Codex otherwise.
+- **Who checks:** when another AI has a login too, that AI, so two AIs look at every finding: Claude first, then Codex, then Antigravity. With one login, the reviewer checks its own findings.
 
 When `provider: claude` is set and there's no Claude login yet, a pull request from the repository itself shows the Claude link to mergelight.dev, the same way a missing ChatGPT login shows a code.
 
 When the checker has no login yet, a pull request from the repository itself asks to connect it, the same way as the reviewer's login: a ChatGPT code, or a Claude link to mergelight.dev. The review waits for it at most 15 minutes. If nobody connects it, or it can't be asked (a fork, Dependabot, no app to save the login, or a reviewer's ChatGPT login that couldn't be refreshed and has too little time left to wait), the reviewer checks instead and the summary says so. Only a private repository shows a ChatGPT code for the checker, since anyone who can see the pull request could enter it. Elsewhere, save a login of its own yourself, never the one your own Codex uses, as the two would use up each other's tokens: `d="$(mktemp -d)" && echo 'cli_auth_credentials_store = "file"' > "$d/config.toml" && CODEX_HOME="$d" codex login && gh secret set CODEX_AUTH_JSON --repo <owner/repo> < "$d/auth.json" && echo "Saved the ChatGPT login in <owner/repo>."; s=$?; [ -n "$d" ] && rm -rf "$d"; (exit $s)`. It keeps the login in a file, as on a Mac Codex can keep it in the keychain instead, and deletes the file once it is saved. Claude's link goes through mergelight.dev, where you sign in, so it is still shown. The summary's last line names both AIs.
 
+No pull request can connect Antigravity: save its login as a secret yourself, as in [Antigravity](#antigravity). Without one, a review set to `provider: antigravity` is skipped and says why, and an Antigravity checker leaves the check to the reviewer.
+
 Pull requests from forks and from Dependabot aren't reviewed, because GitHub gives their runs no secrets. On a public repository everyone can see the pull request, so the comment that connects a plan names the account that connected.
+
+### Antigravity
+
+Antigravity is Google's coding agent. Mergelight runs its CLI, `agy`, with your Google AI plan or a Gemini API key.
+
+**With your Google AI plan.** Run this on your computer, with [`agy` installed](https://antigravity.google/docs/cli) and the [GitHub CLI](https://cli.github.com) logged in. It signs in to a login just for this repository, in a folder of its own, saves it as the `ANTIGRAVITY_AUTH_JSON` secret, and deletes the folder. Your own `agy` login isn't touched. Sign in when `agy` shows the link, then paste the code it asks for:
+
+```bash
+d="$(mktemp -d)" && HOME="$d" AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy -p "Reply with OK" && gh secret set ANTIGRAVITY_AUTH_JSON --repo <owner/repo> < "$d/.gemini/antigravity-cli/antigravity-oauth-token" && echo "Saved the Antigravity login in <owner/repo>."; s=$?; [ -n "$d" ] && rm -rf "$d"; (exit $s)
+```
+
+**With a Gemini API key,** billed per use: make one in [Google AI Studio](https://aistudio.google.com/apikey) and save it as the `GEMINI_API_KEY` secret.
+
+Then pass the secret to the step, and set `provider: antigravity` when another AI has a login too:
+
+```yaml
+      - uses: mergelightai/mergelight@v0
+        with:
+          antigravity-auth-json: ${{ secrets.ANTIGRAVITY_AUTH_JSON }}
+          provider: antigravity
+```
+
+- **It only reads.** `agy` has no read-only switch, so Mergelight builds one. Before `agy` starts, every `.agents`, `.agent`, `.gemini` and `.antigravity` folder and every `AGENTS.md` and `GEMINI.md` is removed from the checkout, because `agy` would follow them, and an MCP server or hook planted there could run a program. `agy` gets a home folder of its own with nothing in it but the login, runs with every command denied, and a hook of Mergelight's own lets through only the tools that read files, and only inside the checkout.
+- **It still searches the code.** `agy` searches through shell commands, which stay off, because a command in the checkout could run the pull request's code next to your login. So Mergelight gives it a code reader of its own instead, as its only MCP server: read a file, search contents with a regular expression, find files, list a folder, and read a file as the base commit had it. It is plain Node, runs nothing from the checkout, and every path must end inside the checkout after following links. The team's conventions still reach the review from the base branch.
+- **Jobs run on Codex or Claude.** A job changes files, and `agy` has no way to keep its changes inside one folder.
+- **The version is fixed:** `agy` 1.5.19, downloaded from Google and checked against its checksum, with its self-update off.
 
 ## Set it up
 
@@ -135,10 +165,12 @@ Mergelight also checks each `.github/instructions/*.instructions.md` file as a r
 | `openai-api-key` | | OpenAI API key |
 | `secrets-token` | | Only without the app: a token that can update secrets, to save refreshed logins |
 | `auth-secret-name` | `CODEX_AUTH_JSON` | The secret the refreshed login is saved to, which must be the one `codex-auth-json` reads. It must be the repository's own, not an organization's, and the job must not use a GitHub environment, whose secret would win: such a login is never refreshed, as the new one could only be saved to this repository and would sign out every other repository that shares it. When it is due for a refresh, Codex doesn't run on it, and the review says how to save one of its own. Nor is a login refreshed, or used, when the secret was saved again after the run read it, or when GitHub can't say whose it is: the review then says to run it again. The check needs the job's `id-token: write` permission |
-| `model` | Codex default | Model to review with |
+| `model` | Codex default | Model to review with. For Antigravity, a slug from `agy models` |
 | `effort` | `high` | Reasoning effort: `low`, `medium` or `high` |
-| `provider` | | Who reviews: `claude` or `codex`. Empty: Claude with only a Claude login, Codex otherwise |
-| `verify-with` | | Who checks the findings: `claude` or `codex`. Empty: the AI that doesn't review when both have a login, the reviewer otherwise. See [Two AIs](#two-ais-one-reviews-the-other-checks) |
+| `antigravity-auth-json` | | A Google AI plan's Antigravity login. See [Antigravity](#antigravity) |
+| `gemini-api-key` | | A Gemini API key for Antigravity. The plan's login is used first if both are set |
+| `provider` | | Who reviews: `claude`, `codex` or `antigravity`. Empty: Claude with a Claude login and no ChatGPT login, Antigravity with only an Antigravity login, Codex otherwise |
+| `verify-with` | | Who checks the findings: `claude`, `codex` or `antigravity`. Empty: another AI with a login when there is one, the reviewer otherwise. See [Two AIs](#two-ais-one-reviews-the-other-checks) |
 | `auto-approve` | `true` | When a review is 🟢 and every one of your team's own checks passed, Mergelight approves the PR like a reviewer would, and takes the approval back when a later review isn't 🟢. `false` turns that off: it never approves, and takes back an approval it gave before on each PR's next review. For PRs that are already open, dismiss Mergelight's approval by hand |
 | `yellow-blocks` | `false` | Let the check hold merges: 🟡 waits for an approval and 🔴 fails until the code changes. Your team's own checks from the dashboard follow it too: on, one that failed, couldn't tell or couldn't run holds the merge, and off, it ends neutral. A check that was skipped, because none of its files changed, never holds a merge. For teams: GitHub doesn't let you approve your own PR |
 | `codex-version` | `0.166.0` | Codex CLI version |
@@ -160,4 +192,4 @@ Mergelight also checks each `.github/instructions/*.instructions.md` file as a r
 - **Jobs:** tasks your team writes in `.mergelight/jobs`, such as translating new texts or updating docs, which the AI does on each pull request that needs them and pushes as one commit. Off unless you turn them on. See [Jobs](jobs.md).
 - **Fixing findings:** your coding agent can read the findings and mark them handled through the [MCP server and skill](agents.md). No extra workflow permissions: marks are comments under your own login.
 - **Resolving threads:** GitHub only lets a token resolve a thread if it may also change the code, and Mergelight's can only read it. So when a finding is fixed, Mergelight folds its comment away instead: GitHub shows "This comment was marked as resolved", with the ✅ and the original behind "Show comment". The thread itself stays open for a person to resolve. If the finding comes back, the comment unfolds. Reopening a folded thread doesn't unfold it; "Show comment" still opens it. To have threads resolved too, give the workflow `contents: write`, but know that the review then holds a token that can push code.
-- **Your code:** the review runs inside your own GitHub Actions runner with your own Codex login. Your code and your login are never sent to Mergelight. To post as the Mergelight AI app, a run sends GitHub's signed pass for the run to Mergelight's token server, which keeps nothing; see the [privacy policy](https://mergelight.dev/privacy/).
+- **Your code:** the review runs inside your own GitHub Actions runner with your own AI login. Your code and your login are never sent to Mergelight. To post as the Mergelight AI app, a run sends GitHub's signed pass for the run to Mergelight's token server, which keeps nothing; see the [privacy policy](https://mergelight.dev/privacy/).

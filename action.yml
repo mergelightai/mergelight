@@ -1,5 +1,5 @@
 name: Mergelight
-description: AI code review on the Claude or ChatGPT plan you already pay for. Tells you which problems are worth fixing.
+description: AI code review on the Claude, ChatGPT or Google AI plan you already pay for. Tells you which problems are worth fixing.
 author: Mergelight
 branding:
   icon: git-merge
@@ -20,10 +20,19 @@ inputs:
   anthropic-api-key:
     description: An Anthropic API key, billed per use. A Claude plan's login is used first if both are set.
     required: false
+  antigravity-auth-json:
+    description: >
+      A Google account's Antigravity login (a Google AI plan), saved as a secret. See
+      docs/github-action.md for the one command that makes it. It can't be connected from a pull request.
+    required: false
+  gemini-api-key:
+    description: A Gemini API key for Antigravity, billed per use. A Google account's login is used first if both are set.
+    required: false
   provider:
     description: >
-      Who reviews: claude or codex. A value here always wins. Leave it empty and a repository with only
-      a Claude login uses Claude, and every other repository uses Codex.
+      Who reviews: claude, codex or antigravity. A value here always wins. Leave it empty and a repository
+      with only a Claude login uses Claude, one with only an Antigravity login uses Antigravity, and every
+      other repository uses Codex.
     required: false
   secrets-token:
     description: >
@@ -35,18 +44,19 @@ inputs:
     description: Name of the secret that holds the ChatGPT login.
     default: CODEX_AUTH_JSON
   model:
-    description: Model to review with. Defaults to Codex's own default, or opus on Claude.
+    description: Model to review with. Defaults to Codex's own default, opus on Claude, or Antigravity's own default.
     required: false
   effort:
     description: "Reasoning effort: low, medium or high."
     required: false
   verify-with:
     description: >
-      Who checks the findings: claude or codex. A value here always wins. Leave it empty and, when both
-      AIs have a login, the one that doesn't review checks, so two AIs look at every finding; otherwise
-      the reviewer checks its own. When the checker has no login yet, a pull request from this
-      repository asks to connect it, the same way as the reviewer's login. If nobody does within 15
-      minutes, or it can't be asked here, the reviewer checks and the summary says so.
+      Who checks the findings: claude, codex or antigravity. A value here always wins. Leave it empty
+      and, when another AI has a login too, it checks (Claude first, then Codex, then Antigravity), so two
+      AIs look at every finding; otherwise the reviewer checks its own. When a Claude or Codex checker has
+      no login yet, a pull request from this repository asks to connect it, the same way as the
+      reviewer's login. If nobody does within 15 minutes, or it can't be asked here, the reviewer checks
+      and the summary says so. Antigravity can't be connected that way: save its login as a secret.
     required: false
   yellow-blocks:
     description: 'Set to "true" for a team that wants the check to hold merges: a "needs a human" check then waits for an approval, and a "blocked" one fails until the code changes. Off, both end neutral. The same goes for your team''s own checks from the dashboard: on, one that failed, couldn''t tell or couldn''t run holds the merge, and off, it ends neutral. Leave it off if you work alone, since GitHub bars approving your own PR.'
@@ -164,6 +174,7 @@ runs:
         WANTED_CHECKER: ${{ inputs.verify-with }}
         HAS_CLAUDE: ${{ (inputs.claude-code-oauth-token != '' || inputs.anthropic-api-key != '') && '1' || '' }}
         HAS_CODEX: ${{ (inputs.codex-auth-json != '' || inputs.openai-api-key != '') && '1' || '' }}
+        HAS_ANTIGRAVITY: ${{ (inputs.antigravity-auth-json != '' || inputs.gemini-api-key != '') && '1' || '' }}
         HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         VISIBILITY: ${{ github.event.repository.visibility }}
         SECRET_NAME: ${{ inputs.auth-secret-name }}
@@ -175,12 +186,26 @@ runs:
           echo "::error::run must be review or jobs, not \"$RUN\"."
           exit 1
         fi
+        # Whether an AI has a login in this run.
+        has_of() {
+          case "$1" in
+            claude) echo "${HAS_CLAUDE:-}" ;;
+            codex) echo "${HAS_CODEX:-}" ;;
+            antigravity) echo "${HAS_ANTIGRAVITY:-}" ;;
+          esac
+        }
         provider="$WANTED"
         if [ -z "$provider" ]; then
-          if [ -n "$HAS_CLAUDE" ] && [ -z "$HAS_CODEX" ]; then provider=claude; else provider=codex; fi
+          if [ -n "$HAS_CLAUDE" ] && [ -z "$HAS_CODEX" ]; then
+            provider=claude
+          elif [ -n "${HAS_ANTIGRAVITY:-}" ] && [ -z "$HAS_CODEX" ]; then
+            provider=antigravity
+          else
+            provider=codex
+          fi
         fi
-        if [ "$provider" != claude ] && [ "$provider" != codex ]; then
-          echo "::error::provider must be claude or codex, not \"$provider\"."
+        if [ "$provider" != claude ] && [ "$provider" != codex ] && [ "$provider" != antigravity ]; then
+          echo "::error::provider must be claude, codex or antigravity, not \"$provider\"."
           exit 1
         fi
         # Only a pull request from this repository may ask for a login: forks and Dependabot get no
@@ -206,18 +231,29 @@ runs:
             no_login=1
           fi
         fi
-        # Who checks: with a login for both AIs, the one that doesn't review, so two AIs look at every
-        # finding. Otherwise the reviewer checks its own findings.
+        # Antigravity's login is a secret someone saves by hand: no pull request can connect one. And it
+        # only reviews: a job changes files, and agy has no way to keep its hands inside one folder.
+        if [ "$provider" = antigravity ] && [ "$RUN" = jobs ]; then
+          echo "::notice::Skipping the jobs: they run on Codex or Claude, and the provider is antigravity."
+          no_login=1
+        elif [ "$provider" = antigravity ] && [ -z "${HAS_ANTIGRAVITY:-}" ]; then
+          echo "::notice::Skipping the review: the provider is antigravity, but there's no Antigravity login. Save one as the ANTIGRAVITY_AUTH_JSON secret, or a Gemini API key as GEMINI_API_KEY, and pass it to this step. See docs/github-action.md."
+          no_login=1
+        fi
+        # Who checks: when the reviewer has a login and another AI has one too, that other AI, so two AIs
+        # look at every finding: Claude first, then Codex, then Antigravity. Otherwise the reviewer checks
+        # its own findings.
         checker="$WANTED_CHECKER"
         if [ -z "$checker" ]; then
-          if [ -n "$HAS_CLAUDE" ] && [ -n "$HAS_CODEX" ]; then
-            if [ "$provider" = claude ]; then checker=codex; else checker=claude; fi
-          else
-            checker="$provider"
+          checker="$provider"
+          if [ -n "$(has_of "$provider")" ]; then
+            for other in claude codex antigravity; do
+              if [ "$other" != "$provider" ] && [ -n "$(has_of "$other")" ]; then checker="$other"; break; fi
+            done
           fi
         fi
-        if [ "$checker" != claude ] && [ "$checker" != codex ]; then
-          echo "::error::verify-with must be claude or codex, not \"$checker\"."
+        if [ "$checker" != claude ] && [ "$checker" != codex ] && [ "$checker" != antigravity ]; then
+          echo "::error::verify-with must be claude, codex or antigravity, not \"$checker\"."
           exit 1
         fi
         # The jobs aren't a review: nothing checks them, so no second AI is set up or asked for.
@@ -229,10 +265,16 @@ runs:
         connect_check=""
         checker_has=1
         if [ "$checker" != "$provider" ]; then
-          if [ "$checker" = claude ]; then checker_has="$HAS_CLAUDE"; else checker_has="$HAS_CODEX"; fi
-          if [ "$provider" = claude ]; then reviewer_has="$HAS_CLAUDE"; else reviewer_has="$HAS_CODEX"; fi
+          checker_has="$(has_of "$checker")"
+          reviewer_has="$(has_of "$provider")"
           if [ -z "$checker_has" ] && [ -n "$can_ask" ] && [ -n "$reviewer_has" ]; then
-            if [ "$checker" = codex ] && [ "${VISIBILITY:-}" != private ]; then
+            if [ "$checker" = antigravity ]; then
+              echo "::notice::Antigravity is set to check, but there's no Antigravity login, and no pull request can connect one. Save one as the ANTIGRAVITY_AUTH_JSON secret, or a Gemini API key as GEMINI_API_KEY. This review is checked by $provider."
+            elif [ "$provider" = antigravity ] && [ -z "$WANTED" ]; then
+              # Antigravity reviews only because it has the one login: with a Claude or ChatGPT login saved
+              # too, the next run would pick that AI to review. So the sign-in waits for the workflow to say.
+              echo "::notice::$checker is set to check, but connecting it would make it review from the next run on. Set provider: antigravity in the workflow to keep Antigravity reviewing, then push. This review is checked by Antigravity."
+            elif [ "$checker" = codex ] && [ "${VISIBILITY:-}" != private ]; then
               # Anyone who can see the pull request could enter a ChatGPT code shown there, and pick whose
               # account checks: only a private repository shows one, and one that can't be told doesn't.
               # Claude's link instead goes through mergelight.dev, where you sign in.
@@ -258,6 +300,8 @@ runs:
         if [ "$provider" = codex ] || [ "$checker_used" = codex ]; then uses_codex=1; fi
         uses_claude=0
         if [ "$provider" = claude ] || [ "$checker_used" = claude ]; then uses_claude=1; fi
+        uses_antigravity=0
+        if [ "$no_login" != 1 ] && { [ "$provider" = antigravity ] || [ "$checker_used" = antigravity ]; }; then uses_antigravity=1; fi
         # A comment counts only from someone who can push. Anyone else's starts nothing: no install, no
         # login refresh and no review. The review checks again before it reads the comment.
         if [ "$GITHUB_EVENT_NAME" = issue_comment ]; then
@@ -267,6 +311,7 @@ runs:
             no_login=1
             uses_codex=0
             uses_claude=0
+            uses_antigravity=0
             connect_check=""
             connect_claude=0
           fi
@@ -280,6 +325,7 @@ runs:
           echo "MERGELIGHT_CONNECT_CLAUDE=$connect_claude"
           echo "MERGELIGHT_USES_CODEX=$uses_codex"
           echo "MERGELIGHT_USES_CLAUDE=$uses_claude"
+          echo "MERGELIGHT_USES_ANTIGRAVITY=$uses_antigravity"
           echo "MERGELIGHT_CHECKER_NOT_INSTALLED=0"
           echo "MERGELIGHT_CHECKER_LOGIN_FAILED=0"
           echo "MERGELIGHT_CHECK_RUN="
@@ -317,6 +363,70 @@ runs:
           exit 0
         fi
         exit 1
+
+    # Google's own build of agy at a fixed version, checked against its SHA-512 before it runs. agy updates
+    # itself in the background, which is switched off for every run (AGY_CLI_DISABLE_AUTO_UPDATE).
+    - name: Install Antigravity
+      if: github.event_name != 'pull_request_review' && env.MERGELIGHT_USES_ANTIGRAVITY == '1'
+      shell: bash
+      run: |
+        install_agy() {
+          local base="https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.19-4821414830800896"
+          local path sum
+          case "$(uname -s)-$(uname -m)" in
+            Linux-x86_64|Linux-amd64)
+              path="linux-x64/cli_linux_x64.tar.gz"
+              sum=8160da6ceef2b7b62bb4a630b54b3fb4ee5283377509230736880c4ba4815e848a25cf346954a98134b647eb2f5d34e0364e77fbf74367ffd7dc29c525ddd82d ;;
+            Linux-aarch64|Linux-arm64)
+              path="linux-arm/cli_linux_arm64.tar.gz"
+              sum=eeecedfc2a63af281e245d73bb69f949a17c6d3ebcd3d023220056ddcc05e204a00d1d0ea77f68741b2fc15a1f66f740bc0e3bf800d734721c60938e61653010 ;;
+            Darwin-arm64)
+              path="darwin-arm/cli_mac_arm64.tar.gz"
+              sum=d798b1b2f91eb88a43c304ea5075db13cb069f01219c3b9f370037dc2c89d7e6c36ee96f160f9019947c1f5b55e744d8102e8303271d618f70d71cdb0911b213 ;;
+            *)
+              echo "There's no Antigravity build for $(uname -s) $(uname -m)."
+              return 1 ;;
+          esac
+          local dir="$RUNNER_TEMP/agy-bin"
+          rm -rf "$dir" && mkdir -p "$dir" || return 1
+          curl -fsSL --retry 3 --connect-timeout 30 --max-time 300 -o "$dir/agy.tar.gz" "$base/$path" || return 1
+          local got
+          got="$( (sha512sum "$dir/agy.tar.gz" 2>/dev/null || shasum -a 512 "$dir/agy.tar.gz") | cut -d' ' -f1)"
+          if [ "$got" != "$sum" ]; then
+            echo "The Antigravity download doesn't match its checksum, so it isn't used."
+            rm -rf "$dir"
+            return 1
+          fi
+          tar -xzf "$dir/agy.tar.gz" -C "$dir" && rm -f "$dir/agy.tar.gz" && mv "$dir/antigravity" "$dir/agy" && chmod 755 "$dir/agy" || return 1
+          mkdir -p "$RUNNER_TEMP/agy-version-home" && AGY_CLI_DISABLE_AUTO_UPDATE=1 HOME="$RUNNER_TEMP/agy-version-home" "$dir/agy" --version > /dev/null || return 1
+          rm -rf "$RUNNER_TEMP/agy-version-home"
+          echo "$dir" >> "$GITHUB_PATH"
+        }
+        install_agy && exit 0
+        # Antigravity only checking: the reviewer checks instead, and the review goes on.
+        if [ "$MERGELIGHT_PROVIDER" != antigravity ]; then
+          echo "::warning::Couldn't install Antigravity, so $MERGELIGHT_PROVIDER checks this review."
+          { echo "MERGELIGHT_USES_ANTIGRAVITY=0"; echo "MERGELIGHT_CHECKER_NOT_INSTALLED=1"; } >> "$GITHUB_ENV"
+          exit 0
+        fi
+        exit 1
+
+    # GitHub hides a secret as a whole, not the tokens inside a login. Each one is hidden on its own.
+    - name: Hide the Antigravity login in the logs
+      if: github.event_name != 'pull_request_review' && env.MERGELIGHT_USES_ANTIGRAVITY == '1' && inputs.antigravity-auth-json != ''
+      shell: bash
+      env:
+        ANTIGRAVITY_AUTH_JSON: ${{ inputs.antigravity-auth-json }}
+      run: |
+        node --input-type=module -e '
+          const seen = [];
+          const walk = (v) => {
+            if (typeof v === "string") seen.push(v);
+            else if (v && typeof v === "object") Object.values(v).forEach(walk);
+          };
+          try { walk(JSON.parse(process.env.ANTIGRAVITY_AUTH_JSON)); } catch {}
+          for (const v of seen) if (v.length >= 16 && !/[\r\n]/.test(v)) console.log("::add-mask::" + v);
+        '
 
     # Codex's Linux sandbox (bubblewrap) needs unprivileged user namespaces, which Ubuntu 24.04
     # runners block through AppArmor. Without them Codex can't read the code. Same fix as
@@ -583,6 +693,8 @@ runs:
         SECRET_NAME: ${{ inputs.auth-secret-name }}
         CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude-code-oauth-token || env.MERGELIGHT_CLAUDE_TOKEN }}
         ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        ANTIGRAVITY_AUTH_JSON: ${{ inputs.antigravity-auth-json }}
+        GEMINI_API_KEY: ${{ inputs.gemini-api-key }}
       run: |
         set -euo pipefail
         # The checker needs a login that works now. Without one, the reviewer checks, and the summary says so.
@@ -593,6 +705,8 @@ runs:
           # Only a login this Action set up counts: never one the runner itself happens to have.
           if [ "$verify" = claude ]; then
             { [ "${MERGELIGHT_USES_CLAUDE:-0}" = 1 ] && [ -n "$CLAUDE_CODE_OAUTH_TOKEN$ANTHROPIC_API_KEY" ]; } || missed=claude
+          elif [ "$verify" = antigravity ]; then
+            { [ "${MERGELIGHT_USES_ANTIGRAVITY:-0}" = 1 ] && [ -n "${ANTIGRAVITY_AUTH_JSON:-}${GEMINI_API_KEY:-}" ]; } || missed=antigravity
           elif [ "${MERGELIGHT_USES_CODEX:-0}" != 1 ] || [ "${MERGELIGHT_LOGIN_LOST:-0}" = 1 ] || ! codex login status > /dev/null 2>&1; then
             missed=codex
           fi

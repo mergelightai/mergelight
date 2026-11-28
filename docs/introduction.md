@@ -1,6 +1,6 @@
 # What is Mergelight
 
-Mergelight is an AI code reviewer for GitHub pull requests. It runs in your own GitHub Actions on the Claude or ChatGPT plan you already pay for, and reports only the few problems worth holding a merge for.
+Mergelight is an AI code reviewer for GitHub pull requests. It runs in your own GitHub Actions on the Claude, ChatGPT or Google AI plan you already pay for, and reports only the few problems worth holding a merge for.
 
 ## Why it exists
 
@@ -14,7 +14,7 @@ AI code review often comes with two problems.
 - **It runs in your GitHub Actions,** GitHub's own place to run jobs for a repository. It uses your own Claude or ChatGPT login, or an API key.
 - **It looks, then checks.** One AI looks for problems. Then it, or a second AI if you connect both, tries to disprove each finding and drops the ones that don't hold up.
 - **It posts in three places:** one summary comment that stays up to date on every push, at most 3 inline comments for the findings a senior reviewer would hold the merge for, and a live check called **Mergelight** with a green, yellow or red light. A check is the status line GitHub shows in a pull request's merge box.
-- **Fixes happen in your own coding agent.** Mergelight's MCP server and skill let Claude Code, Codex or Cursor read the findings and fix them with your own tests. An MCP server is a small program your agent can call for data. See [Your coding agent](agents.md).
+- **Fixes happen in your own coding agent.** Mergelight's MCP server and skill let Claude Code, Codex, Cursor or Antigravity read the findings and fix them with your own tests. An MCP server is a small program your agent can call for data. See [Your coding agent](agents.md).
 
 ## What a review looks like
 
@@ -33,8 +33,8 @@ The summary comment says what the pull request does, what's worth fixing, what's
 ## What it does not do
 
 - **It doesn't change your code.** The review's GitHub token can only read your code, and the AI only gets tools that read files. The one exception is [Jobs](jobs.md), an opt-in feature that pushes one commit for tasks your team writes.
-- **It doesn't send your code to Mergelight.** The review runs on your own GitHub Actions runner, the machine that runs the job. Your code goes from there to Anthropic or OpenAI under your own login. To post as the Mergelight AI app, a run sends only GitHub's signed pass for the run to Mergelight's token server, which keeps nothing.
-- **It can't reach the internet during a review.** The AI gets no web search and no web fetch, and the commands Codex runs have no network. The AI's only connection is the Claude Code or Codex program's own link to Anthropic or OpenAI.
+- **It doesn't send your code to Mergelight.** The review runs on your own GitHub Actions runner, the machine that runs the job. Your code goes from there to Anthropic, OpenAI or Google under your own login. To post as the Mergelight AI app, a run sends only GitHub's signed pass for the run to Mergelight's token server, which keeps nothing.
+- **It can't reach the internet during a review.** The AI gets no web search and no web fetch, the commands Codex runs have no network, and Antigravity runs no commands at all. The AI's only connection is the Claude Code, Codex or Antigravity program's own link to Anthropic, OpenAI or Google.
 
 With the optional dashboard on, a run also sends the review's numbers and the findings your team declined, never code. See [Security and data](security.md).
 
@@ -42,7 +42,7 @@ With the optional dashboard on, a run also sends the review's numbers and the fi
 
 - Developers and teams on GitHub who already pay for Claude or ChatGPT.
 - Teams that want a reviewer that knows when to stop, not one that adds rounds.
-- Developers who fix code with a coding agent: Claude Code, Codex or Cursor.
+- Developers who fix code with a coding agent: Claude Code, Codex, Cursor or Antigravity.
 - Teams that want their code and AI login to stay in their own CI.
 
 ## Next steps

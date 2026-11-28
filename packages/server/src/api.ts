@@ -60,7 +60,7 @@ const MAX_SEEN = 200_000;
 const SWEEP_EVERY = 5_000;
 
 const LIGHTS = ["green", "yellow", "red"] as const;
-const PROVIDERS = ["codex", "claude"] as const;
+const PROVIDERS = ["codex", "claude", "antigravity"] as const;
 type Light = (typeof LIGHTS)[number];
 type Provider = (typeof PROVIDERS)[number];
 const MAX_COUNT = 100_000;

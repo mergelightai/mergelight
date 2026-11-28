@@ -178,6 +178,8 @@ test('isStandard: only a step written the way setup writes it can be read and ch
   assert.equal(isStandard(step(['anthropic-api-key: ""'])), false, 'an empty login');
   assert.equal(isStandard(step(['provider: ${{ vars.WHO }}'])), false, 'an expression');
   assert.equal(isStandard(step(['provider: &who claude'])), false, 'a YAML anchor');
+  assert.equal(isStandard(step(['antigravity-auth-json: ${{ secrets.ANTIGRAVITY_AUTH_JSON }}'])), false, 'an Antigravity login, set up by hand');
+  assert.equal(isStandard(step(['gemini-api-key: ${{ secrets.GEMINI_API_KEY }}'])), false, 'a Gemini API key');
   assert.equal(isStandard(step(['provider: *who'])), false, 'an alias');
   assert.equal(isStandard('name: x\n'), false, 'no step');
 });

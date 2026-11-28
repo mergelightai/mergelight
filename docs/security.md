@@ -4,15 +4,15 @@ Mergelight reviews your pull requests inside your own GitHub Actions, with your 
 
 ## The short version
 
-- **Reviews run in your own GitHub Actions runner.** From there, Codex or Claude Code sends your code to OpenAI or Anthropic, under your own account.
+- **Reviews run in your own GitHub Actions runner.** From there, Codex, Claude Code or Antigravity sends your code to OpenAI, Anthropic or Google, under your own account.
 - **Your code, your diffs and your AI login never reach Mergelight.** By default, Mergelight only sees GitHub's signed pass for each run, so it can give the run a token to post with.
-- **The AI can only read.** Claude gets file tools and no shell. Codex runs its commands in a sandbox that can't write or reach the network. Neither can search the web, and neither loads instructions from the pull request.
+- **The AI can only read.** Claude and Antigravity get file tools and no shell. Codex runs its commands in a sandbox that can't write or reach the network. None of them can search the web, and none loads instructions from the pull request.
 - **The review never pushes code.** Its GitHub token can read code and post comments and checks. Only the opt-in [Jobs](jobs.md) feature pushes, from a separate step that runs no AI.
 - **Mergelight keeps data only for an organization that uses the dashboard.** Then it stores review numbers, the findings your team declined with their reasons, and your team's rules, checks and skills. Never code.
 
 ## Where your code goes
 
-A review runs in your repository's GitHub Actions runner: one of GitHub's machines, or your own. There, Mergelight's program checks out the pull request and starts Codex or Claude Code with the login you saved as a secret: a ChatGPT or Claude plan, or an OpenAI or Anthropic API key. That program sends the diff, and the code it reads, to OpenAI or Anthropic under your account and their terms. Mergelight isn't part of that connection.
+A review runs in your repository's GitHub Actions runner: one of GitHub's machines, or your own. There, Mergelight's program checks out the pull request and starts Codex, Claude Code or Antigravity with the login you saved as a secret: a ChatGPT, Claude or Google AI plan, or an OpenAI, Anthropic or Gemini API key. That program sends the diff, and the code it reads, to OpenAI, Anthropic or Google under your account and their terms. Mergelight isn't part of that connection.
 
 ### What reaches Mergelight
 
@@ -47,10 +47,19 @@ A review only needs to read code, so that is all the AI gets.
 - Plugins, apps, hooks, image generation, browser use, computer use, notifications and every MCP server off.
 - `AGENTS.md` from the checkout not loaded. Mergelight also removes the skill folders `.agents/skills` and `.codex/skills` from the review's copy of the code, so a pull request can't plant a skill there.
 
-**Both:**
+**Antigravity** (`agy`) has no read-only switch of its own, so Mergelight builds one:
 
-- Neither program saves its session to disk.
-- The AI's process gets no GitHub token. Mergelight removes GitHub's tokens from its environment, including the ones it would need to ask GitHub for a signed pass.
+- Before `agy` starts, every `.agents`, `.agent`, `.gemini` and `.antigravity` folder and every `AGENTS.md` and `GEMINI.md` is removed from the review's copy of the code, in any letter case, since a Mac's disk ignores case. Tested with `agy` 1.5.19: an MCP server planted in `.agents/mcp_config.json` or `.agent/mcp_config.json` was started by a headless run before any model answered. With the folders removed, it wasn't.
+- A home folder of its own, with nothing in it but the login: none of your MCP servers, skills, hooks or settings, and the folder is deleted when the run ends. In GitHub Actions it sits in the runner's temp folder, which the runner empties after every job, so a cancelled job leaves no login behind either. When Codex reviews or checks in the same run, its commands can't read that folder, and each token inside the login is taken out of anything posted. On your own computer, the next run removes any such folder older than 6 hours.
+- The terminal sandbox, and a rule that denies every command.
+- Mergelight's own code reader as its only MCP server, since `agy` searches only through shell commands: `read_code`, `search_code`, `find_files`, `list_folder` and `read_file_at_commit`. It is plain Node and runs nothing from the checkout; the last tool starts `git show` with fixed arguments, a commit hash and a plain path, and no global or system git settings. Every path must end inside the review's copy of the code after the system follows its links, and what is read is that real path, never the link.
+- A hook of Mergelight's own that runs before every tool. It lets through only the tools that read files (`read_file`, and `view_file`, `grep_search`, `find_by_name` and `list_dir` where a login offers them), only for paths inside the review's copy of the code after following links, and MCP calls only when they go to the code reader and name one of its tools. The one other place it may read is the folder where `agy` keeps the code reader's tool descriptions; the login sits outside it, and a real run that asked for the login file was refused. Every other tool, including shell commands, writes, edits, the browser, web search, other MCP servers and subagents, is refused. Tested in a real run with a Google AI plan: it read a file in the code, and was refused a link out of the code, `/etc/hosts`, `ls`, a new file, an edit and a web search.
+- Its self-update off, at a fixed version checked against Google's checksum.
+
+**All three:**
+
+- The AI's session isn't kept: Claude Code and Codex save none, and Antigravity's home folder is deleted.
+- The AI's process gets no GitHub token, and no other AI's login. Mergelight removes GitHub's tokens from its environment, including the ones it would need to ask GitHub for a signed pass.
 
 Mergelight tested the network block on macOS, with the same settings a review uses. Told to reach the internet, Codex's commands couldn't connect, Claude had no tool that could try, and a test server on the same machine got no requests.
 
@@ -89,7 +98,7 @@ There are two apps so that a leak on Mergelight's server can't change your code 
 
 The setup page and `mergelight setup` pin your workflow to the commit of a release. The Mergelight step can read your AI login, so new Mergelight code runs in your repository only after you merge an update. The review says when a newer release is out.
 
-The files in [`examples/`](../examples) use the `@v0` tag instead, which moves to each new release by itself. Then you trust each release as it comes. The Action also pins the actions it uses to a commit, and installs set versions of Codex and Claude Code.
+The files in [`examples/`](../examples) use the `@v0` tag instead, which moves to each new release by itself. Then you trust each release as it comes. The Action also pins the actions it uses to a commit, and installs set versions of Codex, Claude Code and Antigravity.
 
 ## Who counts
 
@@ -153,7 +162,7 @@ Before any job runs, the jobs step asks Mergelight's server whether Jobs is on f
 ## Limits
 
 - **The AI can't look anything up on the web,** such as a library's docs. That is the cost of giving it no network.
-- **Your AI provider sees your code.** OpenAI or Anthropic get the code the AI reads, under your account and their terms.
+- **Your AI provider sees your code.** OpenAI, Anthropic or Google get the code the AI reads, under your account and their terms.
 - **A pull request's workflow file runs as that pull request has it,** as GitHub does for every `pull_request` workflow. So a person who can push a branch can change how the review runs on their own pull request, or turn it off there.
 - **The dashboard server takes a run's word for its own repository.** Someone who can push a branch can send made-up review numbers or decisions for their own repository, and no other. The dashboard shows each decision with its pull request, so you can find a made-up one and forget it.
 - **On a self-hosted runner, keep other secrets and other repositories' code off the machine that runs reviews.** The AI reads code on that machine, and a review is only as private as the machine it runs on.

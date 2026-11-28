@@ -17,7 +17,7 @@ export const ORDER: { file: string; group: Group; label: string; description?: s
     file: 'introduction.md',
     group: 'Get started',
     label: 'What is Mergelight',
-    description: 'An AI code reviewer for GitHub pull requests that runs in your own GitHub Actions, on the Claude or ChatGPT plan you already pay for.',
+    description: 'An AI code reviewer for GitHub pull requests that runs in your own GitHub Actions, on the Claude, ChatGPT or Google AI plan you already pay for.',
   },
   {
     file: 'quickstart.md',
@@ -41,7 +41,7 @@ export const ORDER: { file: string; group: Group; label: string; description?: s
     file: 'agents.md',
     group: 'Use it',
     label: 'Your coding agent',
-    description: 'Let Claude Code, Codex or Cursor read the findings on a pull request and fix them with your own tests and rules.',
+    description: 'Let Claude Code, Codex, Cursor or Antigravity read the findings on a pull request and fix them with your own tests and rules.',
   },
   {
     file: 'jobs.md',

@@ -213,7 +213,7 @@ export async function answerRemembered(api: GitHub, number: number, ids: string[
 export const CHECK_FAILED_TITLE = "Couldn't review this pull request";
 export const checkLoginTitle = (plan: string) => `The ${plan} login didn't work`;
 export const checkHeldTitle = `${CHECK_FAILED_TITLE}: the ChatGPT login was held back`;
-export const checkLimitTitle = (plan: string) => (plan === "OpenAI" || plan === "Anthropic" ? `${CHECK_FAILED_TITLE}: the ${plan} API key has no usage left` : `${CHECK_FAILED_TITLE}: your ${plan} plan hit its limit`);
+export const checkLimitTitle = (plan: string) => (plan === "OpenAI" || plan === "Anthropic" || plan === "Gemini" ? `${CHECK_FAILED_TITLE}: the ${plan} API key has no usage left` : `${CHECK_FAILED_TITLE}: your ${plan} plan hit its limit`);
 export const isFailedCheckTitle = (title: string | null | undefined) => Boolean(title && (title.startsWith(CHECK_FAILED_TITLE) || /^The \w+ login didn't work$/.test(title)));
 
 export interface CheckRun {
@@ -254,7 +254,7 @@ export async function writeCheck(api: GitHub, id: number | null | undefined, hea
  * happening. A login that can't write checks hears about it once, from the last write.
  */
 export async function startCheck(api: GitHub, headSha: string, provider?: string, handedOver?: number, started?: (id: number) => void): Promise<number | null> {
-  const tool = provider === "claude" ? "Claude" : provider === "codex" ? "Codex" : null;
+  const tool = provider === "claude" ? "Claude" : provider === "codex" ? "Codex" : provider === "antigravity" ? "Antigravity" : null;
   // Always a check of the review's own, for the commit it reads: approvals and verdicts then go to the
   // check this review made, never to an older one.
   const run = await writeCheck(api, null, headSha, {

@@ -75,7 +75,7 @@ It uses your own `gh` login, so it doesn't need Mergelight Setup. For its option
 
 ## Next steps
 
-- **Fix findings in your coding agent.** Run `npx @mergelight/cli init` once to add Mergelight to Claude Code, Codex and Cursor. Then ask your agent: "Handle the Mergelight findings on this PR." See [Your coding agent](agents.md).
+- **Fix findings in your coding agent.** Run `npx @mergelight/cli init` once to add Mergelight to Claude Code, Codex, Cursor and Antigravity. Then ask your agent: "Handle the Mergelight findings on this PR." See [Your coding agent](agents.md).
 - **Teach it your team's rules.** See [Your team's rules](customize.md).
 - **Learn what a review does.** See [How a review works](how-it-works.md).
 - **Check what data goes where.** See [Security and data](security.md).

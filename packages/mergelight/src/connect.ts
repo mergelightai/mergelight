@@ -116,7 +116,7 @@ export function loginName(ai: ProviderName): string {
 
 /** The name of the AI that does the work. */
 export function aiName(ai: ProviderName): string {
-  return ai === "codex" ? "Codex" : "Claude";
+  return ai === "codex" ? "Codex" : ai === "antigravity" ? "Antigravity" : "Claude";
 }
 
 /**

@@ -4,7 +4,7 @@ A job is a task your team writes once in its repository. On each pull request th
 
 For example: a pull request adds 20 keys to `locales/en.json`. Your translations job adds the 20 keys, translated, to every other locale file. The review then reads that commit like the rest of the pull request.
 
-Jobs run in your own GitHub Actions, on your own Codex or Claude login, like the [review](github-action.md).
+Jobs run in your own GitHub Actions, on your own Codex or Claude login, like the [review](github-action.md). Antigravity can review, but not run jobs.
 
 ## Write a job
 

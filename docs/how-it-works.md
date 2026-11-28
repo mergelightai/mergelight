@@ -14,7 +14,7 @@ With the workflow that the [setup page](https://mergelight.dev/setup/) writes, b
 
 Pull requests from forks and from Dependabot aren't reviewed. GitHub gives their runs no secrets, so there is no AI login to review with.
 
-The review runs on your GitHub Actions runner, with your own AI login: a Claude or ChatGPT plan, or an Anthropic or OpenAI API key. Your code and your login go from the runner to Anthropic or OpenAI, never to Mergelight. A review takes about 2 to 15 minutes.
+The review runs on your GitHub Actions runner, with your own AI login: a Claude, ChatGPT or Google AI plan, or an Anthropic, OpenAI or Gemini API key. Your code and your login go from the runner to Anthropic, OpenAI or Google, never to Mergelight. A review takes about 2 to 15 minutes.
 
 ## What happens in one review
 
