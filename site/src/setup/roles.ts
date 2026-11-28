@@ -3,7 +3,13 @@
  * types, so a Node test can load this file as it is.
  */
 
-export type Ai = 'claude' | 'codex';
+export type Ai = 'claude' | 'codex' | 'antigravity';
+
+/**
+ * Every AI, in the order the Action looks for a checker: when the workflow doesn't name one, the first other AI with a
+ * login checks.
+ */
+export const AIS: readonly Ai[] = ['claude', 'codex', 'antigravity'];
 
 export interface Roles {
   reviewer: Ai;
@@ -14,9 +20,10 @@ export interface Roles {
 export interface Logins {
   claude: boolean;
   codex: boolean;
+  antigravity: boolean;
 }
 
-/** What the Mergelight step's `with:` sets. Null where it doesn't set a plain claude or codex. */
+/** What the Mergelight step's `with:` sets. Null where it doesn't set a plain claude, codex or antigravity. */
 export interface SetRoles {
   provider: Ai | null;
   verifyWith: Ai | null;
@@ -26,6 +33,7 @@ export interface SetRoles {
 export const LOGIN_INPUTS: Record<Ai, [string, string]> = {
   codex: ['codex-auth-json', 'openai-api-key'],
   claude: ['claude-code-oauth-token', 'anthropic-api-key'],
+  antigravity: ['antigravity-auth-json', 'gemini-api-key'],
 };
 /** The secret each login input reads in a workflow this page can change, the one setup writes. */
 export const LOGIN_SECRET: Record<string, string> = {
@@ -33,6 +41,8 @@ export const LOGIN_SECRET: Record<string, string> = {
   'openai-api-key': 'OPENAI_API_KEY',
   'claude-code-oauth-token': 'CLAUDE_CODE_OAUTH_TOKEN',
   'anthropic-api-key': 'ANTHROPIC_API_KEY',
+  'antigravity-auth-json': 'ANTIGRAVITY_AUTH_JSON',
+  'gemini-api-key': 'GEMINI_API_KEY',
 };
 
 /**
@@ -55,23 +65,37 @@ const sharedPlanWins = (inputs: string[], secretNames: string[], shared: string[
 export const loginsFrom = (secretNames: string[], shared: string[] = []): Logins => ({
   claude: LOGIN_INPUTS.claude.some((input) => counts(input, secretNames, shared)),
   codex: !sharedPlanWins(Object.keys(LOGIN_SECRET), secretNames, shared) && LOGIN_INPUTS.codex.some((input) => counts(input, secretNames, shared)),
+  // Antigravity's login is never saved back, so one the organization shares works for every repo that gets it.
+  antigravity: LOGIN_INPUTS.antigravity.some((input) => counts(input, secretNames, shared)),
 });
 
-export const otherAi = (ai: Ai): Ai => (ai === 'claude' ? 'codex' : 'claude');
-
-/** The name people know. Codex runs on a ChatGPT login or an OpenAI key. */
-export const aiName = (ai: Ai) => (ai === 'claude' ? 'Claude' : 'ChatGPT');
-
-/** The AI the Action reviews with when the workflow doesn't say: Claude only when Claude is the only login. */
-export const defaultReviewer = (logins: Logins): Ai => (logins.claude && !logins.codex ? 'claude' : 'codex');
+/** Whether any AI has a login. */
+export const anyLogin = (logins: Logins) => AIS.some((ai) => logins[ai]);
 
 /**
- * Who reviews and who checks, with the Action's own defaults for what the workflow leaves out. With a login for
- * both, the other AI checks. Otherwise the reviewer checks its own findings. A value in the workflow always wins.
+ * The checker this page suggests for a reviewer: another AI that's connected, in the Action's order, as a second AI
+ * catches more. With none, the other one of Claude and ChatGPT, which most people have.
+ */
+export const checkerFor = (reviewer: Ai, connected: Logins): Ai => AIS.find((ai) => ai !== reviewer && connected[ai]) ?? (reviewer === 'claude' ? 'codex' : 'claude');
+
+/** The name people know. Codex runs on a ChatGPT login or an OpenAI key, and Antigravity on a Google login or a Gemini key. */
+export const aiName = (ai: Ai) => (ai === 'claude' ? 'Claude' : ai === 'codex' ? 'ChatGPT' : 'Antigravity');
+
+/**
+ * The AI the Action reviews with when the workflow doesn't say: Claude when it has a login and ChatGPT doesn't,
+ * Antigravity when it's the only one with a login, and Codex otherwise.
+ */
+export const defaultReviewer = (logins: Logins): Ai => (logins.claude && !logins.codex ? 'claude' : logins.antigravity && !logins.codex ? 'antigravity' : 'codex');
+
+/**
+ * Who reviews and who checks, with the Action's own defaults for what the workflow leaves out. When the reviewer has a
+ * login and another AI has one too, that one checks: Claude first, then Codex, then Antigravity. Otherwise the reviewer
+ * checks its own findings. A value in the workflow always wins.
  */
 export function rolesFor(set: SetRoles, logins: Logins): Roles {
   const reviewer = set.provider ?? defaultReviewer(logins);
-  const checker = set.verifyWith ?? (logins.claude && logins.codex ? otherAi(reviewer) : reviewer);
+  const other = logins[reviewer] ? AIS.find((ai) => ai !== reviewer && logins[ai]) : undefined;
+  const checker = set.verifyWith ?? other ?? reviewer;
   return { reviewer, checker };
 }
 
@@ -83,7 +107,7 @@ export function rolesFor(set: SetRoles, logins: Logins): Roles {
  */
 export function connectsAfterMerge(set: SetRoles, logins: Logins, _want: Roles, adding: Ai | null): boolean {
   // With no login yet, nothing reviews now, so the first login can't move a live review.
-  if (!adding || (!logins.claude && !logins.codex)) return false;
+  if (!adding || !anyLogin(logins)) return false;
   return rolesFor(set, { ...logins, [adding]: true }).reviewer !== rolesFor(set, logins).reviewer;
 }
 
@@ -274,10 +298,10 @@ function readValue(step: Step, key: string): string | null {
   return value.replace(/^(["'])(.*)\1$/, '$2');
 }
 
-/** An AI as the Action reads it: exactly claude or codex, which it compares as is. Anything else is null. */
+/** An AI as the Action reads it: exactly claude, codex or antigravity, which it compares as is. Anything else is null. */
 function readAi(step: Step, key: string): Ai | null {
   const value = readValue(step, key);
-  return value === 'claude' || value === 'codex' ? value : null;
+  return value === 'claude' || value === 'codex' || value === 'antigravity' ? value : null;
 }
 
 /** What the workflow sets, or null when the Mergelight step can't be found. */
@@ -289,7 +313,7 @@ export function readRoles(content: string): SetRoles | null {
 /**
  * Whether the page can tell for sure who reviews and who checks, and change it. Each login input the Mergelight step
  * has reads its own secret, the way setup writes it, there's no auth-secret-name, and provider and verify-with are
- * left out or plain claude or codex. Anything else, like another secret, an expression or a YAML anchor, is a
+ * left out or plain claude, codex or antigravity. Anything else, like another secret, an expression or a YAML anchor, is a
  * workflow someone set up their own way, so it's theirs to change by hand.
  */
 export function isStandard(content: string): boolean {
@@ -306,8 +330,6 @@ export function isStandard(content: string): boolean {
   if (!keys || keys.some((k) => /^(["']?)environment\1[ \t]*:/.test(k))) return false;
   return step.entries.every(({ key }) => {
     if (key === 'auth-secret-name') return false;
-    // An Antigravity login is set up by hand, and this page doesn't know that AI: such a workflow is left as it is.
-    if (key === 'antigravity-auth-json' || key === 'gemini-api-key') return false;
     // A step that runs the jobs has its own AI, and only the review's is this page's to change.
     if (key === 'run') return readValue(step, key) === 'review';
     if (key === 'provider' || key === 'verify-with') return readAi(step, key) !== null;
@@ -357,7 +379,7 @@ export function readsPlanLogin(content: string): boolean {
 export function loginsIn(content: string | null, secretNames: string[], shared: string[] = []): Logins {
   if (!content) return loginsFrom(secretNames, shared);
   const step = locate(content);
-  if (!step) return { claude: false, codex: false };
+  if (!step) return { claude: false, codex: false, antigravity: false };
   // The secret each input reads, where it reads exactly one: anything else, like a fallback or an expression, can't be
   // told, so it counts for nothing. Secret names are read without regard to case, as GitHub reads them.
   const secretOf = (input: string) => readValue(step, input)?.match(/^\$\{\{\s*secrets\.([A-Za-z0-9_]+)\s*\}\}$/i)?.[1]?.toUpperCase() ?? null;
@@ -370,7 +392,7 @@ export function loginsIn(content: string | null, secretNames: string[], shared: 
     const secret = secretOf(input);
     return there(secret) && !(input === plan && shared.includes(secret));
   };
-  return { claude: LOGIN_INPUTS.claude.some(has), codex: !planShared && LOGIN_INPUTS.codex.some(has) };
+  return { claude: LOGIN_INPUTS.claude.some(has), codex: !planShared && LOGIN_INPUTS.codex.some(has), antigravity: LOGIN_INPUTS.antigravity.some(has) };
 }
 
 /**
@@ -574,9 +596,24 @@ export function withoutInputs(content: string, keys: string[]): string | null {
   return step.lines.filter((_, i) => !drop.has(i)).join('');
 }
 
-/** Sets who reviews and who checks, with nothing left to a default. */
-export const withRoles = (content: string, roles: Roles) =>
-  withInputs(content, [
+/**
+ * Adds the inputs that pass an Antigravity login when it reviews or checks and the step has none: a workflow from before
+ * this page knew Antigravity never has them. Claude's and ChatGPT's are always in a workflow this page wrote, so a step
+ * without them was changed on purpose, and stays as it is.
+ */
+export function passingAntigravity(content: string, roles: Roles): string | null {
+  if ((roles.reviewer !== 'antigravity' && roles.checker !== 'antigravity') || passesLogin(content, 'antigravity')) return content;
+  return withInputs(
+    content,
+    LOGIN_INPUTS.antigravity.map((input): [string, string] => [input, `\${{ secrets.${LOGIN_SECRET[input]} }}`]),
+  );
+}
+
+/** Sets who reviews and who checks, with nothing left to a default, and passes Antigravity a login when it's one of them. */
+export const withRoles = (content: string, roles: Roles) => {
+  const set = withInputs(content, [
     ['provider', roles.reviewer],
     ['verify-with', roles.checker],
   ]);
+  return set === null ? null : passingAntigravity(set, roles);
+};

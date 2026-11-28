@@ -27,7 +27,7 @@ const expect = (ok, what) => { console.log(`  ${ok ? 'ok ' : 'FAIL'} ${what}`); 
 const TEMPLATE = readFileSync(`${root}/examples/mergelight.yml`, 'utf8');
 const REFRESH = readFileSync(`${root}/examples/mergelight-refresh.yml`, 'utf8');
 const SHA = 'a'.repeat(40);
-const LAST_INPUT = '          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}\n';
+const LAST_INPUT = '          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}\n';
 const BOT = 'mergelight-ai[bot]';
 const CODE = '2ZYY-TEST1';
 const askFor = () => withState(connectBody({ url: 'https://auth.openai.com/codex/device', code: CODE }, 'https://github.com/acme/api/actions/runs/1'), undefined);
@@ -1628,7 +1628,7 @@ await scenario('refresh-job-deleted-before-the-pr', { secrets: ['CLAUDE_CODE_OAU
   expect(world.writes.some((w) => w.m === 'PUT' && w.p.endsWith('/mergelight-refresh.yml')), 'the PR brings it back');
 });
 
-await scenario('workflow-takes-no-login', { secrets: [], file: TEMPLATE.replace('          codex-auth-json: ${{ secrets.CODEX_AUTH_JSON }}\n          openai-api-key: ${{ secrets.OPENAI_API_KEY }}\n          claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}\n', '') }, async ({ page, until, click }) => {
+await scenario('workflow-takes-no-login', { secrets: [], file: TEMPLATE.replace('          codex-auth-json: ${{ secrets.CODEX_AUTH_JSON }}\n          openai-api-key: ${{ secrets.OPENAI_API_KEY }}\n          claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}\n          antigravity-auth-json: ${{ secrets.ANTIGRAVITY_AUTH_JSON }}\n          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}\n', '') }, async ({ page, until, click }) => {
   await page.goto(`${base}/setup/`, { waitUntil: 'networkidle2' });
   await page.evaluate(() => sessionStorage.setItem('mergelight.setup.state', 's'));
   await page.goto(`${base}/setup/?code=c&state=s`, { waitUntil: 'networkidle2' });
@@ -1647,7 +1647,7 @@ await scenario('effort-keeps-the-checker', { secrets: ['CODEX_AUTH_JSON', 'CLAUD
   const t = await choose('Change');
   expect(/Your workflow sets effort: for the AI that reviews now, and the checker gets it too\. Change or remove it first to choose another AI\./.test(t), 'says the checker gets the effort too');
   const off = await page.evaluate(() => [...document.querySelectorAll('[role=radiogroup][aria-label="Checks what it finds"] input')].filter((i) => i.disabled).map((i) => i.closest('label').textContent));
-  expect(off.length === 1 && off[0].startsWith('Claude'), 'Claude as checker is off, as it would get an effort it rejects');
+  expect(off.length === 2 && off[0].startsWith('Claude') && off[1].startsWith('Antigravity'), 'Claude and Antigravity as checker are off, as they would get an effort they reject');
   expect((await picked('Checks what it finds'))?.startsWith('ChatGPT'), 'and ChatGPT checks');
 });
 
@@ -1939,6 +1939,103 @@ await scenario('file-gone-before-the-pr', { secrets: ['CLAUDE_CODE_OAUTH_TOKEN']
   const t = await until((x) => /couldn't find \.github\/workflows\/mergelight\.yml on main/.test(x), 'the message');
   expect(/nothing was changed/.test(t), 'says nothing changed');
   expect(world.writes.length === 0, 'and made no branch to clean up');
+});
+
+/* ---------- Antigravity, which no pull request can connect: its login is saved by hand ---------- */
+
+const AGY_LINES = '          antigravity-auth-json: ${{ secrets.ANTIGRAVITY_AUTH_JSON }}\n          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}\n';
+/** A workflow this page wrote before it knew Antigravity: no lines pass its login. */
+const BEFORE_AGY = TEMPLATE.replace(AGY_LINES, '');
+const BEFORE_LAST = '          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}\n';
+const AGY_COMMAND = 'd="$(mktemp -d)" && HOME="$d" AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy -p "Reply with OK" && gh secret set ANTIGRAVITY_AUTH_JSON --repo acme/api < "$d/.gemini/antigravity-cli/antigravity-oauth-token"';
+
+await scenario('old-workflow-gets-antigravity-to-check', { secrets: ['CODEX_AUTH_JSON'], refresh: REFRESH, file: BEFORE_AGY.replace(BEFORE_LAST, `${BEFORE_LAST}          provider: codex\n`) }, async ({ page, world, until, click, picked, shot, reachLive, choose }) => {
+  expect(BEFORE_AGY !== TEMPLATE, 'the template passes an Antigravity login');
+  const { live } = await reachLive();
+  expect(/Reviews with ChatGPT, checked by ChatGPT/.test(live), 'ChatGPT reviews and checks');
+  let t = await choose('Add Claude');
+  expect((await offers(page, 'Antigravity')) && (await offers(page, 'Claude')) && (await offers(page, 'ChatGPT')), 'offers all three AIs');
+  expect((await picked('Checks what it finds')) === 'Claude' + 'Recommended', 'Claude is the suggested checker, as nothing else is connected');
+  await shot('roles-three-ais', true);
+  await click('[role=radiogroup][aria-label="Checks what it finds"] label', 'Antigravity');
+  await wait(200);
+  t = await until((x) => /Antigravity isn't connected yet/.test(x), 'the facts for Antigravity');
+  expect(/Antigravity isn't connected yet\. No PR can connect it, so next, you save its login from your own computer, and it checks from the next review on\./.test(t), 'says how it connects');
+  expect(/Adds the lines that pass an Antigravity login to Mergelight/.test(t), 'and that the PR adds the lines that pass its login');
+
+  await click('button', 'Open PR');
+  t = await until((x) => /Connect Antigravity to check reviews/.test(x), 'the connect step');
+  const puts = world.writes.filter((w) => w.m === 'PUT');
+  const file = puts[0] && unb64(puts[0].body.content);
+  expect(file === BEFORE_AGY.replace(BEFORE_LAST, `${BEFORE_LAST}          provider: codex\n          verify-with: antigravity\n${AGY_LINES}`), 'sets the checker and adds the two lines, every other byte the same');
+  expect(puts.length === 1, 'and nothing else: an Antigravity login needs no refresh job');
+  expect(puts[0]?.body.message === 'Review with ChatGPT, check with Antigravity', 'the commit says what it does');
+  const pull = world.writes.find((w) => w.m === 'POST' && w.p === '/pulls');
+  expect(/the lines that pass an Antigravity login go in if they were missing/.test(pull?.body.body ?? ''), 'the PR says the lines go in');
+  expect(t.includes(AGY_COMMAND) && /Saved the Antigravity login in acme\/api\./.test(t), 'shows the line that saves a login of its own');
+  expect(/No PR can connect Antigravity, so you save its login yourself\. Then it checks what ChatGPT finds, from the next review on\./.test(t), 'says why, and what happens next');
+  expect(/Push any commit to your pull request to start the review/.test(t), 'and that a new commit starts a review that uses it');
+  expect(!/Enter this code|Open Claude/.test(t) && !(await offers(page, 'ChatGPT')), 'only Antigravity');
+  await shot('connect-antigravity', true);
+  await click('button', 'Copy');
+  await wait(200);
+  expect((await page.evaluate(() => window.__copied)).some((c) => c.startsWith(AGY_COMMAND)), 'Copy copies the whole line');
+
+  world.secrets.push('ANTIGRAVITY_AUTH_JSON');
+  t = await until((x) => /Mergelight is on/.test(x), 'back to live once the login is saved');
+  expect(/Merge PR #9 to review with ChatGPT and check with Antigravity/.test(t), 'says what merging the PR does');
+  expect(/Reviews with ChatGPT, checked by ChatGPT/.test(t), 'main still passes no Antigravity login, so nothing changes there yet');
+  world.merged = true;
+  t = await until((x) => /Reviews with ChatGPT, checked by Antigravity/.test(x), 'the merged change');
+  expect(!/Merge PR #9|Resume/.test(t), 'nothing left to do');
+});
+
+await scenario('antigravity-only-reviews-and-suggests-claude', { secrets: ['ANTIGRAVITY_AUTH_JSON'] }, async ({ page, picked, reachLive, choose }) => {
+  const { live } = await reachLive();
+  expect(/Reviews with Antigravity, checked by Antigravity/.test(live), 'the only login reviews and checks, as the Action does');
+  expect(/Add another AI/.test(live), 'offers a second AI');
+  const t = await choose('Add another AI');
+  expect((await picked('Reviews your PRs'))?.startsWith('Antigravity') && (await picked('Checks what it finds')) === 'Claude' + 'Recommended', 'Antigravity keeps reviewing, Claude checks');
+  // The file names nobody, so a Claude login would make Claude review: the Action picks Claude over Antigravity.
+  expect(/Claude isn't connected yet\. Next, merge the PR, then save its login from your own computer\. A Claude login saved before that would make Claude review on main\./.test(t), 'a Claude login waits for the merge');
+  expect(!(await page.evaluate(() => [...document.querySelectorAll('[role=radiogroup] label')].find((l) => l.textContent.startsWith('Antigravity'))?.querySelector('input').disabled)), 'Antigravity can be picked');
+});
+
+await scenario('antigravity-needs-a-newer-release', { v0: 'b'.repeat(40), secrets: ['CODEX_AUTH_JSON', 'CLAUDE_CODE_OAUTH_TOKEN'], refresh: REFRESH, file: TEMPLATE.replace(LAST_INPUT, `${LAST_INPUT}          provider: codex\n`) }, async ({ page, reachLive, choose }) => {
+  await reachLive();
+  const t = await choose('Change');
+  expect(/Antigravity needs Mergelight v0\.1\.23 or newer, and your workflow runs an older version\./.test(t), 'says why Antigravity is off');
+  const disabled = await page.evaluate(() => [...document.querySelectorAll('[role=radiogroup] label')].filter((l) => l.textContent.startsWith('Antigravity')).map((l) => l.querySelector('input').disabled));
+  expect(disabled.length === 2 && disabled.every(Boolean), "and it can't be picked to review or to check");
+  expect((await page.evaluate(() => [...document.querySelectorAll('[role=radiogroup] label')].filter((l) => l.textContent.startsWith('Claude')).every((l) => !l.querySelector('input').disabled))), 'the others can');
+});
+
+await scenario('no-login-connects-gemini-key', { secrets: [] }, async ({ page, world, until, click, shot }) => {
+  // A repo that's on with no login goes from the add step straight to connecting one.
+  await page.goto(`${base}/setup/`, { waitUntil: 'networkidle2' });
+  await page.evaluate(() => sessionStorage.setItem('mergelight.setup.state', 's'));
+  await page.goto(`${base}/setup/?code=c&state=s`, { waitUntil: 'networkidle2' });
+  await until((x) => x.includes('Which repo'), 'the list');
+  await click('[role=option]', 'api');
+  await until((x) => /It's already on main/.test(x), 'the add step');
+  await wait(800);
+  await click('button', 'Continue');
+  let t = await until((x) => /Connect your AI/.test(x), 'the connect step');
+  expect((await offers(page, 'Antigravity')) && (await offers(page, 'ChatGPT')) && (await offers(page, 'Claude')), 'offers all three AIs');
+  await wait(600);
+  await click('[role=radiogroup][aria-label="Which AI"] label', 'Antigravity');
+  t = await until((x) => x.includes(AGY_COMMAND), 'the line for Antigravity');
+  expect(/Reviews use the Google AI plan you already have\. No PR can connect Antigravity, so you save its login from your own computer\./.test(t), 'says it saves the login by hand');
+  expect(/Open a new PR to start the review/.test(t), 'with no PR open, a new one starts the review');
+  await shot('connect-your-ai-three', true);
+  await click('[role=radiogroup][aria-label="How to pay"] label', 'API key');
+  t = await until((x) => /Make a Gemini API key/.test(x), 'the steps for a Gemini key');
+  expect(/Add it as a secret named GEMINI_API_KEY/.test(t), 'names the secret');
+  expect((await page.evaluate(() => [...document.querySelectorAll('a')].find((a) => a.textContent.includes('Open Google AI Studio'))?.href)) === 'https://aistudio.google.com/apikey', 'links to where keys are made');
+  expect(await offers(page, 'Gemini'), 'the key is a Gemini key');
+  world.secrets.push('GEMINI_API_KEY');
+  t = await until((x) => /Mergelight is on/.test(x), 'live once the key is saved');
+  expect(/Reviews with Antigravity, checked by Antigravity/.test(t), 'Antigravity reviews and checks');
 });
 
 console.log(failures ? `\n${failures} FAILED` : '\nall good');

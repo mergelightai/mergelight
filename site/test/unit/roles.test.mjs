@@ -3,13 +3,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { connectsAfterMerge, reviewsPullRequests, isStandard, readsPlanLogin, runsOnBase, waitsForBase, stepInScalar, loginsFrom, loginsIn, passesLogin, readRoles, reviewerFixedBy, rolesFor, withInputs, withoutInputs, withRoles } from '../../src/setup/roles.ts';
+import { checkerFor, connectsAfterMerge, defaultReviewer, reviewsPullRequests, isStandard, readsPlanLogin, runsOnBase, waitsForBase, stepInScalar, loginsFrom, loginsIn, passesLogin, readRoles, reviewerFixedBy, rolesFor, withInputs, withoutInputs, withRoles } from '../../src/setup/roles.ts';
 
 const template = readFileSync(new URL('../../../examples/mergelight.yml', import.meta.url), 'utf8');
-const both = { claude: true, codex: true };
-const claudeOnly = { claude: true, codex: false };
-const codexOnly = { claude: false, codex: true };
-const none = { claude: false, codex: false };
+const both = { claude: true, codex: true, antigravity: false };
+const claudeOnly = { claude: true, codex: false, antigravity: false };
+const codexOnly = { claude: false, codex: true, antigravity: false };
+const none = { claude: false, codex: false, antigravity: false };
+const antigravityOnly = { claude: false, codex: false, antigravity: true };
 
 /** The lines `after` has that `before` doesn't, when the rest is the same in the same order. */
 function added(before, after) {
@@ -28,7 +29,7 @@ function added(before, after) {
 test('the real template gets two lines after its last input, and nothing else changes', () => {
   const out = withRoles(template, { reviewer: 'claude', checker: 'codex' });
   assert.deepEqual(added(template, out), ['          provider: claude', '          verify-with: codex']);
-  assert.match(out, /anthropic-api-key: \$\{\{ secrets\.ANTHROPIC_API_KEY \}\}\n {10}provider: claude\n {10}verify-with: codex\n$/);
+  assert.match(out, /gemini-api-key: \$\{\{ secrets\.GEMINI_API_KEY \}\}\n {10}provider: claude\n {10}verify-with: codex\n$/);
 });
 
 test('editing twice is the same as editing once', () => {
@@ -178,8 +179,9 @@ test('isStandard: only a step written the way setup writes it can be read and ch
   assert.equal(isStandard(step(['anthropic-api-key: ""'])), false, 'an empty login');
   assert.equal(isStandard(step(['provider: ${{ vars.WHO }}'])), false, 'an expression');
   assert.equal(isStandard(step(['provider: &who claude'])), false, 'a YAML anchor');
-  assert.equal(isStandard(step(['antigravity-auth-json: ${{ secrets.ANTIGRAVITY_AUTH_JSON }}'])), false, 'an Antigravity login, set up by hand');
-  assert.equal(isStandard(step(['gemini-api-key: ${{ secrets.GEMINI_API_KEY }}'])), false, 'a Gemini API key');
+  assert.equal(isStandard(step(['antigravity-auth-json: ${{ secrets.ANTIGRAVITY_AUTH_JSON }}', 'provider: antigravity'])), true, 'an Antigravity login from its own secret');
+  assert.equal(isStandard(step(['gemini-api-key: ${{ secrets.GEMINI_API_KEY }}', 'verify-with: antigravity'])), true, 'a Gemini API key from its own secret');
+  assert.equal(isStandard(step(['antigravity-auth-json: ${{ secrets.TEAM_GOOGLE }}'])), false, 'an Antigravity login from another secret');
   assert.equal(isStandard(step(['provider: *who'])), false, 'an alias');
   assert.equal(isStandard('name: x\n'), false, 'no step');
 });
@@ -200,7 +202,55 @@ test('a login waits for the merge only when it would move reviews the person cho
   assert.equal(connectsAfterMerge(unset, claudeOnly, { reviewer: 'codex', checker: 'claude' }, 'codex'), true, 'moving reviews to ChatGPT waits for the merge too, since nobody approved it yet');
   assert.equal(connectsAfterMerge(unset, codexOnly, { reviewer: 'codex', checker: 'claude' }, 'claude'), false, 'a Claude login never moves reviews away from ChatGPT');
   assert.equal(connectsAfterMerge(unset, claudeOnly, keepClaude, null), false, 'nothing to connect');
-  assert.equal(connectsAfterMerge(unset, { claude: false, codex: false }, { reviewer: 'claude', checker: 'claude' }, 'claude'), false, 'a first login moves no live review');
+  assert.equal(connectsAfterMerge(unset, none, { reviewer: 'claude', checker: 'claude' }, 'claude'), false, 'a first login moves no live review');
+  assert.equal(connectsAfterMerge(unset, antigravityOnly, { reviewer: 'antigravity', checker: 'codex' }, 'codex'), true, 'Antigravity reviews only as the one login, so ChatGPT would take over');
+  assert.equal(connectsAfterMerge(unset, claudeOnly, { reviewer: 'claude', checker: 'antigravity' }, 'antigravity'), false, 'an Antigravity login never moves reviews away from Claude');
+  assert.equal(connectsAfterMerge(unset, codexOnly, { reviewer: 'codex', checker: 'antigravity' }, 'antigravity'), false, 'nor away from ChatGPT');
+});
+
+test("Antigravity reviews and checks by the Action's own order", () => {
+  const unset = { provider: null, verifyWith: null };
+  assert.equal(defaultReviewer(antigravityOnly), 'antigravity', 'the only login');
+  assert.equal(defaultReviewer({ ...claudeOnly, antigravity: true }), 'claude', 'Claude before Antigravity');
+  assert.equal(defaultReviewer({ ...codexOnly, antigravity: true }), 'codex', 'ChatGPT before Antigravity');
+  assert.equal(defaultReviewer(none), 'codex');
+  assert.deepEqual(rolesFor(unset, antigravityOnly), { reviewer: 'antigravity', checker: 'antigravity' });
+  assert.deepEqual(rolesFor(unset, { ...codexOnly, antigravity: true }), { reviewer: 'codex', checker: 'antigravity' }, 'the other AI with a login checks');
+  assert.deepEqual(rolesFor(unset, { claude: true, codex: true, antigravity: true }), { reviewer: 'codex', checker: 'claude' }, 'Claude first, then Codex, then Antigravity');
+  assert.deepEqual(rolesFor({ provider: 'antigravity', verifyWith: null }, { ...claudeOnly, antigravity: true }), { reviewer: 'antigravity', checker: 'claude' });
+  assert.deepEqual(rolesFor({ provider: 'antigravity', verifyWith: null }, claudeOnly), { reviewer: 'antigravity', checker: 'antigravity' }, 'a reviewer without a login checks itself');
+  assert.deepEqual(readRoles(step(['provider: antigravity', 'verify-with: antigravity'])), { provider: 'antigravity', verifyWith: 'antigravity' });
+});
+
+test('the page suggests a connected checker first, and else the other of Claude and ChatGPT', () => {
+  assert.equal(checkerFor('codex', both), 'claude');
+  assert.equal(checkerFor('claude', claudeOnly), 'codex');
+  assert.equal(checkerFor('codex', { ...codexOnly, antigravity: true }), 'antigravity', 'Antigravity is connected, Claude is not');
+  assert.equal(checkerFor('antigravity', antigravityOnly), 'claude');
+  assert.equal(checkerFor('antigravity', { ...antigravityOnly, codex: true }), 'codex');
+});
+
+test('loginsFrom and loginsIn count an Antigravity login or a Gemini key, also an organization\'s', () => {
+  assert.deepEqual(loginsFrom(['ANTIGRAVITY_AUTH_JSON']), antigravityOnly);
+  assert.deepEqual(loginsFrom(['GEMINI_API_KEY']), antigravityOnly);
+  assert.deepEqual(loginsFrom(['ANTIGRAVITY_AUTH_JSON'], ['ANTIGRAVITY_AUTH_JSON']), antigravityOnly, 'it is never saved back, so a shared one works');
+  assert.deepEqual(loginsIn(template, ['GEMINI_API_KEY']), antigravityOnly);
+  assert.deepEqual(loginsIn(step(['claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}']), ['ANTIGRAVITY_AUTH_JSON']), none, 'a step that never reads it');
+});
+
+test('choosing Antigravity adds the lines that pass its login, once, and only when the step has none', () => {
+  // A workflow from before the page knew Antigravity.
+  const old = template.replace('          antigravity-auth-json: ${{ secrets.ANTIGRAVITY_AUTH_JSON }}\n          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}\n', '');
+  assert.notEqual(old, template);
+  assert.equal(passesLogin(old, 'antigravity'), false);
+  const out = withRoles(old, { reviewer: 'codex', checker: 'antigravity' });
+  assert.deepEqual(added(old, out), ['          provider: codex', '          verify-with: antigravity', '          antigravity-auth-json: ${{ secrets.ANTIGRAVITY_AUTH_JSON }}', '          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}']);
+  assert.equal(isStandard(out), true);
+  assert.equal(withRoles(out, { reviewer: 'codex', checker: 'antigravity' }), out, 'editing twice is the same as once');
+  assert.deepEqual(added(old, withRoles(old, { reviewer: 'claude', checker: 'codex' })), ['          provider: claude', '          verify-with: codex'], 'no Antigravity, no lines for it');
+  assert.deepEqual(added(template, withRoles(template, { reviewer: 'antigravity', checker: 'claude' })), ['          provider: antigravity', '          verify-with: claude'], 'the template passes it already');
+  const keyOnly = step(['gemini-api-key: ${{ secrets.GEMINI_API_KEY }}']);
+  assert.deepEqual(added(keyOnly, withRoles(keyOnly, { reviewer: 'antigravity', checker: 'antigravity' })), ['      provider: antigravity', '      verify-with: antigravity'], 'a Gemini key is a way in');
 });
 
 test('passesLogin tells whether the Mergelight step has any login input for an AI', () => {
