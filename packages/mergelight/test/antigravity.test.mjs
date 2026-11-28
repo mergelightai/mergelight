@@ -242,6 +242,10 @@ test("a refused login, a used-up quota and a missing answer each say what happen
   await assert.rejects(run({ stdout: `${JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "no json" } })}\n` }), /no structured answer/);
   await assert.rejects(run({ stderr: "boom AIza-test-key-0123456789", code: 1 }), (e) => !e.message.includes("AIza-test-key-0123456789"));
   await assert.rejects(run({ stdout: success }, { GEMINI_API_KEY: undefined }), LoginError, "no login at all");
+  // A key Google refuses for this use is a login problem, so a checker with it lets the reviewer check.
+  await assert.rejects(run({ stdout: `${JSON.stringify({ event: "result", result: { status: "ERROR", error: "Error 403, Message: Generative Language API has not been used in project 12 before or it is disabled., Status: PERMISSION_DENIED" } })}\n` }), (e) => e instanceof LoginError && /Gemini API key \(403\)/.test(e.message));
+  await assert.rejects(run({ stderr: "Error 403 PERMISSION_DENIED", code: 1 }, { ANTIGRAVITY_AUTH_JSON: '{"t":"x"}' }), (e) => e instanceof LoginError && /Antigravity login \(403\)/.test(e.message));
+  await assert.rejects(run({ stderr: "retrying in 1.403s, then failed", code: 1 }), (e) => !(e instanceof LoginError), "a delay isn't a 403");
 });
 
 test("a token quoted alone, out of the login file, is removed from the answer", async () => {
