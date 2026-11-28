@@ -251,6 +251,8 @@ test("a refused login, a used-up quota and a missing answer each say what happen
   await assert.rejects(withEnv({ GITHUB_ACTIONS: undefined }, () => run(leaked)), (e) => e instanceof LoginError && /in GEMINI_API_KEY/.test(e.message) && !/push a commit/.test(e.message) && /reported as leaked/.test(e.message) && /Google Cloud Console/.test(e.message));
   await assert.rejects(withEnv({ GITHUB_ACTIONS: "true" }, () => run(leaked)), (e) => e instanceof LoginError && /GEMINI_API_KEY secret/.test(e.message) && /push a commit/.test(e.message) && /reported as leaked/.test(e.message));
   await assert.rejects(run({ stderr: "Request failed with status 403.", code: 1 }), LoginError, "a 403 at the end of a sentence");
+  // A checker's fallback logs only the first 120 characters: Google's reason must be in them.
+  await assert.rejects(withEnv({ GITHUB_ACTIONS: "true" }, () => run(leaked)), (e) => /reported as leaked/.test(e.message.slice(0, 120)));
 });
 
 test("a token quoted alone, out of the login file, is removed from the answer", async () => {
