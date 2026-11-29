@@ -546,7 +546,7 @@ async function main(): Promise<number> {
       // Held back on purpose is no login that failed: its own words say why.
       const held = err instanceof HeldLoginError;
       const title = limit ? checkLimitTitle(limit.plan) : held ? checkHeldTitle : login ? checkLoginTitle(login.plan) : undefined;
-      const notice = limit ? limitNotice(limit.plan, limit.resets) : held ? heldLoginNotice(message) : login ? loginNotice(login.plan, message) : undefined;
+      const notice = limit ? limitNotice(limit.plan, limit.resets, limit.modelOnly) : held ? heldLoginNotice(message) : login ? loginNotice(login.plan, message) : undefined;
       await failCheck(api, checkRunId, headSha, message, log, title, jobs).catch((e) => log(`Couldn't update the check: ${(e as Error).message}`));
       await naming;
       await failSummary(api, ref.number, notice, jobs).catch((e) => log(`Couldn't update the summary: ${(e as Error).message}`));

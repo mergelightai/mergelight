@@ -185,7 +185,30 @@ const LOGIN_FAILURE = /authentication required|authentication failed|authenticat
  * with it hands the check to the reviewer, as with any login that doesn't work.
  */
 const REFUSED = /PERMISSION_DENIED|(?<![\d.])403(?!\d|\.\d)/;
-const QUOTA = /RESOURCE_EXHAUSTED|quota exceeded|exceeded your current quota|out of credits|rate limit/i;
+/**
+ * A used-up limit. A Google AI plan that ran out says "Individual quota reached" or "You have exhausted your
+ * capacity on this model" with HTTP 429, not always with RESOURCE_EXHAUSTED. Without this, a checker whose plan
+ * ran out would end the whole review instead of handing the check to the reviewer. A 429 alone isn't one: it can
+ * be a short throttle, which a new run gets past.
+ */
+const QUOTA = /RESOURCE_EXHAUSTED|quota exceeded|exceeded your current quota|quota reached|exhausted your capacity|out of credits|rate limit/i;
+
+const SPAN_UNIT: Record<string, number> = { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1000 };
+
+/**
+ * When a plan's limit resets, from agy's "Resets in 37m22s" or "Your quota will reset after 1h29m57s", as a time
+ * in UTC: a countdown would be wrong by the time someone reads the notice. Rounded up to the minute, so a retry
+ * at that time isn't early.
+ */
+export function agyResets(text: string, now = Date.now()): string | null {
+  const span = text.match(/\bresets?\s+(?:in|after)\s+((?:\d+\s*[dhms]\s*)+)/i)?.[1];
+  if (!span) return null;
+  let ms = 0;
+  for (const [, count = "0", unit = "s"] of span.matchAll(/(\d+)\s*([dhms])/gi)) ms += Number(count) * (SPAN_UNIT[unit.toLowerCase()] ?? 0);
+  if (!ms) return null;
+  const at = new Date(Math.ceil((now + ms) / 60_000) * 60_000);
+  return `${at.toLocaleString("en-US", { timeZone: "UTC", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} UTC`;
+}
 
 export function antigravityLoginMessage(): string {
   return "The Antigravity login didn't work. Save a new one as the ANTIGRAVITY_AUTH_JSON secret (see docs/github-action.md), or check the GEMINI_API_KEY secret, then push a commit.";
@@ -312,6 +335,11 @@ export async function runAntigravity(opts: ModelOptions): Promise<ModelResult> {
     const schemaFile = join(home, "schema.json");
     writeFileSync(schemaFile, JSON.stringify(opts.schema));
 
+    // agy's default agent, never a custom one: no --agent, and no agent files, since the checkout's .agents folders
+    // are removed and the home is new. Since agy 1.5.17 Google bills a custom agent (--agent, .agents/agents, a
+    // plugin's agents and their subagents) at a higher rate of the plan's limits, about 4 times as users measured
+    // it (google-antigravity/antigravity-cli issue 1890), so a no-tools agent as a read-only switch would cost 4
+    // reviews' worth of quota per review. Checked with agy 1.5.19: this run logs "agentScript=false".
     const args = [
       "--input-format", "stream-json",
       "--output-format", "stream-json",
@@ -354,7 +382,7 @@ export async function runAntigravity(opts: ModelOptions): Promise<ModelResult> {
     if (!parsed || parsed.status !== "SUCCESS" || parsed.structured_output === undefined) {
       // A used-up quota first: its message can carry numbers, such as a retry delay, that look like a status.
       // An API key's quota is the key's project's, not a plan's.
-      if (QUOTA.test(own)) throw new LimitError(login.apiKey && !login.token ? "Gemini" : "Antigravity", null);
+      if (QUOTA.test(own)) throw new LimitError(login.apiKey && !login.token ? "Gemini" : "Antigravity", agyResets(own), /\bon this model\b/i.test(own));
       if (LOGIN_FAILURE.test(own)) throw new LoginError(process.env.GITHUB_ACTIONS === "true" ? antigravityLoginMessage() : "Antigravity's login didn't work. Check ANTIGRAVITY_AUTH_JSON or GEMINI_API_KEY.", "Antigravity");
       if (REFUSED.test(own)) {
         // Google's own reason goes along, such as a key reported as leaked, and the steps fit where it ran.

@@ -134,7 +134,7 @@ export const loginNotice = (plan: string, reason: string): FailureNotice => ({ h
 /** For a login held back on purpose: the reason says why and what to do, and nothing is wrong with the login. */
 export const heldLoginNotice = (reason: string): FailureNotice => ({ heading: "⚠️ Mergelight: the ChatGPT login was held back", body: reason });
 
-export function limitNotice(plan: string, resets: string | null): FailureNotice {
+export function limitNotice(plan: string, resets: string | null, modelOnly = false): FailureNotice {
   // An API key's credit, not a plan: the fix is adding credit.
   if (plan === "OpenAI") {
     return { heading: "⏳ Mergelight: the OpenAI API key has no usage left", body: "This pull request wasn't reviewed, because the OpenAI API key has no usage left: its credit ran out, or its account reached its spending limit. Check both in the OpenAI account, then push a new commit, and the review runs again." };
@@ -145,10 +145,12 @@ export function limitNotice(plan: string, resets: string | null): FailureNotice 
   if (plan === "Anthropic") {
     return { heading: "⏳ Mergelight: the Anthropic API key has no credit left", body: "This pull request wasn't reviewed, because the Anthropic API key has no credit left. Add credit to its account, then push a new commit, and the review runs again." };
   }
-  const reason = `This pull request wasn't reviewed, because your ${plan} plan has no usage left.`;
+  const reason = modelOnly ? `This pull request wasn't reviewed, because your ${plan} plan has no usage left for the model it reviews with.` : `This pull request wasn't reviewed, because your ${plan} plan has no usage left.`;
+  // Another model may still have usage, so the team needn't wait.
+  const other = modelOnly ? " Or name another model in the workflow's `model` input now, and push a new commit." : "";
   return {
     heading: `⏳ Mergelight: your ${plan} plan hit its limit`,
-    body: resets ? `${reason}\n\n**Resets:** ${resets}\n\nPush a new commit after that, and the review runs again.` : `${reason}\n\nPush a new commit once your plan has usage again, and the review runs again.`,
+    body: resets ? `${reason}\n\n**Resets:** ${resets}\n\nPush a new commit after that, and the review runs again.${other}` : `${reason}\n\nPush a new commit once your plan has usage again, and the review runs again.${other}`,
   };
 }
 
