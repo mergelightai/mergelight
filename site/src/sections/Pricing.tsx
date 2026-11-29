@@ -138,7 +138,7 @@ export default function Pricing() {
                 $<CountUp to={LIGHT_PER_DEV} from={0} duration={1.4} />
               </>
             }
-            unit="per developer / month"
+            unit="per developer / month, plus tax"
             badge="Free for public repos"
             items={light}
             featured
@@ -158,7 +158,7 @@ export default function Pricing() {
                 $<CountUp to={PRO_PER_DEV} from={0} duration={1.4} />
               </>
             }
-            unit="per developer / month"
+            unit="per developer / month, plus tax"
             items={pro}
             colors={['#2e2850', '#41387c', '#6a5bb5']}
             glowColor="#b89cff"

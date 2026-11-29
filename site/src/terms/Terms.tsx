@@ -3,7 +3,7 @@ import { LegalPage, List, P, linkClass, mail, type Section } from '../legal/Lega
 
 // Keep this page true to the product: plans, prices and who sells them. When the pricing section,
 // the refund policy or the payment flow changes, change this page in the same pull request.
-const UPDATED = 'November 17, 2026';
+const UPDATED = 'November 29, 2026';
 
 const link = (href: string, text: string) => (
   <a href={href} className={linkClass}>
@@ -46,7 +46,7 @@ const SECTIONS: Section[] = [
             'We tell paying customers at least 30 days before a price changes. The new price applies from the next month after that.',
           ]}
         />
-        <P>An owner buys a plan, and changes or cancels it, on the dashboard's Settings page. Prices are before tax: Paddle adds the sales tax or VAT that applies where you are.</P>
+        <P>An owner buys a plan on the dashboard: while the dashboard is off for an organization, the plan picker is on its first screen, and once it is on, plans are changed or cancelled on its Settings page. Prices are before tax: Paddle adds the sales tax or VAT that applies where you are.</P>
       </>
     ),
   },

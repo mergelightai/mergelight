@@ -330,7 +330,7 @@ export function forgetTab(): void {
   } catch {
     /* No storage: nothing was kept. */
   }
-  for (const key of [ORG, VIEW, RESUME, OWNER]) write(key, null);
+  for (const key of [ORG, VIEW, RESUME, OWNER, WANTED_PLAN]) write(key, null);
   try {
     for (const key of Object.keys(sessionStorage)) if (key.startsWith(`${LAST_REPO}.`)) sessionStorage.removeItem(key);
   } catch {

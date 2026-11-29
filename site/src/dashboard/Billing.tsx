@@ -77,9 +77,9 @@ type SignedIn = (change: () => Promise<void>) => Promise<void>;
  * Paddle tells the server within seconds, and the page asks until the dashboard is on.
  */
 export function PlanPicker({ session, billing, signedIn, onOn }: { session: Session; billing: Billing; signedIn: SignedIn; onOn: () => void }) {
-  // An org on for free has the dashboard already: what it can buy that it lacks is Pro's Jobs.
-  // Otherwise the plan the site's pricing button asked for.
-  const [plan, setPlan] = useState<PlanName>(billing.free ? 'pro' : (wantedPlan() ?? 'light'));
+  // The plan the site's pricing button asked for. Otherwise, an org on for free has the dashboard
+  // already, so what it can buy that it lacks is Pro's Jobs.
+  const [plan, setPlan] = useState<PlanName>(wantedPlan() ?? (billing.free ? 'pro' : 'light'));
   const [freeBusy, setFreeBusy] = useState(false);
   const [seats, setSeats] = useState('1');
   const [busy, setBusy] = useState(false);

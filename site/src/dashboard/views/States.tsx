@@ -93,8 +93,8 @@ export function NotOn({ org, children }: { org: Org; children?: ReactNode }) {
             <p className="mt-2 text-[14px] leading-relaxed text-ink-3">Nothing is stored for {org.login}, and reviews work as always. Pick a plan to turn the dashboard on: reviews that send to it then remember what your team declined, and follow your rules, skills and checks. A repository's workflow sends to it with one line, shown once the dashboard is on.</p>
             <p className="mt-2 text-[14px] leading-relaxed text-ink-3">
               No Mergelight review in a repository yet?{' '}
-              <a href="/setup/" className={LINK}>
-                The setup page adds it
+              <a href="/setup/" target="_blank" rel="noreferrer" className={LINK}>
+                The setup page adds it, in a new tab
               </a>
               , before or after you pick a plan.
             </p>
@@ -164,8 +164,8 @@ export function NothingYet({ org, publicOnly = false }: { org: Org; publicOnly?:
         </GlassCard>
         <p className="text-sm leading-relaxed text-muted-foreground">
           No Mergelight review in a repository yet?{' '}
-          <a href="/setup/" className={LINK}>
-            Add it on the setup page
+          <a href="/setup/" target="_blank" rel="noreferrer" className={LINK}>
+            Add it on the setup page, in a new tab
           </a>
           , then add the line above.
         </p>
