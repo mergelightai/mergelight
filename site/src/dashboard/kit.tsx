@@ -290,6 +290,25 @@ export function keepOrg(id: number): void {
   write(ORG, String(id));
 }
 
+const WANTED_PLAN = 'mergelight.dashboard.plan';
+
+/**
+ * The plan a pricing button on the site asked for, as ?plan=pro. Kept for this tab, because GitHub's
+ * sign-in comes back to the dashboard without it, with a code. Any other visit forgets it, so an old
+ * choice never sets the plan for a later purchase.
+ */
+export function keepWantedPlan(): void {
+  const params = new URLSearchParams(window.location.search);
+  const plan = params.get('plan');
+  if (plan === 'light' || plan === 'pro') write(WANTED_PLAN, plan);
+  else if (!params.has('code')) write(WANTED_PLAN, null);
+}
+
+export function wantedPlan(): 'light' | 'pro' | null {
+  const plan = read(WANTED_PLAN);
+  return plan === 'light' || plan === 'pro' ? plan : null;
+}
+
 const VIEW = 'mergelight.dashboard.view';
 
 /** The view open in this tab, for the way back from a new sign-in. */
@@ -314,7 +333,7 @@ export function forgetTab(): void {
   } catch {
     /* No storage: nothing was kept. */
   }
-  for (const key of [ORG, VIEW, RESUME, OWNER]) write(key, null);
+  for (const key of [ORG, VIEW, RESUME, OWNER, WANTED_PLAN]) write(key, null);
   try {
     for (const key of Object.keys(sessionStorage)) if (key.startsWith(`${LAST_REPO}.`)) sessionStorage.removeItem(key);
   } catch {

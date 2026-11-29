@@ -5,7 +5,7 @@ import BlurText from '../components/reactbits/BlurText';
 import RotatingText from '../components/reactbits/RotatingText';
 import StarBorder from '../components/reactbits/StarBorder';
 import Magnet from '../components/reactbits/Magnet';
-import { EARLY, GITHUB } from '../links';
+import { GITHUB, SETUP } from '../links';
 import { REVIEW_BILLS } from '../bills';
 import { GitHubIcon, usd } from '../ui';
 
@@ -45,7 +45,7 @@ export default function Hero() {
             className="inline-flex items-center gap-2.5 rounded-full border border-line bg-white/[0.03] px-3.5 py-1.5 text-sm backdrop-blur transition-colors hover:border-white/20"
           >
             <span className="size-1.5 rounded-full bg-mint shadow-[0_0_10px_2px_rgb(63_232_184/0.55)]" />
-            <ShinyText text="Source available. Launching soon." color="#a3a0b8" shineColor="#ffffff" speed={3} />
+            <ShinyText text="Source available. Free to start." color="#a3a0b8" shineColor="#ffffff" speed={3} />
           </a>
 
           <BlurText
@@ -78,8 +78,8 @@ export default function Hero() {
 
           <div className="mt-8 flex flex-wrap items-center gap-4">
             <Magnet padding={50} magnetStrength={5}>
-              <StarBorder as="a" href={EARLY} color="#3fe8b8" radius={999} backgroundColor="#0e0c18" textColor="#eceaf4">
-                Get early access
+              <StarBorder as="a" href={SETUP} color="#3fe8b8" radius={999} backgroundColor="#0e0c18" textColor="#eceaf4">
+                Get started
               </StarBorder>
             </Magnet>
             <a

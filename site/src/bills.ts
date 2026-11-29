@@ -12,7 +12,7 @@ export const COPILOT_PRS = 346;
 
 export const REVIEW_BILLS = CODERABBIT_BILL + COPILOT_BILL;
 
-// Planned prices per developer a month. The comparisons use Light: it has the memory and rules the others sell.
+// Prices per developer a month, before tax. The comparisons use Light: it has the memory and rules the others sell.
 export const LIGHT_PER_DEV = 10;
 export const PRO_PER_DEV = 20;
 export const MERGELIGHT_PER_DEV = LIGHT_PER_DEV;

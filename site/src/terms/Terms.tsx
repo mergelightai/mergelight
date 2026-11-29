@@ -3,7 +3,7 @@ import { LegalPage, List, P, linkClass, mail, type Section } from '../legal/Lega
 
 // Keep this page true to the product: plans, prices and who sells them. When the pricing section,
 // the refund policy or the payment flow changes, change this page in the same pull request.
-const UPDATED = 'November 17, 2026';
+const UPDATED = 'November 29, 2026';
 
 const link = (href: string, text: string) => (
   <a href={href} className={linkClass}>
@@ -40,13 +40,13 @@ const SECTIONS: Section[] = [
         <List
           items={[
             'Free: reviews in your own GitHub Actions, the CLI, the Mergelight AI app, the MCP server and the agent skill. Free has no time limit.',
-            'Light and Pro: the prices per developer a month are on the pricing section of this website. Light is free for public repositories. Once paid plans are on sale, an owner turns it on with "Turn on for free" on the dashboard; reviews of private and internal repositories then need a paid plan to use the dashboard.',
+            'Light and Pro: the prices per developer a month are on the pricing section of this website. Light is free for public repositories. An owner turns it on with "Turn on for free" on the dashboard; reviews of private and internal repositories then need a paid plan to use the dashboard.',
             'You pick how many developers you pay for when you buy, and you can change the number at any time.',
             'A paid plan renews each month until you cancel it. When you cancel, the plan stays on until the end of the month you paid for.',
             'We tell paying customers at least 30 days before a price changes. The new price applies from the next month after that.',
           ]}
         />
-        <P>Paid plans are not on sale yet. Until they are, we turn the dashboard on for organizations we invite, at no cost.</P>
+        <P>An owner buys a plan on the dashboard: while the dashboard is off for an organization, the plan picker is on its first screen, and once it is on, plans are changed or cancelled on its Settings page. Prices are before tax: Paddle adds the sales tax or VAT that applies where you are.</P>
       </>
     ),
   },

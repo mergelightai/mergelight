@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DOCS, EARLY, GITHUB, SETUP } from '../links';
+import { DOCS, GITHUB, SETUP } from '../links';
 import { GitHubIcon } from '../ui';
 
 export default function Nav() {
@@ -26,19 +26,15 @@ export default function Nav() {
           <a href="#triage" className="transition-colors hover:text-fg">Why Mergelight</a>
           <a href="#how" className="transition-colors hover:text-fg">How it works</a>
           <a href="#pricing" className="transition-colors hover:text-fg">Pricing</a>
-          <a href={SETUP} className="transition-colors hover:text-fg">Set up</a>
           <a href={DOCS} className="transition-colors hover:text-fg">Docs</a>
           <a href={GITHUB} className="flex items-center gap-1.5 transition-colors hover:text-fg">
             <GitHubIcon /> GitHub
           </a>
         </nav>
         <div className="flex items-center gap-4">
-          {/* The links above are hidden on a phone, and this one is why someone came. */}
-          <a href={SETUP} className="text-sm text-muted transition-colors hover:text-fg md:hidden">
-            Set up
-          </a>
-          <a href={EARLY} className="rounded-full bg-fg px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-white">
-            Get early access
+          {/* The links above are hidden on a phone; this one, to the setup page, is why someone came. */}
+          <a href={SETUP} className="rounded-full bg-fg px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-white">
+            Get started
           </a>
         </div>
       </div>

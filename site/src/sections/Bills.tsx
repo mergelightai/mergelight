@@ -160,7 +160,7 @@ export default function Bills() {
               delay={0.6}
             />
             <p className="mt-4 px-2 text-[12.5px] leading-relaxed text-muted">
-              Planned Light price. Also uses your own AI plan's allowance, and about {usd(ACTIONS_ESTIMATE)} of GitHub Actions minutes at this volume (our estimate).
+              Light price, before tax. Also uses your own AI plan's allowance, and about {usd(ACTIONS_ESTIMATE)} of GitHub Actions minutes at this volume (our estimate).
             </p>
           </div>
         </div>

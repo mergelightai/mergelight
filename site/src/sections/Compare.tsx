@@ -105,7 +105,7 @@ export default function Compare() {
 
         <p className="mx-auto mt-8 max-w-2xl text-center text-[11.5px] leading-relaxed text-faint">
           Our own bills for 1 month: CodeRabbit {usd(CODERABBIT_BILL, true)} and GitHub Copilot usage {usd(COPILOT_BILL, true)}, for {DEVELOPERS} developers. The yearly saving counts about {usd(ACTIONS_ESTIMATE)} a month of GitHub Actions
-          minutes, which is our estimate. Mergelight pricing is planned, and reviews use your plan's allowance. See the{' '}
+          minutes, which is our estimate. The Mergelight figure is Light's list price before tax, and its reviews use your plan's allowance. See the{' '}
           <a className="underline decoration-white/20 underline-offset-2 hover:text-muted" href="https://www.coderabbit.ai/pricing">CodeRabbit</a> and{' '}
           <a className="underline decoration-white/20 underline-offset-2 hover:text-muted" href="https://docs.github.com/en/copilot/concepts/agents/code-review">Copilot</a> pricing.
         </p>
