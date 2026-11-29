@@ -382,7 +382,7 @@ export async function runAntigravity(opts: ModelOptions): Promise<ModelResult> {
     if (!parsed || parsed.status !== "SUCCESS" || parsed.structured_output === undefined) {
       // A used-up quota first: its message can carry numbers, such as a retry delay, that look like a status.
       // An API key's quota is the key's project's, not a plan's.
-      if (QUOTA.test(own)) throw new LimitError(login.apiKey && !login.token ? "Gemini" : "Antigravity", agyResets(own));
+      if (QUOTA.test(own)) throw new LimitError(login.apiKey && !login.token ? "Gemini" : "Antigravity", agyResets(own), /\bon this model\b/i.test(own));
       if (LOGIN_FAILURE.test(own)) throw new LoginError(process.env.GITHUB_ACTIONS === "true" ? antigravityLoginMessage() : "Antigravity's login didn't work. Check ANTIGRAVITY_AUTH_JSON or GEMINI_API_KEY.", "Antigravity");
       if (REFUSED.test(own)) {
         // Google's own reason goes along, such as a key reported as leaked, and the steps fit where it ran.

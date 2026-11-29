@@ -429,6 +429,12 @@ test("a used-up plan says so and when it comes back, instead of the general fail
   assert.match(unknown, /your ChatGPT plan hit its limit/);
   assert.match(unknown, /once your plan has usage again/);
   assert.doesNotMatch(unknown, /Resets/);
+  assert.doesNotMatch(unknown, /model/, "a plan-wide limit names no model");
+  // Only the model it reviews with is used up: another one may run now, so the team needn't wait.
+  const model = failedSummaryBody(limitNotice("Antigravity", "Nov 30, 1:00 AM UTC", true));
+  assert.match(model, /no usage left for the model it reviews with/);
+  assert.match(model, /\*\*Resets:\*\* Nov 30, 1:00 AM UTC/);
+  assert.match(model, /another model in the workflow's `model` input/);
 });
 
 test("a newer failure can replace an older one, but never real results", () => {

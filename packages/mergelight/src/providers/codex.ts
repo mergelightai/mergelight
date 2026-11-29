@@ -31,7 +31,9 @@ export type Plan = "ChatGPT" | "Claude" | "OpenAI" | "Anthropic" | "Codex" | "An
 export class LimitError extends Error {
   plan: Plan;
   resets: string | null;
-  constructor(plan: Plan, resets: string | null) {
+  /** Only the model it ran with is used up, such as agy's "exhausted your capacity on this model": another may still run. */
+  modelOnly: boolean;
+  constructor(plan: Plan, resets: string | null, modelOnly = false) {
     // An API key's credit is no plan: it says so, so nobody looks for usage on a plan that has some.
     super(
       plan === "OpenAI"
@@ -40,10 +42,13 @@ export class LimitError extends Error {
           ? "The Anthropic API key has no credit left."
           : plan === "Gemini"
             ? "The Gemini API key has no usage left: its Google project ran out of quota, or reached its limit."
-          : `Your ${plan} plan hit its usage limit.${resets ? ` Resets: ${resets}.` : ""}`,
+          : modelOnly
+            ? `Your ${plan} plan hit its usage limit for this model.${resets ? ` Resets: ${resets}.` : ""} Another model may still have usage: name one in the workflow's model input.`
+            : `Your ${plan} plan hit its usage limit.${resets ? ` Resets: ${resets}.` : ""}`,
     );
     this.plan = plan;
     this.resets = resets;
+    this.modelOnly = modelOnly;
   }
 }
 
