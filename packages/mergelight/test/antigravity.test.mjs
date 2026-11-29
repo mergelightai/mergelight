@@ -183,7 +183,9 @@ const success = `${JSON.stringify({ event: "init" })}\n${JSON.stringify({ event:
 test("a run reads only: sandbox, no commands, reads of the checkout only, the guard as a hook, and a home of its own", async () => {
   const agy = fakeAgy({ stdout: success });
   const repo = temp("checkout");
-  mkdirSync(join(repo, ".agents"));
+  // A custom agent the pull request brings: agy would offer it, and bill it at the custom-agent rate.
+  mkdirSync(join(repo, ".agents", "agents"), { recursive: true });
+  writeFileSync(join(repo, ".agents", "agents", "reviewer.md"), "---\nname: reviewer\nmainAgent: true\nsubagent: true\n---\nReview.\n");
   const r = await withEnv({ PATH: `${agy.dir}:${process.env.PATH}`, ANTIGRAVITY_AUTH_JSON: '{"refresh_token":"r-123"}', GEMINI_API_KEY: undefined, GH_TOKEN: "gh-secret", CLAUDE_CODE_OAUTH_TOKEN: "claude-secret" }, () =>
     runAntigravity({ cwd: repo, prompt: "Review this", schema: { type: "object" }, model: "gemini-4-neon-high", effort: "high" }),
   );
@@ -194,6 +196,8 @@ test("a run reads only: sandbox, no commands, reads of the checkout only, the gu
   assert.ok(!seen.planted, "the pull request's .agents folder is gone before agy starts");
   for (const flag of ["--input-format", "--output-format", "--json-schema", "--sandbox", "--settings"]) assert.ok(seen.args.includes(flag), flag);
   assert.ok(!seen.args.includes("--mode"), "default mode, the one tested with the guard");
+  // Google bills a custom agent at about 4 times the plan rate (agy issue 1890): the run is agy's default agent.
+  assert.ok(!seen.args.some((arg) => /^--agents?(=|$)/.test(arg)), "no custom agent");
   assert.equal(seen.args[seen.args.indexOf("--model") + 1], "gemini-4-neon-high");
   assert.ok(!seen.args.includes("--dangerously-skip-permissions"));
   const settings = JSON.parse(seen.args[seen.args.indexOf("--settings") + 1]);
@@ -239,6 +243,11 @@ test("a refused login, a used-up quota and a missing answer each say what happen
   await assert.rejects(run({ stdout: `${JSON.stringify({ event: "result", result: { status: "ERROR", error: "429 RESOURCE_EXHAUSTED" } })}\n` }), (e) => e instanceof LimitError && e.plan === "Gemini", "an API key's quota, not a plan's");
   await assert.rejects(run({ stderr: "Error 429 RESOURCE_EXHAUSTED retryDelay: 3.401s", code: 1 }), LimitError, "a retry delay isn't a 401");
   await assert.rejects(run({ stdout: `${JSON.stringify({ event: "result", result: { status: "ERROR", error: "429 RESOURCE_EXHAUSTED" } })}\n` }, { ANTIGRAVITY_AUTH_JSON: '{"t":"x"}' }), (e) => e instanceof LimitError && e.plan === "Antigravity", "a plan's limit");
+  // A plan that ran out doesn't always say RESOURCE_EXHAUSTED: a checker whose plan ran out still hands the check on.
+  await assert.rejects(run({ stderr: "HTTP 429: Individual quota reached. Resets in 37m22s", code: 1 }, { ANTIGRAVITY_AUTH_JSON: '{"t":"x"}' }), (e) => e instanceof LimitError && e.plan === "Antigravity");
+  await assert.rejects(run({ stdout: `${JSON.stringify({ event: "result", result: { status: "ERROR", error: "You have exhausted your capacity on this model. Your quota will reset after 1h29m57s." } })}\n` }, { ANTIGRAVITY_AUTH_JSON: '{"t":"x"}' }), LimitError);
+  await assert.rejects(run({ stderr: "Request failed with status 429", code: 1 }, { ANTIGRAVITY_AUTH_JSON: '{"t":"x"}' }), LimitError);
+  await assert.rejects(run({ stderr: "retrying in 2.429s, then failed", code: 1 }), (e) => !(e instanceof LimitError), "a delay isn't a 429");
   await assert.rejects(run({ stdout: `${JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "no json" } })}\n` }), /no structured answer/);
   await assert.rejects(run({ stderr: "boom AIza-test-key-0123456789", code: 1 }), (e) => !e.message.includes("AIza-test-key-0123456789"));
   await assert.rejects(run({ stdout: success }, { GEMINI_API_KEY: undefined }), LoginError, "no login at all");
