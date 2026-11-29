@@ -1,6 +1,6 @@
 import { RESOLVED_ONLY, type PriorFinding } from "./prompt.js";
 import { STILL_HOLDS_MARKER } from "./publish/closed.js";
-import { encodeMark, MAX_NOTE, trustedComment, type PrComment } from "./publish/handled.js";
+import { encodeMark, MAX_NOTE, type PrComment } from "./publish/handled.js";
 import { withoutHidden } from "./skills.js";
 import type { Finding, Review } from "./types.js";
 
@@ -40,14 +40,8 @@ export function teamAnswerFromEnv(env: NodeJS.ProcessEnv = process.env): TeamAns
   return { by, at: env.MERGELIGHT_COMMENT_AT ?? new Date().toISOString(), url, text: text.slice(0, MAX_ANSWER), ...(commentId ? { commentId } : {}) };
 }
 
-/** Quoted lines (a "Quote reply" of a finding, say) aren't what the person said. */
-function ownWords(body: string): string {
-  return withoutHidden(body)
-    .split("\n")
-    .filter((l) => !/^\s*>/.test(l))
-    .join("\n")
-    .trim();
-}
+/** When a comment's current text was written: an edit counts from the edit. */
+const writtenAt = (c: PrComment & { updated_at?: string }) => c.updated_at ?? c.created_at ?? "";
 
 /**
  * Comments on the pull request, written or edited since the latest review, by people who can push: the
@@ -60,21 +54,22 @@ export async function teamComments(comments: (PrComment & { updated_at?: string 
   if (!since || !Number.isFinite(Date.parse(since))) return [];
   const fresh = comments
     .filter((c) => c.user?.type === "User" && /^[\w.-]{1,100}$/.test(c.user.login ?? ""))
-    .filter((c) => Date.parse(c.updated_at ?? c.created_at ?? "") > Date.parse(since))
+    .filter((c) => Date.parse(writtenAt(c)) > Date.parse(since))
     .filter((c) => !(c.body ?? "").includes("<!-- mergelight:"))
-    .map((c) => ({ c, text: ownWords(c.body ?? "") }))
+    // Quoted lines stay: a "Quote reply" of a finding is how a comment says which one it answers.
+    .map((c) => ({ c, text: withoutHidden(c.body ?? "").trim() }))
     .filter(({ text }) => text && !/^@(?!mergelight)[A-Za-z0-9-]/i.test(text))
-    .sort((a, b) => Date.parse(b.c.created_at ?? "") - Date.parse(a.c.created_at ?? ""));
+    .sort((a, b) => Date.parse(writtenAt(b.c)) - Date.parse(writtenAt(a.c)));
   const out: TeamAnswer[] = [];
   let room = MAX_ANSWER;
   for (const { c, text } of fresh) {
     if (room <= 0) break;
-    const can = await canWrite(c.user!.login!);
-    // As for marks: when GitHub can't be asked, the association is all there is.
-    if (can === false || (can === null && !trustedComment(c))) continue;
+    // Only when GitHub says they can push, as for a comment that starts a review: being a member of the
+    // org isn't enough to leave a finding.
+    if ((await canWrite(c.user!.login!)) !== true) continue;
     const kept = text.slice(0, room);
     room -= kept.length;
-    out.push({ by: c.user!.login!, at: c.created_at ?? "", url: c.html_url, text: kept, commentId: c.id });
+    out.push({ by: c.user!.login!, at: writtenAt(c), url: c.html_url, text: kept, commentId: c.id });
   }
   return out.reverse();
 }
@@ -84,7 +79,8 @@ export async function teamComments(comments: (PrComment & { updated_at?: string 
  * run, if any, and the ones written since the latest review, without the same comment twice.
  */
 export function reviewAnswers(started: TeamAnswer | null, since: TeamAnswer[]): TeamAnswer[] {
-  const all = [...since.filter((a) => !started || a.url !== started.url), ...(started ? [started] : [])];
+  // In the order they were written, so the later of two answers is the later one, whichever started the run.
+  const all = [...since.filter((a) => !started || a.url !== started.url), ...(started ? [started] : [])].sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
   return all.map((a, i) => ({ ...a, ref: `A${i + 1}` }));
 }
 
@@ -107,21 +103,26 @@ export interface AnsweredDecision {
 /**
  * The earlier findings the verifier left because the team's answer decided so, each with the team's
  * reason as the verifier put it. Only earlier findings: a candidate isn't the team's to decide on.
- * answers: the review's answers, to tell whose decision it is. One that names none is the latest answer's.
+ * answers: the review's answers, to tell whose decision it is. A reason that names none is a decision only
+ * when there is one answer, and one that names an answer the verifier wasn't given is none.
  */
-export function decisionsFromAnswer(previous: PriorFinding[] | undefined, rejected: { candidate: string; reason: string }[], answers: Pick<TeamAnswer, "ref">[] = []): AnsweredDecision[] {
+export function decisionsFromAnswer(previous: PriorFinding[] | undefined, rejected: { candidate: string; reason: string }[], answers: Pick<TeamAnswer, "ref" | "at">[] = []): AnsweredDecision[] {
   const earlier = new Map((previous ?? []).map((p) => [p.id, p]));
-  const refs = new Set(answers.map((a) => a.ref));
+  const byRef = new Map(answers.map((a) => [a.ref, a]));
   const decided = new Map<string, AnsweredDecision>();
   for (const r of rejected) {
     const p = earlier.get(r.candidate);
     const m = DECIDED.exec(r.reason);
-    // A finding someone decided on before, with a reason, keeps their decision and their name. A thread
-    // resolved without a word gets its reason from the answer.
-    const reasoned = p?.handled?.as === "wont_fix" && Boolean(p.handled.note) && p.handled.note !== RESOLVED_ONLY;
-    if (!p || !m || decided.has(p.id) || reasoned) continue;
-    const ref = m[1] && refs.has(m[1].toUpperCase()) ? m[1].toUpperCase() : answers.at(-1)?.ref;
-    decided.set(p.id, { id: p.id, title: p.title, note: m[2]!.replace(/\s+/g, " ").trim(), ...(ref ? { ref } : {}) });
+    if (!p || !m || decided.has(p.id)) continue;
+    const named = m[1]?.toUpperCase();
+    const answer = named ? byRef.get(named) : answers.length === 1 ? answers[0] : undefined;
+    if (!answer?.ref) continue;
+    // A finding someone decided on before, with a reason, keeps their decision and their name, unless
+    // this answer was written after it. A thread resolved without a word gets its reason from the answer.
+    const reasoned = p.handled?.as === "wont_fix" && Boolean(p.handled.note) && p.handled.note !== RESOLVED_ONLY;
+    const newer = Boolean(named) && Date.parse(answer.at ?? "") > Date.parse(p.handled?.at ?? "");
+    if (reasoned && !newer) continue;
+    decided.set(p.id, { id: p.id, title: p.title, note: m[2]!.replace(/\s+/g, " ").trim(), ref: answer.ref });
   }
   return [...decided.values()];
 }

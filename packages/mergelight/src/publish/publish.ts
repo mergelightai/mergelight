@@ -213,7 +213,8 @@ const TEAM_DECIDED = /\bthe team decided not to fix\b/i;
  * what the team said on this pull request, and nothing more.
  */
 export function confirmReasons(previous: PriorFinding[] | undefined, rejected: { candidate: string; reason: string }[]): PriorFinding[] | undefined {
-  const declined = new Set(rejected.filter((r) => TEAM_DECIDED.test(r.reason)).map((r) => r.candidate));
+  // A reason that names a comment, like (A1), is that comment's decision: it doesn't confirm the thread's reason.
+  const declined = new Set(rejected.filter((r) => TEAM_DECIDED.test(r.reason) && !/\(A\d{1,3}\)/i.test(r.reason)).map((r) => r.candidate));
   return previous?.map((p) => {
     if (p.handled?.from !== "reply" || !p.handled.remember || declined.has(p.id)) return p;
     const { remember: _remember, tries: _tries, ...handled } = p.handled;

@@ -855,6 +855,8 @@ test("a candidate reason is kept only when the verifier dropped its finding beca
   assert.equal("tries" in kept[2].handled, false);
   assert.equal(kept[2].handled.note, "said", "what was said stays for this pull request");
   assert.equal(confirmReasons(undefined, []), undefined);
+  // A reason that names a comment is that comment's decision, not the thread's.
+  assert.equal(confirmReasons([candidate("aaaaaaaaaa")], [{ candidate: "aaaaaaaaaa", reason: "the team decided not to fix this (A1): other reason" }])[0].handled.remember, undefined);
 });
 
 test("a Reviewing comment left by an earlier run says this run's plan, and keeps its state", async () => {

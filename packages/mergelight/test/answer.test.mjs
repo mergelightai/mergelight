@@ -58,12 +58,13 @@ test("decisions come from the earlier findings the verifier left because the ans
     { candidate: "cccccccccc", reason: "Fixed: the list name now comes first." },
     { candidate: "C3", reason: "the team decided not to fix this: a candidate isn't theirs to decide" },
   ];
-  const decided = decisionsFromAnswer(previous, rejected);
+  const decided = decisionsFromAnswer(previous, rejected, [{ ref: "A1", at: answer.at }]);
   assert.deepEqual(decided, [
-    { id: "aaaaaaaaaa", title: "Saved workouts are missing", note: "the account has no saved workouts outside programs." },
-    { id: "bbbbbbbbbb", title: "Recipe videos are missing", note: "they will fix it in another pull request" },
-    { id: "ffffffffff", title: "Resolved quietly", note: "only staff run it" },
+    { id: "aaaaaaaaaa", title: "Saved workouts are missing", note: "the account has no saved workouts outside programs.", ref: "A1" },
+    { id: "bbbbbbbbbb", title: "Recipe videos are missing", note: "they will fix it in another pull request", ref: "A1" },
+    { id: "ffffffffff", title: "Resolved quietly", note: "only staff run it", ref: "A1" },
   ]);
+  assert.deepEqual(decisionsFromAnswer(previous, rejected), [], "no answer, no decision");
   // Kept as the person's own decisions, so the server can remember their reasons.
   const kept = withDecisions(previous, decided, answer, "head1");
   assert.deepEqual(kept[0].handled, { as: "wont_fix", note: "the account has no saved workouts outside programs.", by: "steelzeh", sha: "head1", from: "mark", at: answer.at });
@@ -110,24 +111,24 @@ test("comments since the latest review, by people who can push, are the team's a
   ];
   const canWrite = async (login) => (login === "reader" ? false : true);
   const read = await teamComments(comments, canWrite, since);
-  assert.deepEqual(read.map((a) => [a.commentId, a.text]), [
-    [7, "Edited later: fixed the snapshots."],
-    [2, "Not worth it: none in this account."],
-    [8, "@mergelight-ai Not worth it."],
-  ], "oldest first, quotes and other people's mentions left out");
+  assert.deepEqual(read.map((a) => [a.commentId, a.text, a.at]), [
+    [2, "> Saved workouts are missing\nNot worth it: none in this account.", "2030-01-01T10:05:00Z"],
+    [7, "Edited later: fixed the snapshots.", "2030-01-01T10:10:00Z"],
+    [8, "@mergelight-ai Not worth it.", "2030-01-01T10:11:00Z"],
+  ], "in the order written, an edit from the edit; quotes kept, other people's mentions left out");
   assert.equal(read[1].by, "steelzeh");
   assert.deepEqual(await teamComments(comments, canWrite, undefined), [], "no review yet: nothing to answer");
-  // GitHub can't say: the association decides, as for marks.
-  assert.equal((await teamComments([c(9, "x", "Not worth it.", "2030-01-01T10:20:00Z", { author_association: "NONE" })], async () => null, since)).length, 0);
+  // GitHub can't say: not read, also from a member.
+  assert.equal((await teamComments([c(9, "x", "Not worth it.", "2030-01-01T10:20:00Z")], async () => null, since)).length, 0);
   // Long comments: the newest fit first, within MAX_ANSWER in all.
   const long = await teamComments([c(10, "a", "x".repeat(MAX_ANSWER), "2030-01-01T10:20:00Z"), c(11, "b", "y".repeat(10), "2030-01-01T10:30:00Z")], canWrite, since);
   assert.deepEqual(long.map((a) => [a.commentId, a.text.length]), [[10, MAX_ANSWER - 10], [11, 10]]);
 });
 
-test("the comment that started the run is read once, last, and every answer gets its id", () => {
-  const since = [{ ...answer, url: "u1", commentId: 1 }, { ...answer, url: answer.url, commentId: 9 }];
+test("the comment that started the run is read once, in the order written, and every answer gets its id", () => {
+  const since = [{ ...answer, url: "u1", commentId: 1, at: "2029-12-31T10:00:00Z" }, { ...answer, url: answer.url, commentId: 9 }, { ...answer, url: "u2", commentId: 2, at: "2030-01-02T10:00:00Z" }];
   const all = reviewAnswers({ ...answer, commentId: 9 }, since);
-  assert.deepEqual(all.map((a) => [a.ref, a.commentId]), [["A1", 1], ["A2", 9]]);
+  assert.deepEqual(all.map((a) => [a.ref, a.commentId]), [["A1", 1], ["A2", 9], ["A3", 2]], "a correction after the starting comment comes after it");
   assert.deepEqual(reviewAnswers(null, []), []);
 });
 
@@ -148,15 +149,18 @@ test("each decision is the decision of the comment the verifier names, and named
     { candidate: "C1", reason: "the team fixed this (A1)" },
   ];
   const decided = decisionsFromAnswer(previous, rejected, answers);
-  assert.deepEqual(decided, [
-    { id: "aaaaaaaaaa", title: "One", note: "only staff use it", ref: "A1" },
-    { id: "bbbbbbbbbb", title: "Two", note: "older form", ref: "A2" },
-  ]);
+  assert.deepEqual(decided, [{ id: "aaaaaaaaaa", title: "One", note: "only staff use it", ref: "A1" }], "with two answers, one that names none is nobody's");
+  assert.deepEqual(decisionsFromAnswer(previous, [{ candidate: "aaaaaaaaaa", reason: "the team decided not to fix this (A7): x" }], answers), [], "an answer it wasn't given");
+  // A newer answer that names itself replaces an older reason; one written before it doesn't.
+  const reasoned = [{ ...previous[0], handled: { as: "wont_fix", note: "old reason", by: "bob", sha: null, from: "mark", at: "2030-01-01T10:00:30Z" } }];
+  const again = [{ candidate: "aaaaaaaaaa", reason: "the team decided not to fix this (A1): new reason" }];
+  assert.deepEqual(decisionsFromAnswer(reasoned, again, answers).map((d) => d.note), ["new reason"]);
+  assert.deepEqual(decisionsFromAnswer([{ ...reasoned[0], handled: { ...reasoned[0].handled, at: "2030-01-01T10:02:00Z" } }], again, answers), []);
   assert.deepEqual([...heardAnswers(previous, rejected)].sort(), ["A1", "A2"]);
   const kept = withDecisions(previous, decided, answers, "head1");
   assert.equal(kept[0].handled.by, "alice");
   assert.equal(kept[0].handled.at, "2030-01-01T10:01:00Z");
-  assert.equal(kept[1].handled.by, "steelzeh");
+  assert.equal(kept[1].handled, undefined);
   assert.equal(kept[2].handled, undefined);
 });
 
