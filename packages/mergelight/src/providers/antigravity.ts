@@ -188,9 +188,10 @@ const REFUSED = /PERMISSION_DENIED|(?<![\d.])403(?!\d|\.\d)/;
 /**
  * A used-up limit. A Google AI plan that ran out says "Individual quota reached" or "You have exhausted your
  * capacity on this model" with HTTP 429, not always with RESOURCE_EXHAUSTED. Without this, a checker whose plan
- * ran out would end the whole review instead of handing the check to the reviewer.
+ * ran out would end the whole review instead of handing the check to the reviewer. A 429 alone isn't one: it can
+ * be a short throttle, which a new run gets past.
  */
-const QUOTA = /RESOURCE_EXHAUSTED|quota exceeded|exceeded your current quota|quota reached|exhausted your capacity|out of credits|rate limit|(?<![\d.])429(?!\d|\.\d)/i;
+const QUOTA = /RESOURCE_EXHAUSTED|quota exceeded|exceeded your current quota|quota reached|exhausted your capacity|out of credits|rate limit/i;
 
 const SPAN_UNIT: Record<string, number> = { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1000 };
 

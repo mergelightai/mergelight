@@ -246,7 +246,7 @@ test("a refused login, a used-up quota and a missing answer each say what happen
   // A plan that ran out doesn't always say RESOURCE_EXHAUSTED: a checker whose plan ran out still hands the check on.
   await assert.rejects(run({ stderr: "HTTP 429: Individual quota reached. Resets in 37m22s", code: 1 }, { ANTIGRAVITY_AUTH_JSON: '{"t":"x"}' }), (e) => e instanceof LimitError && e.plan === "Antigravity" && / UTC$/.test(e.resets) && /Resets: .* UTC\./.test(e.message), "and says when it resets");
   await assert.rejects(run({ stdout: `${JSON.stringify({ event: "result", result: { status: "ERROR", error: "You have exhausted your capacity on this model. Your quota will reset after 1h29m57s." } })}\n` }, { ANTIGRAVITY_AUTH_JSON: '{"t":"x"}' }), LimitError);
-  await assert.rejects(run({ stderr: "Request failed with status 429", code: 1 }, { ANTIGRAVITY_AUTH_JSON: '{"t":"x"}' }), LimitError);
+  await assert.rejects(run({ stderr: "Request failed with status 429", code: 1 }, { ANTIGRAVITY_AUTH_JSON: '{"t":"x"}' }), (e) => !(e instanceof LimitError) && /status 429/.test(e.message), "a 429 alone can be a short throttle: agy's own words go along");
   await assert.rejects(run({ stderr: "retrying in 2.429s, then failed", code: 1 }), (e) => !(e instanceof LimitError), "a delay isn't a 429");
   await assert.rejects(run({ stdout: `${JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "no json" } })}\n` }), /no structured answer/);
   await assert.rejects(run({ stderr: "boom AIza-test-key-0123456789", code: 1 }), (e) => !e.message.includes("AIza-test-key-0123456789"));
