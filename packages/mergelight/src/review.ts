@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { actionsUsedBy, fetchActionSources, notRead, type NotRead } from "./action-source.js";
+import { actionsUsedBy, fetchActionSources, notRead, usesMergelight, type NotRead } from "./action-source.js";
 import { fetchPullRequest, type PrRef } from "./github.js";
 import {
   buildCheckPrompt,
@@ -372,6 +372,8 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
     const addedTo = ws.changedFiles.filter((f) => f.added > 0).map((f) => f.path);
     const focuses = focusesFor(addedTo);
     let unread: NotRead[] = [];
+    // Every reviewer, not only the supply one: a comment trigger reads as an access problem too.
+    if (usesMergelight(ws.dir, addedTo)) input.mergelightAction = true;
     if (focuses.includes("supply")) {
       const uses = actionsUsedBy(ws.dir, addedTo);
       if (uses.length) progress("Reading the source of the actions these workflows use");
