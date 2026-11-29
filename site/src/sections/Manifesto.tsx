@@ -1,7 +1,7 @@
 import ScrollReveal from '../components/reactbits/ScrollReveal';
 import GradientText from '../components/reactbits/GradientText';
 import StarBorder from '../components/reactbits/StarBorder';
-import { EARLY, GITHUB } from '../links';
+import { GITHUB, SETUP } from '../links';
 import { Container, GitHubIcon } from '../ui';
 
 export default function Manifesto() {
@@ -25,8 +25,8 @@ export default function Manifesto() {
             </GradientText>
           </p>
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
-            <StarBorder as="a" href={EARLY} color="#3fe8b8" radius={999} backgroundColor="#0e0c18" textColor="#eceaf4">
-              Get early access
+            <StarBorder as="a" href={SETUP} color="#3fe8b8" radius={999} backgroundColor="#0e0c18" textColor="#eceaf4">
+              Get started
             </StarBorder>
             <a
               href={GITHUB}

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import CountUp from '../components/reactbits/CountUp';
 import PixelCard from '../components/reactbits/PixelCard';
 import { LIGHT_PER_DEV, PRO_PER_DEV } from '../bills';
-import { EARLY, GITHUB } from '../links';
+import { DASHBOARD, GITHUB } from '../links';
 import { Check, Container, GitHubIcon, SectionHead } from '../ui';
 
 type Item = { text: string; soon?: boolean };
@@ -110,7 +110,7 @@ export default function Pricing() {
       <Container>
         <SectionHead
           center
-          eyebrow="Planned pricing"
+          eyebrow="Pricing"
           title={`Reviews are free. Teams from $${LIGHT_PER_DEV}.`}
           lead="Every plan runs on your own Claude or ChatGPT subscription, so there's never a per-review or per-file bill."
         />
@@ -145,8 +145,8 @@ export default function Pricing() {
             colors={['#134236', '#1d6a56', '#2a9a7a']}
             glowColor="#3fe8b8"
             cta={
-              <a href={EARLY} className={filled}>
-                Get early access
+              <a href={DASHBOARD} className={filled}>
+                Get Light
               </a>
             }
           />
@@ -163,8 +163,8 @@ export default function Pricing() {
             colors={['#2e2850', '#41387c', '#6a5bb5']}
             glowColor="#b89cff"
             cta={
-              <a href={EARLY} className={outline}>
-                Get early access
+              <a href={DASHBOARD} className={outline}>
+                Get Pro
               </a>
             }
           />

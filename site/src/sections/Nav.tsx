@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DOCS, EARLY, GITHUB, SETUP } from '../links';
+import { DOCS, GITHUB, SETUP } from '../links';
 import { GitHubIcon } from '../ui';
 
 export default function Nav() {
@@ -37,8 +37,8 @@ export default function Nav() {
           <a href={SETUP} className="text-sm text-muted transition-colors hover:text-fg md:hidden">
             Set up
           </a>
-          <a href={EARLY} className="rounded-full bg-fg px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-white">
-            Get early access
+          <a href={SETUP} className="rounded-full bg-fg px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-white">
+            Get started
           </a>
         </div>
       </div>
