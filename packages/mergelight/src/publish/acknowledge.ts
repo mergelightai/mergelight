@@ -53,7 +53,7 @@ export async function acknowledgeAnswers(
       await react(`issues/comments/${a.commentId}`, "eyes");
       // The comment that started the run already got a reply that lists what still holds.
       if (a !== started) {
-        const posted = await api.write("POST", `issues/${number}/comments`, { body: disagreeReplyBody(a, mine, kept, review.pr.head_sha) }).catch((e) => (log(`Couldn't answer a comment: ${(e as Error).message}`), null));
+        const posted = await api.write("POST", `issues/${number}/comments`, { body: disagreeReplyBody(a, mine, kept) }).catch((e) => (log(`Couldn't answer a comment: ${(e as Error).message}`), null));
         if (posted !== null || api.dryRun) replied++;
       }
     } else if (mine.length || took.has(a.ref)) {

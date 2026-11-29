@@ -165,12 +165,12 @@ test("each decision is the decision of the comment the verifier names, and named
 });
 
 test("Mergelight's replies where it disagrees say why, keep the decisions, and never name it", () => {
-  const body = disagreeReplyBody(answer, [{ id: "aaaaaaaaaa", title: "One", note: "none here" }], [{ title: "Prices lose digits @team", verdict: "Typing 1,234.56 still saves 1.23.", tier: "list" }, { title: "Rare", verdict: "Still there.", tier: "hardening" }], "head1");
+  const body = disagreeReplyBody(answer, [{ id: "aaaaaaaaaa", title: "One", note: "none here" }], [{ title: "Prices lose digits @team", verdict: "Typing 1,234.56 still saves 1.23.", tier: "list" }, { title: "Rare", verdict: "Still there.", tier: "hardening" }]);
   assert.match(body, /^<!-- mergelight:answer-checked -->\nRead the answer from steelzeh/);
   assert.match(body, /\*\*Left as you decided \(1\):\*\* these don't come back\.\n- One: none here/);
   assert.match(body, /\*\*Checked against the code, and still there \(2\):\*\*\n- Prices lose digits @​team: Typing 1,234\.56 still saves 1\.23\.\n- Rare: Still there\. \(doesn't hold the merge\)/);
   assert.doesNotMatch(body, /@mergelight-ai/);
-  assert.deepEqual(decodeMarks(body).map((m) => m.ids), [["aaaaaaaaaa"]]);
+  assert.deepEqual(decodeMarks(body), [], "the state keeps the decisions, under the person's name");
   assert.match(stillHoldsBody({ verdict: "Still saves @alice 1.23.", tier: "post" }), /^<!-- mergelight:still-holds -->\n👀 \*\*Read your reply, but this still holds:\*\* Still saves @​alice 1\.23\./);
   assert.match(stillHoldsBody({ verdict: "x", tier: "hardening" }), /doesn't hold the merge/);
 });

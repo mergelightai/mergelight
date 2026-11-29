@@ -621,7 +621,7 @@ test("the verifier hears what the team said, and is told how to weigh it", () =>
   );
   assert.ok(prompt.includes("team: marked fixed by teammate: Added a guard"));
   assert.ok(prompt.includes("team: decided not to fix, by teammate: Only admins"));
-  assert.match(prompt, /a major bug that can still happen/);
+  assert.match(prompt, /a major bug or a major security problem that can still happen/);
   assert.equal(prompt.match(/\n  team: /g).length, 2);
 });
 

@@ -194,10 +194,9 @@ export const DISAGREE_MARKER = "<!-- mergelight:answer-checked -->";
 
 /**
  * Mergelight's reply to a comment that didn't name it, when the review kept some of the findings it
- * answered: what it took from the comment, and for each finding it kept, why. Decisions are kept as
- * marks too. Never names Mergelight with an @.
+ * answered: what it took from the comment, and for each finding it kept, why. Never names Mergelight with an @.
  */
-export function disagreeReplyBody(answer: TeamAnswer, decided: AnsweredDecision[], kept: Pick<Finding, "title" | "verdict" | "tier">[], sha: string): string {
+export function disagreeReplyBody(answer: TeamAnswer, decided: AnsweredDecision[], kept: Pick<Finding, "title" | "verdict" | "tier">[]): string {
   const out = [DISAGREE_MARKER, `Read the answer from ${line(answer.by)}${answer.url ? ` ([comment](${answer.url}))` : ""}.`];
   if (decided.length) {
     out.push("", `**Left as you decided (${decided.length}):** these don't come back.`);
@@ -206,7 +205,8 @@ export function disagreeReplyBody(answer: TeamAnswer, decided: AnsweredDecision[
   out.push("", `**Checked against the code, and still there (${kept.length}):**`);
   for (const f of kept) out.push(`- ${line(f.title)}: ${line(f.verdict)}${f.tier === "hardening" ? " (doesn't hold the merge)" : ""}`);
   out.push("", "If this is wrong too, say why in a new comment. The next review reads it.");
-  for (const d of decided) out.push(encodeMark([d.id], "wont_fix", `${answer.by}: ${d.note}`.slice(0, MAX_NOTE), sha));
+  // No marks here: the decisions are kept in the review's state under the person's own name, and a mark
+  // in this newer comment would put Mergelight's name on them and outrank a teammate's later mark.
   return out.join("\n");
 }
 
