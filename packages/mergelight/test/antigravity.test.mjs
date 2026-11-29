@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { agyResult, antigravityLogin, GUARD_SCRIPT, homeBase, removeAgyFiles, runAntigravity, sweepStaleHomes } from "../dist/providers/antigravity.js";
+import { agyResets, agyResult, antigravityLogin, GUARD_SCRIPT, homeBase, removeAgyFiles, runAntigravity, sweepStaleHomes } from "../dist/providers/antigravity.js";
 import { LimitError, LoginError } from "../dist/providers/codex.js";
 import { safeAgyHomes } from "../dist/providers/agy-login.js";
 
@@ -244,7 +244,7 @@ test("a refused login, a used-up quota and a missing answer each say what happen
   await assert.rejects(run({ stderr: "Error 429 RESOURCE_EXHAUSTED retryDelay: 3.401s", code: 1 }), LimitError, "a retry delay isn't a 401");
   await assert.rejects(run({ stdout: `${JSON.stringify({ event: "result", result: { status: "ERROR", error: "429 RESOURCE_EXHAUSTED" } })}\n` }, { ANTIGRAVITY_AUTH_JSON: '{"t":"x"}' }), (e) => e instanceof LimitError && e.plan === "Antigravity", "a plan's limit");
   // A plan that ran out doesn't always say RESOURCE_EXHAUSTED: a checker whose plan ran out still hands the check on.
-  await assert.rejects(run({ stderr: "HTTP 429: Individual quota reached. Resets in 37m22s", code: 1 }, { ANTIGRAVITY_AUTH_JSON: '{"t":"x"}' }), (e) => e instanceof LimitError && e.plan === "Antigravity");
+  await assert.rejects(run({ stderr: "HTTP 429: Individual quota reached. Resets in 37m22s", code: 1 }, { ANTIGRAVITY_AUTH_JSON: '{"t":"x"}' }), (e) => e instanceof LimitError && e.plan === "Antigravity" && / UTC$/.test(e.resets) && /Resets: .* UTC\./.test(e.message), "and says when it resets");
   await assert.rejects(run({ stdout: `${JSON.stringify({ event: "result", result: { status: "ERROR", error: "You have exhausted your capacity on this model. Your quota will reset after 1h29m57s." } })}\n` }, { ANTIGRAVITY_AUTH_JSON: '{"t":"x"}' }), LimitError);
   await assert.rejects(run({ stderr: "Request failed with status 429", code: 1 }, { ANTIGRAVITY_AUTH_JSON: '{"t":"x"}' }), LimitError);
   await assert.rejects(run({ stderr: "retrying in 2.429s, then failed", code: 1 }), (e) => !(e instanceof LimitError), "a delay isn't a 429");
@@ -308,4 +308,13 @@ test("the folder for logins must be this user's own and closed to others, or no 
 
 test("Antigravity never runs a job", async () => {
   await assert.rejects(runAntigravity({ cwd: temp("job"), prompt: "x", schema: {}, edit: true }), /only review/);
+});
+
+test("a plan's reset countdown becomes a time in UTC, rounded up to the minute", () => {
+  const now = Date.UTC(2026, 10, 29, 22, 0, 0);
+  assert.equal(agyResets("HTTP 429: Individual quota reached. Resets in 37m22s", now), "Nov 29, 10:38 PM UTC");
+  assert.equal(agyResets("RESOURCE_EXHAUSTED (code 429): You have exhausted your capacity on this model. Your quota will reset after 1h29m57s.", now), "Nov 29, 11:30 PM UTC");
+  assert.equal(agyResets("Weekly limit reached. Resets in 3d4h", now), "Dec 3, 2:00 AM UTC");
+  assert.equal(agyResets("Error 429 RESOURCE_EXHAUSTED retryDelay: 3.401s", now), null, "a retry delay isn't a reset");
+  assert.equal(agyResets("429 RESOURCE_EXHAUSTED", now), null);
 });
