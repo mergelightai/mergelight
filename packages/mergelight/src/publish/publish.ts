@@ -9,7 +9,8 @@ import type { FailureNotice } from "./markdown.js";
 import { jobsLines, failedSummaryBody, FINDING_MARKER_RE, headline, inlineBody, isFailedSummary, isPendingSummary, isReviewingSummary, LIGHT, pendingSummaryBody, SUMMARY_MARKER, summaryBody, type ReviewPlan } from "./markdown.js";
 import { askWriteAccess, MAX_NOTE, readMarks, trustedComment, writeAccess, type Mark, type PrComment } from "./handled.js";
 import { withoutHidden } from "../skills.js";
-import { decodeState, nextState, stateBlock, type ReviewState, type StateFinding } from "./state.js";
+import { decodeState, nextState, stateBlock, type ReviewState, type StateDecision, type StateFinding } from "./state.js";
+import { teamComments, type TeamAnswer } from "../answer.js";
 import { newerVersion } from "../update.js";
 
 export { trustedComment } from "./handled.js";
@@ -41,6 +42,8 @@ export interface PrReviewState {
   state: ReviewState | null;
   marks: Map<string, Mark>;
   reviewComments: ReviewComment[];
+  /** Every comment on the pull request's conversation. */
+  issueComments: PrComment[];
 }
 
 /**
@@ -62,7 +65,23 @@ export async function readPrReviewState(api: GitHub, number: number): Promise<Pr
   const reviewComments = await api.list<ReviewComment>(`pulls/${number}/comments`);
   const summary = await ownSummary(issueComments, () => api.viewer());
   const marks = await readMarks([...issueComments, ...reviewComments], askWriteAccess(api));
-  return { summary, state: decodeState(summary?.body), marks, reviewComments };
+  const state = decodeState(summary?.body);
+  withStateDecisions(marks, state?.decided);
+  return { summary, state, marks, reviewComments, issueComments };
+}
+
+/**
+ * Decisions from the team's comments, as Mergelight kept them in its own state, read like marks. A
+ * newer mark on the same finding, such as one through the agent tools, stays.
+ */
+export function withStateDecisions(marks: Map<string, Mark>, decided: StateDecision[] | undefined): Map<string, Mark> {
+  for (const d of decided ?? []) {
+    if (typeof d?.id !== "string" || typeof d.note !== "string" || typeof d.by !== "string") continue;
+    const old = marks.get(d.id);
+    if (old && Date.parse(old.at) > Date.parse(d.at)) continue;
+    marks.set(d.id, { id: d.id, as: "wont_fix", note: d.note.slice(0, MAX_NOTE), sha: d.sha ?? null, by: d.by, at: d.at, url: d.url ?? "" });
+  }
+  return marks;
 }
 
 const MAX_PREVIOUS = 40;
@@ -109,8 +128,18 @@ export async function previousFindings(api: GitHub, number: number, headSha?: st
 }
 
 /** What earlier rounds found, and how many rounds there were: the next review is round + 1. */
-export async function previousReview(api: GitHub, number: number, headSha?: string): Promise<{ findings: PriorFinding[]; round: number }> {
-  const { summary, state, marks } = await readPrReviewState(api, number);
+/**
+ * A person's replies in a finding's thread that no review has read yet: the next review reacts to them, or
+ * answers there when it keeps the finding anyway. commentId: the finding's own comment, to reply to.
+ */
+export interface HeardReplies {
+  id: string;
+  commentId: number;
+  replies: number[];
+}
+
+export async function previousReview(api: GitHub, number: number, headSha?: string): Promise<{ findings: PriorFinding[]; round: number; heard: HeardReplies[]; comments: TeamAnswer[] }> {
+  const { summary, state, marks, issueComments } = await readPrReviewState(api, number);
   const threads = await reviewThreads(api, number).catch(() => []);
   const resolved = await resolvedByPeople(threads, writeAccess(api));
   // Mergelight's own login is the one its summary comment carries.
@@ -121,6 +150,7 @@ export async function previousReview(api: GitHub, number: number, headSha?: stri
   // A decision not to fix must reach the verifier however long the list gets, or the problem comes back as new.
   const order = (f: StateFinding) => (marks.get(f.id)?.as === "wont_fix" || resolved.has(f.id) ? 0 : f.status === "gone" ? 2 : 1);
   const kept = (state?.findings ?? []).sort((a, b) => order(a) - order(b)).slice(0, MAX_PREVIOUS);
+  const heard: HeardReplies[] = [];
   const findings = await Promise.all(
     kept.map(async (f) => {
       const { id, title, file, line, end_line, how } = f;
@@ -150,10 +180,16 @@ export async function previousReview(api: GitHub, number: number, headSha?: stri
           : by
             ? { as: "wont_fix" as const, note: RESOLVED_ONLY, by, sha: null, from: "thread" as const }
             : undefined;
+      // Read for the first time by this review: it reacts to them once it is done. Only replies that reach
+      // the verifier as the person's reason, and only those Mergelight hasn't answered in the thread.
+      const unread = handled?.from === "reply" && latest ? (reply?.replies ?? []).filter((r) => Date.parse(r.at) > Date.parse(latest.at) && !r.answered).map((r) => r.id) : [];
+      if (unread.length) heard.push({ id, commentId: reply!.commentId, replies: unread });
       return { id, title, file, line, end_line, how, ...(handled ? { handled } : {}) };
     }),
   );
-  return { findings, round: state?.round ?? 0 };
+  // Comments written since the latest review, by people who can push: the team's answers, read once.
+  const comments = await teamComments(issueComments, askWriteAccess(api), latest?.at).catch(() => []);
+  return { findings, round: state?.round ?? 0, heard, comments };
 }
 
 /** How many reviews send a waiting reason before it is given up on. */
@@ -177,7 +213,8 @@ const TEAM_DECIDED = /\bthe team decided not to fix\b/i;
  * what the team said on this pull request, and nothing more.
  */
 export function confirmReasons(previous: PriorFinding[] | undefined, rejected: { candidate: string; reason: string }[]): PriorFinding[] | undefined {
-  const declined = new Set(rejected.filter((r) => TEAM_DECIDED.test(r.reason)).map((r) => r.candidate));
+  // A reason that names a comment, like (A1), is that comment's decision: it doesn't confirm the thread's reason.
+  const declined = new Set(rejected.filter((r) => TEAM_DECIDED.test(r.reason) && !/\(A\d{1,3}\)/i.test(r.reason)).map((r) => r.candidate));
   return previous?.map((p) => {
     if (p.handled?.from !== "reply" || !p.handled.remember || declined.has(p.id)) return p;
     const { remember: _remember, tries: _tries, ...handled } = p.handled;
@@ -355,6 +392,8 @@ export async function publishReview(
     startedAt?: Date;
     /** Reasons given in threads that this review sends to keep, until the server confirms them. Left out, the earlier list stays. */
     remember?: { id: string; at: string }[];
+    /** Decisions this review took from the team's comments, kept in the state for later rounds. */
+    decided?: StateDecision[];
   } = {},
 ): Promise<PublishResult> {
   const log = opts.log ?? (() => {});
@@ -424,7 +463,9 @@ export async function publishReview(
 
   // A saved review posted later is dated now: replies written since it ran are older than this round.
   const started = opts.startedAt ?? new Date();
-  const state = nextState(prev, review.findings, review.pr.head_sha, review.light, urls, Number.isFinite(started.getTime()) ? started : new Date(), opts.remember ?? prev?.remember);
+  const state = nextState(prev, review.findings, review.pr.head_sha, review.light, urls, Number.isFinite(started.getTime()) ? started : new Date(), opts.remember ?? prev?.remember, opts.decided);
+  // This round's decisions count as handled in the summary it writes, as they will for later rounds.
+  withStateDecisions(marks, opts.decided);
   const summaryInput = { review, state, urls, marks, handled, update: await newerVersion(api) };
   const commentBody = summaryBody(summaryInput);
   let summaryUrl: string | null = summary?.html_url ?? null;

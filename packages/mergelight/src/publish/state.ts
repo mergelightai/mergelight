@@ -45,7 +45,25 @@ export interface ReviewState {
    * new reason. Older state doesn't have it.
    */
   remember?: { id: string; at: string; tries?: number }[];
+  /**
+   * Decisions not to fix that the team wrote in comments that didn't name Mergelight, read once by the
+   * review after them. Kept here so later rounds read them like marks. Older state doesn't have it.
+   */
+  decided?: StateDecision[];
 }
+
+/** One decision from a team's comment: whose it is, their reason, and the comment it came from. */
+export interface StateDecision {
+  id: string;
+  note: string;
+  by: string;
+  sha: string;
+  at: string;
+  url: string;
+}
+
+/** Enough for every decision on a long pull request, and no more than a comment can carry. */
+const MAX_DECIDED = 200;
 
 const MARKER = "mergelight:state:v1";
 
@@ -95,7 +113,7 @@ export function decodeState(body: string | undefined): ReviewState | null {
  * Merge this review into the previous state. at: when the review started, so whatever people wrote
  * while it ran counts as newer than it.
  */
-export function nextState(prev: ReviewState | null, findings: Finding[], sha: string, light: Light, urls: Map<string, string>, at = new Date(), remember: { id: string; at: string; tries?: number }[] = []): ReviewState {
+export function nextState(prev: ReviewState | null, findings: Finding[], sha: string, light: Light, urls: Map<string, string>, at = new Date(), remember: { id: string; at: string; tries?: number }[] = [], decided: StateDecision[] = []): ReviewState {
   const round = (prev?.round ?? 0) + 1;
   const current = new Set(findings.map((f) => f.id));
   const before = new Map((prev?.findings ?? []).map((f) => [f.id, f]));
@@ -135,5 +153,17 @@ export function nextState(prev: ReviewState | null, findings: Finding[], sha: st
     ],
     findings: merged,
     ...(remember.length ? { remember: remember.slice(0, 100) } : {}),
+    ...withDecided(prev?.decided, decided),
   };
+}
+
+/** The earlier decisions and this round's, one per finding: a newer one replaces an older. */
+function withDecided(before: StateDecision[] | undefined, now: StateDecision[]): { decided?: StateDecision[] } {
+  const byId = new Map<string, StateDecision>();
+  for (const d of [...(before ?? []), ...now]) {
+    const old = byId.get(d.id);
+    if (!old || Date.parse(d.at) >= Date.parse(old.at)) byId.set(d.id, d);
+  }
+  const all = [...byId.values()].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(-MAX_DECIDED);
+  return all.length ? { decided: all } : {};
 }

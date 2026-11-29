@@ -137,18 +137,27 @@ Tell Mergelight what you did about a finding, and the next review takes it into 
 | Fix the code and push | Checks the code. If the finding is gone, it moves to Handled |
 | Resolve the inline comment's thread, with a reply that says why | Takes it as your team's decision to leave it, and moves it to Handled. Only replies by the person who resolved the thread count |
 | Mark it fixed or won't fix from your coding agent | Checks a fixed mark in the code, because a mark is a claim, not proof. A won't fix mark needs a reason. See [Your coding agent](agents.md) |
-| Write a comment that mentions `@mergelight-ai` | Starts right away and reads your comment as your team's answer. See below |
+| Write a comment on the pull request | The next review reads it as your team's answer. A comment that mentions `@mergelight-ai` starts that review right away. See below |
 
 **A real bug can't be waved through.** A major bug that can still happen as described stays reported and keeps counting toward the check, whatever the answer says. The same goes when your reason is wrong on a fact the review can check in the code, or a later change made the problem worse.
 
 ### Answer in a comment
 
-Write a comment on the pull request that mentions `@mergelight-ai`, in plain words: what you fixed, and what to leave and why. For example: "@mergelight-ai Saved workouts: not worth it, this account has none."
+Write a comment on the pull request, in plain words: what you fixed, and what to leave and why. For example: "Saved workouts: not worth it, this account has none."
 
-- A new review starts and reads your comment. A fix you name is checked in the code, a finding you decided to leave moves to Handled, and a finding you don't name is checked as usual.
-- Mergelight replies with what it took from your comment and what still holds the merge.
-- Each comment is one review run on your plan.
-- Comments by people who can't push, by bots, or on a pull request from a fork start nothing.
+- The next review reads every comment written since the review before it, by people who can push. A fix you name is checked in the code, a finding you decided to leave moves to Handled, and a finding you don't name is checked as usual.
+- Mention `@mergelight-ai` to start that review right away, instead of at your next push. Mergelight then replies with what it took from your comment and what still holds the merge. Each such comment is one review run on your plan.
+- Comments by people who can't push, by bots, or on a pull request from a fork are not read and start nothing. Neither is a comment that starts by naming someone else, such as `@coderabbitai`: it is meant for them.
+
+### How you see that it read your answer
+
+Once the review that read your reply or comment is up:
+
+- 👍 on your reply or comment: the review took it. It left the finding as you decided, or found it fixed.
+- 👀 and a reply: the review checked what you said in the code and still finds the problem. The reply says why, for each finding. Answer it with a new reply or comment, and the next review reads that.
+- No reaction: the comment named no finding the review could match.
+
+A reply counts in a thread you resolved yourself. A reply in a thread you left open isn't read.
 
 This needs Mergelight v0.1.20 or newer, and the `issue_comment` trigger in your workflow. A setup from the setup page has it. For an older setup, an update from the setup page, with its **Update to** button, adds it, when the workflow is still the shape the page or `mergelight setup` wrote. A workflow with [Jobs](jobs.md) never gets it from an update: add it by hand, as below. If your workflow file has no `issue_comment:` line and the setup page offers no update, or the update card says to add it by hand, copy the `issue_comment:` trigger, the `if:` condition and the `concurrency:` group from [`examples/mergelight.yml`](../examples/mergelight.yml). For a workflow with [Jobs](jobs.md), copy them from [`examples/mergelight-jobs.yml`](../examples/mergelight-jobs.yml) instead: there the `concurrency:` group is at the top of the file, and the review's `if:` starts with `!cancelled()`, which keeps the review running when no job runs. Keep your own list of skipped branches in the `if:` condition, if your workflow has one. GitHub runs a comment's workflow from your default branch, so comment reviews start once that change is merged there.
 
@@ -167,7 +176,7 @@ To turn approvals off, set `auto-approve: false`. Mergelight then never approves
 
 When your org uses the Mergelight dashboard, Mergelight keeps the findings your team declined, with the reason. Later reviews of the same repository read those decisions before they report the same problem in the same file again.
 
-- A decision comes from a won't fix mark, a reply in a resolved thread, or an `@mergelight-ai` comment, by someone who can push.
+- A decision comes from a won't fix mark, a reply in a resolved thread, or a comment on the pull request, by someone who can push.
 - When Mergelight keeps a reason from a thread, it answers once in that thread: "Remembered".
 - A decision covers one problem in one file. A major bug that can still happen is reported anyway.
 

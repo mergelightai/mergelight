@@ -621,7 +621,7 @@ test("the verifier hears what the team said, and is told how to weigh it", () =>
   );
   assert.ok(prompt.includes("team: marked fixed by teammate: Added a guard"));
   assert.ok(prompt.includes("team: decided not to fix, by teammate: Only admins"));
-  assert.match(prompt, /a major bug that can still happen/);
+  assert.match(prompt, /a major bug or a major security problem that can still happen/);
   assert.equal(prompt.match(/\n  team: /g).length, 2);
 });
 
@@ -855,6 +855,8 @@ test("a candidate reason is kept only when the verifier dropped its finding beca
   assert.equal("tries" in kept[2].handled, false);
   assert.equal(kept[2].handled.note, "said", "what was said stays for this pull request");
   assert.equal(confirmReasons(undefined, []), undefined);
+  // A reason that names a comment is that comment's decision, not the thread's.
+  assert.equal(confirmReasons([candidate("aaaaaaaaaa")], [{ candidate: "aaaaaaaaaa", reason: "the team decided not to fix this (A1): other reason" }])[0].handled.remember, undefined);
 });
 
 test("a Reviewing comment left by an earlier run says this run's plan, and keeps its state", async () => {

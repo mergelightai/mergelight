@@ -153,7 +153,7 @@ When someone on your team declines a finding and says why, Mergelight remembers 
 There are three ways to decline with a reason:
 
 - **Resolve the thread** of Mergelight's comment on GitHub, and write why in a reply there. Once the reason is kept, Mergelight answers "Remembered" in the thread.
-- **Mention `@mergelight-ai` in a comment** on the pull request, with what to leave and why. See [Good to know](github-action.md#good-to-know).
+- **Write a comment** on the pull request, with what to leave and why. Mention `@mergelight-ai` to have it read at once. See [Answer in a comment](how-it-works.md#answer-in-a-comment).
 - **Mark it `wont_fix` with a reason** from your coding agent, through [Mergelight's MCP server](agents.md#mark_finding_handled).
 
 For example, you resolve "Validate the requested page size" in `src/routes/projects.ts` and reply "The gateway rejects any other size before it gets here." A later pull request that makes the same change in that file doesn't report it.
