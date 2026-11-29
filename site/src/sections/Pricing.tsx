@@ -145,7 +145,7 @@ export default function Pricing() {
             colors={['#134236', '#1d6a56', '#2a9a7a']}
             glowColor="#3fe8b8"
             cta={
-              <a href={DASHBOARD} className={filled}>
+              <a href={`${DASHBOARD}?plan=light`} className={filled}>
                 Get Light
               </a>
             }
@@ -163,7 +163,7 @@ export default function Pricing() {
             colors={['#2e2850', '#41387c', '#6a5bb5']}
             glowColor="#b89cff"
             cta={
-              <a href={DASHBOARD} className={outline}>
+              <a href={`${DASHBOARD}?plan=pro`} className={outline}>
                 Get Pro
               </a>
             }

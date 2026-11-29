@@ -8,7 +8,7 @@ import { CreditCardIcon, ExternalLinkIcon, LoaderCircleIcon, PencilIcon } from '
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { call, SignedOut, type Session } from './api';
-import { Choose, Field, FormDialog, GlassCard, ReadOnly, TextInput } from './kit';
+import { Choose, Field, FormDialog, GlassCard, ReadOnly, TextInput, wantedPlan } from './kit';
 import { openCheckout } from './paddle';
 
 export type PlanName = 'light' | 'pro';
@@ -78,7 +78,8 @@ type SignedIn = (change: () => Promise<void>) => Promise<void>;
  */
 export function PlanPicker({ session, billing, signedIn, onOn }: { session: Session; billing: Billing; signedIn: SignedIn; onOn: () => void }) {
   // An org on for free has the dashboard already: what it can buy that it lacks is Pro's Jobs.
-  const [plan, setPlan] = useState<PlanName>(billing.free ? 'pro' : 'light');
+  // Otherwise the plan the site's pricing button asked for.
+  const [plan, setPlan] = useState<PlanName>(billing.free ? 'pro' : (wantedPlan() ?? 'light'));
   const [freeBusy, setFreeBusy] = useState(false);
   const [seats, setSeats] = useState('1');
   const [busy, setBusy] = useState(false);

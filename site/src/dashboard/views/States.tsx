@@ -91,6 +91,13 @@ export function NotOn({ org, children }: { org: Org; children?: ReactNode }) {
         {children ? (
           <>
             <p className="mt-2 text-[14px] leading-relaxed text-ink-3">Nothing is stored for {org.login}, and reviews work as always. Pick a plan to turn the dashboard on: reviews that send to it then remember what your team declined, and follow your rules, skills and checks. A repository's workflow sends to it with one line, shown once the dashboard is on.</p>
+            <p className="mt-2 text-[14px] leading-relaxed text-ink-3">
+              No Mergelight review in a repository yet?{' '}
+              <a href="/setup/" className={LINK}>
+                The setup page adds it
+              </a>
+              , before or after you pick a plan.
+            </p>
             <div className="mt-6">{children}</div>
           </>
         ) : (
@@ -155,6 +162,13 @@ export function NothingYet({ org, publicOnly = false }: { org: Org; publicOnly?:
           </pre>
           <p className="mt-4 text-[13px] leading-relaxed text-muted-foreground">A review then sends its numbers: the light, how many findings, which AI ran it and how long it took. It also sends the findings your team declined, with who declined each one and why. It never sends code.</p>
         </GlassCard>
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          No Mergelight review in a repository yet?{' '}
+          <a href="/setup/" className={LINK}>
+            Add it on the setup page
+          </a>
+          , then add the line above.
+        </p>
         <p className="text-sm leading-relaxed text-muted-foreground">
           Already sending reviews?{publicOnly ? ' Only reviews of public repositories are kept. Otherwise' : ' Then'} they are in repositories this sign-in can't see.{' '}
           <a href={ADD_REPOS_URL} target="_blank" rel="noreferrer" className={LINK}>
