@@ -294,11 +294,14 @@ const WANTED_PLAN = 'mergelight.dashboard.plan';
 
 /**
  * The plan a pricing button on the site asked for, as ?plan=pro. Kept for this tab, because GitHub's
- * sign-in comes back to the dashboard without it.
+ * sign-in comes back to the dashboard without it, with a code. Any other visit forgets it, so an old
+ * choice never sets the plan for a later purchase.
  */
 export function keepWantedPlan(): void {
-  const plan = new URLSearchParams(window.location.search).get('plan');
+  const params = new URLSearchParams(window.location.search);
+  const plan = params.get('plan');
   if (plan === 'light' || plan === 'pro') write(WANTED_PLAN, plan);
+  else if (!params.has('code')) write(WANTED_PLAN, null);
 }
 
 export function wantedPlan(): 'light' | 'pro' | null {
