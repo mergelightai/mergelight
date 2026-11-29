@@ -370,7 +370,10 @@ async function main(): Promise<number> {
   }
   // A comment that mentioned Mergelight started this run: the team's answer to the findings, for this review.
   const answer = values.post ? teamAnswerFromEnv() : null;
-  if (answer) {
+  // Also a comment whose text can't be the team's answer, such as one with only hidden text: the checks
+  // below hold for every run a comment started, and the review prompt tells reviewers they do.
+  const commentBy = values.post ? (answer?.by ?? process.env.MERGELIGHT_COMMENT_BY?.trim()) : undefined;
+  if (commentBy) {
     const pr = await fetchPullRequest(ref);
     // A fork's pull request gets no review on a push, and a comment on one starts none either.
     if (pr.headRepo && pr.headRepo.toLowerCase() !== `${ref.owner}/${ref.repo}`.toLowerCase()) {
@@ -378,11 +381,11 @@ async function main(): Promise<number> {
       return 0;
     }
     // Only someone who can push answers for the team. Not when GitHub can't say either.
-    if ((await askWriteAccess(api)(answer.by)) !== true) {
-      log(`${answer.by} can't push to this repository, or GitHub couldn't say, so their comment isn't the team's answer and starts no review.`);
+    if ((await askWriteAccess(api)(commentBy)) !== true) {
+      log(`${commentBy} can't push to this repository, or GitHub couldn't say, so their comment isn't the team's answer and starts no review.`);
       return 0;
     }
-    log(`Reading the answer ${answer.by} wrote${answer.url ? ` (${answer.url})` : ""}.`);
+    if (answer) log(`Reading the answer ${answer.by} wrote${answer.url ? ` (${answer.url})` : ""}.`);
   }
   let headSha = values.at ?? null;
   if (values.post) {

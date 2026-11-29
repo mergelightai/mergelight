@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { actionsUsedBy, fetchActionSources, notRead } from "../dist/action-source.js";
+import { actionsUsedBy, fetchActionSources, notRead, usesMergelight } from "../dist/action-source.js";
 import { buildHunterPrompt, buildSweepPrompt, buildVerifierPrompt, focusesFor, matchesPath, ruleApplies, usedMemories } from "../dist/prompt.js";
 import { filesNeedingHuman, lightWith, memoriesFor, summaryWith } from "../dist/review.js";
 
@@ -107,6 +107,28 @@ test("our own action is skipped however it's written, and a lookalike isn't", ()
       - uses: notmergelightai/mergelight@v1
 `);
   assert.deepEqual(actionsUsedBy(dir, [CHANGED]), ["mergelightai/mergelight-fake@v1", "notmergelightai/mergelight@v1"]);
+});
+
+test("a changed workflow that runs our own action is noticed, however it's written, and a lookalike isn't", () => {
+  for (const uses of [`mergelightai/mergelight@${"a".repeat(40)} # v0.1.8`, "MergelightAI/Mergelight@v0", "mergelightai/mergelight/sub@v0"]) {
+    assert.equal(usesMergelight(checkoutWith(`      - uses: ${uses}\n`), [CHANGED]), true, uses);
+  }
+  const lookalikes = checkoutWith("      - uses: mergelightai/mergelight-fake@v1\n      - uses: notmergelightai/mergelight@v1\n");
+  assert.equal(usesMergelight(lookalikes, [CHANGED]), false);
+  assert.equal(usesMergelight(checkoutWith("      - uses: mergelightai/mergelight@v0\n"), ["src/app.ts"]), false, "only changed workflow files count");
+});
+
+test("every reviewer and the verifier learn what our own action checks, only when a changed workflow runs it", () => {
+  const withAction = { ...input, mergelightAction: true };
+  const prompts = [...normal, "supply"].map((f) => buildHunterPrompt(withAction, f)).concat(buildSweepPrompt(withAction, ["a.ts"]), buildVerifierPrompt(withAction, []));
+  for (const prompt of prompts) {
+    assert.match(prompt, /# What the Mergelight Action checks itself/);
+    assert.match(prompt, /Without push access, it installs nothing, refreshes no login/);
+    assert.match(prompt, /A comment on a pull request from a fork starts no review/);
+    assert.match(prompt, /What the workflow does around the Action still counts/, "the rest of the workflow is still reviewed");
+  }
+  assert.doesNotMatch(buildVerifierPrompt(input, []), /What the Mergelight Action checks itself/);
+  assert.doesNotMatch(buildHunterPrompt(input, "access"), /What the Mergelight Action checks itself/);
 });
 
 test("only files GitHub runs count, and a symlink is never followed", () => {

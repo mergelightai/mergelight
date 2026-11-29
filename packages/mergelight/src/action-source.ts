@@ -41,8 +41,8 @@ const MAX_FILE = 30_000;
 /** All of it goes in the verifier's prompt, whose failure ends the review, so a pull request mustn't be able to overfill it. */
 const MAX_TOTAL = 90_000;
 
-/** The other people's actions and reusable workflows these changed files use, in the order they appear. */
-export function actionsUsedBy(dir: string, changedPaths: string[]): string[] {
+/** Every remote action and reusable workflow these changed files use, in the order they appear. */
+function remoteUses(dir: string, changedPaths: string[]): string[] {
   const used = new Set<string>();
   for (const path of changedPaths.filter((p) => WORKFLOW_FILE.test(p))) {
     let text: string;
@@ -54,11 +54,23 @@ export function actionsUsedBy(dir: string, changedPaths: string[]): string[] {
       continue;
     }
     for (const [, uses] of text.matchAll(USES)) {
-      const remote = REMOTE.exec(uses!);
-      if (remote && !WELL_KNOWN.has(remote[1]!.toLowerCase()) && !OURS.test(uses!) && !uses!.includes("..")) used.add(uses!);
+      if (REMOTE.test(uses!) && !uses!.includes("..")) used.add(uses!);
     }
   }
   return [...used];
+}
+
+/** The other people's actions and reusable workflows these changed files use, in the order they appear. */
+export function actionsUsedBy(dir: string, changedPaths: string[]): string[] {
+  return remoteUses(dir, changedPaths).filter((uses) => !WELL_KNOWN.has(uses.split("/")[0]!.toLowerCase()) && !OURS.test(uses));
+}
+
+/**
+ * Whether a changed workflow runs this Action. Its code never reaches the review, so without being told
+ * what it checks, a reviewer guesses that the workflow around it has to.
+ */
+export function usesMergelight(dir: string, changedPaths: string[]): boolean {
+  return remoteUses(dir, changedPaths).some((uses) => OURS.test(uses));
 }
 
 /**
