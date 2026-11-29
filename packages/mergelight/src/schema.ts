@@ -162,3 +162,37 @@ export const reviewSchemaWithDecisions = {
     },
   },
 } as const;
+
+/**
+ * The review schema for a verifier that was given the team's answers in comments: each finding also
+ * names the comment whose answer it kept the finding against, so Mergelight can tell that person why.
+ */
+function withAnsweredIn<T extends typeof reviewSchema | typeof reviewSchemaWithDecisions>(schema: T) {
+  const items = schema.properties.findings.items;
+  return {
+    ...schema,
+    properties: {
+      ...schema.properties,
+      findings: {
+        ...schema.properties.findings,
+        items: {
+          ...items,
+          required: [...items.required, "answered_in"],
+          properties: {
+            ...items.properties,
+            answered_in: {
+              type: ["string", "null"],
+              description: "For an earlier problem a team's comment named, like A1, that you keep anyway: that comment's id. Null for every other finding.",
+            },
+          },
+        },
+      },
+    },
+  };
+}
+
+/** The schema for a verifier: the plain one, with the team's earlier decisions, with their answers in comments, or both. */
+export function verifierSchema(opts: { decisions: boolean; answers: boolean }) {
+  const base = opts.decisions ? reviewSchemaWithDecisions : reviewSchema;
+  return opts.answers ? withAnsweredIn(base) : base;
+}

@@ -116,6 +116,9 @@ export function threadAction(t: ReviewThread, open: Set<string>): ThreadAction |
  * verifier hears about these as a team decision, so a pull request's own author
  * can't talk it out of a finding: GitHub lets them resolve threads too.
  */
+/** Mergelight's reply in a finding's thread when it keeps the finding after a person's reply there. */
+export const STILL_HOLDS_MARKER = "<!-- mergelight:still-holds -->";
+
 /** Mergelight's reply in a thread, once a person's reason there is remembered. */
 export const REMEMBERED_MARKER = "<!-- mergelight:remembered -->";
 
@@ -135,8 +138,8 @@ export function answeredRemembered(t: ReviewThread): boolean {
   return Boolean(own) && nodes.some((c, i) => i > 0 && c.author?.login === own && c.body.includes(REMEMBERED_MARKER));
 }
 
-export function resolverReplies(threads: ReviewThread[], resolved: Map<string, string>, mergelight?: string): Map<string, { replies: { text: string; at: string }[]; commentId: number; answered: boolean }> {
-  const out = new Map<string, { replies: { text: string; at: string }[]; commentId: number; answered: boolean }>();
+export function resolverReplies(threads: ReviewThread[], resolved: Map<string, string>, mergelight?: string): Map<string, { replies: { text: string; at: string; id: number; answered: boolean }[]; commentId: number; answered: boolean }> {
+  const out = new Map<string, { replies: { text: string; at: string; id: number; answered: boolean }[]; commentId: number; answered: boolean }>();
   for (const t of threads) {
     const found = threadFinding(t);
     // Only a thread Mergelight started: a member who can't push could start one with a copied marker, and
@@ -154,7 +157,16 @@ export function resolverReplies(threads: ReviewThread[], resolved: Map<string, s
     // An edited reply counts from its edit: a reason added later is new.
     // Quoted lines (a "Quote reply" of the finding, say) are left out: they aren't what the person said.
     const said = (body: string) => body.split("\n").filter((l) => !/^\s*>/.test(l)).join("\n").trim();
-    const replies = own.map((c) => ({ text: said(c.body), at: c.lastEditedAt ?? c.createdAt! })).filter((r) => r.text);
+    // answered: Mergelight said in the thread, after this reply, that the finding still holds. Then the
+    // reply was read already, and a review that runs again mustn't say it twice.
+    const starterLogin = starter?.login;
+    const stillHolds = t.comments.nodes.filter((c) => c.author?.login === starterLogin && c.body.includes(STILL_HOLDS_MARKER) && c.createdAt).map((c) => Date.parse(c.createdAt!));
+    const replies = own
+      .map((c) => {
+        const at = c.lastEditedAt ?? c.createdAt!;
+        return { text: said(c.body), at, id: c.databaseId, answered: stillHolds.some((s) => s > Date.parse(at)) };
+      })
+      .filter((r) => r.text);
     if (replies.length) out.set(found.id, { replies, commentId: found.commentId, answered });
   }
   return out;

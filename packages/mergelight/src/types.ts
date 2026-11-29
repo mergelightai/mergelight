@@ -33,6 +33,8 @@ export interface ModelFinding {
   recommendation: Recommendation;
   verdict: string;
   confidence: Confidence;
+  /** An earlier problem a team's comment answered, kept anyway: that comment's id in the prompt, like A1. */
+  answered_in?: string | null;
 }
 
 export interface ModelReview {

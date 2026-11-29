@@ -6,7 +6,8 @@ import { serve } from "./mcp/server.js";
 import { declinesOf, fetchContext, MAX_REASON, reportReview } from "./cloud.js";
 import { GitHub } from "./publish/api.js";
 import { askWriteAccess, writeAccess } from "./publish/handled.js";
-import { answerReplyBody, decisionsFromAnswer, teamAnswerFromEnv, withDecisions } from "./answer.js";
+import { answerReplyBody, decisionsFromAnswer, reviewAnswers, teamAnswerFromEnv, withDecisions } from "./answer.js";
+import { acknowledgeAnswers } from "./publish/acknowledge.js";
 import { publishTeamChecks } from "./publish/team-checks.js";
 import { answerRemembered, confirmReasons, approveCheck, checkHeldTitle, checkLimitTitle, checkLoginTitle, failCheck, failSummary, previousReview, publishReview, startCheck, startSummary, syncApproval, UNREVIEWED, APPROVALS_OFF, updatePendingSummary } from "./publish/publish.js";
 import { configuredModel, HeldLoginError, LimitError, LoginError, loginFailureMessage } from "./providers/codex.js";
@@ -431,11 +432,14 @@ async function main(): Promise<number> {
     const startedAt = new Date();
     const earlier = values.post ? await previousReview(api, ref.number, headSha ?? undefined) : undefined;
     let previous = earlier?.findings;
+    // The team's answers: the comment that started this run, and comments written since the latest review.
+    const answers = reviewAnswers(answer, earlier?.comments ?? []);
+    if (earlier?.comments.length) log(`Reading ${earlier.comments.length} comment${earlier.comments.length === 1 ? "" : "s"} written since the latest review.`);
     const review = await reviewPullRequest(ref, {
       previous,
       // The round this review becomes: from LATE_ROUND on, the loop breaker lets fewer findings hold the merge.
       ...(earlier ? { round: earlier.round + 1 } : {}),
-      ...(answer ? { teamAnswer: { by: answer.by, text: answer.text } } : {}),
+      ...(answers.length ? { teamAnswers: answers.map((a) => ({ id: a.ref!, by: a.by, text: a.text })) } : {}),
       memories: cloud.memories,
       rules: cloud.rules,
       rulesUnread: cloud.failed === true,
@@ -482,21 +486,32 @@ async function main(): Promise<number> {
 
     if (values.post) {
       previous = confirmReasons(previous, review.trace.rejected);
-      if (answer) {
+      const before = previous;
+      // Only answers in comments make decisions here: a thread's reply is the person's own already.
+      const decided = answers.length ? decisionsFromAnswer(previous, review.trace.rejected, answers) : [];
+      const started = answers.find((a) => answer && a.url === answer.url);
+      if (answer && started) {
         // Mergelight answers the comment, and keeps each decision it took from it as a mark with the team's
         // reason: the summary below counts them as handled, and later rounds and the agent tools read them.
-        const decided = decisionsFromAnswer(previous, review.trace.rejected);
-        await api.write("POST", `issues/${ref.number}/comments`, { body: answerReplyBody(answer, decided, review, review.pr.head_sha) }).catch((e) => log(`Couldn't answer the comment: ${(e as Error).message}`));
-        // Kept as the person's own decisions, so the server can remember their reasons for later pull requests.
-        previous = withDecisions(previous, decided, answer, review.pr.head_sha);
-        log(`Took ${decided.length} decision${decided.length === 1 ? "" : "s"} from the answer.`);
+        const own = decided.filter((d) => d.ref === started.ref);
+        await api.write("POST", `issues/${ref.number}/comments`, { body: answerReplyBody(started, own, review, review.pr.head_sha) }).catch((e) => log(`Couldn't answer the comment: ${(e as Error).message}`));
       }
+      // Kept as the person's own decisions, so the server can remember their reasons for later pull requests.
+      previous = withDecisions(previous, decided, answers, review.pr.head_sha);
+      if (answers.length) log(`Took ${decided.length} decision${decided.length === 1 ? "" : "s"} from the team's answers.`);
+      // Decisions from comments that didn't name Mergelight get no comment of their own: the state keeps them.
+      const keep = decided.flatMap((d) => {
+        const from = answers.find((a) => a.ref === d.ref);
+        return from && from !== started ? [{ id: d.id, note: d.note, by: from.by, sha: review.pr.head_sha, at: from.at, url: from.url }] : [];
+      });
       // Reasons given in threads that this review sends to keep: the state holds them until the server confirms.
       // Also when the server couldn't be asked this time, so a waiting reason isn't dropped from the state.
       const remember = cloud.connected || cloud.failed ? (previous ?? []).filter((p) => p.handled?.from === "reply" && p.handled.remember && p.handled.at).map((p) => ({ id: p.id, at: p.handled!.at!, tries: (p.handled!.tries ?? 0) + (cloud.connected ? 1 : 0) })) : [];
       await naming;
-      const result = await publishReview(review, { dryRun, log, checkRunId, yellowBlocks: values["yellow-blocks"], approve: !values["no-approve"], teamUnread: cloud.failed === true, startedAt, remember });
+      const result = await publishReview(review, { dryRun, log, checkRunId, yellowBlocks: values["yellow-blocks"], approve: !values["no-approve"], teamUnread: cloud.failed === true, startedAt, remember, decided: keep });
       log(`Posted: ${result.inline} inline, ${result.outside} in the summary only, ${result.resolved} resolved. ${result.summaryUrl ?? ""}`);
+      // Once the review is up: a reaction on each reply and answer it read, and a reply where it disagrees.
+      await acknowledgeAnswers(api, ref.number, { review, previous: before, heard: earlier?.heard ?? [], answers, started, decided }, log).catch((e) => log(`Couldn't react to the team's replies: ${(e as Error).message}`));
       if (review.team_checks?.length) {
         checksPosted = true;
         const posted = await publishTeamChecks(api, review.pr.head_sha, review.team_checks, log, Boolean(values["yellow-blocks"])).catch((e) => (log(`Couldn't post your team's checks: ${(e as Error).message}`), 0));

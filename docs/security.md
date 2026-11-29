@@ -105,6 +105,7 @@ The files in [`examples/`](../examples) use the `@v0` tag instead, which moves t
 Mergelight acts on what people write on a pull request, so it checks who wrote it. "Can push" means GitHub gives the person write or admin access to the repository.
 
 - **A comment that mentions `@mergelight-ai`** starts a review only when GitHub says its author can push. If GitHub can't say, nothing starts. Comments by bots, and comments on a pull request from a fork, start nothing.
+- **Any other comment on a pull request** is read by the next review as your team's answer only when GitHub says its author can push. If GitHub can't say, it counts only from an owner, member or collaborator of the repository. Comments by bots are never read.
 - **A resolved thread** counts as your team's decision only when the person who resolved it can push.
 - **A "fixed" or "won't fix" mark** from your [coding agent](agents.md) counts when its author can push, or is a bot account. A mark from someone GitHub says can't push is ignored.
 - **An approval** turns a "Needs a human" check green only when the approver can push, and only for the commit they approved.

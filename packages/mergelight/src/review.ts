@@ -21,7 +21,7 @@ import {
 import { LimitError, LoginError, SandboxError } from "./providers/codex.js";
 import { MAX_REPO_RULES } from "./repo-rules.js";
 import { claudeAvailable, FILE_TOOLS, PROVIDER_LABEL, runModel as runOneModel, TOOLING, type ModelOptions, type ModelResult, type ProviderName } from "./providers/index.js";
-import { candidateSchema, checkSchema, reviewSchema, reviewSchemaWithDecisions } from "./schema.js";
+import { candidateSchema, checkSchema, verifierSchema } from "./schema.js";
 import { CHECK_TIMEOUT_MS, startTeamChecks, type ChecksRun } from "./checks.js";
 import { run } from "./run.js";
 import { LATE_ROUND, type Finding, type Light, type ModelFinding, type ModelReview, type Review, type TeamCheckResult, type Tier } from "./types.js";
@@ -48,7 +48,7 @@ export interface ReviewOptions {
   /** This review's round on the pull request, counting from 1. From LATE_ROUND on, fewer findings hold the merge. */
   round?: number;
   /** A comment that mentioned Mergelight, by someone who can push: the team's answer to the earlier findings. */
-  teamAnswer?: { by: string; text: string };
+  teamAnswers?: { id: string; by: string; text: string }[];
   /** Findings the team declined in earlier pull requests. Only those in files this one changes reach the verifier. */
   memories?: TeamMemory[];
   /** The team's rules. Only those about files this pull request changes are used. */
@@ -253,8 +253,9 @@ export async function verifyCandidates(dir: string, input: PromptInput, found: C
   const result = await runOneModel(opts.provider, {
     cwd: dir,
     prompt: buildVerifierPrompt(forProvider(dir, input, opts.provider), found),
-    // Only a verifier that was given the team's earlier decisions is asked which one it used.
-    schema: input.memories?.length ? reviewSchemaWithDecisions : reviewSchema,
+    // Only a verifier that was given the team's earlier decisions is asked which one it used, and only one
+    // given their answers in comments is asked which answer a finding it kept went against.
+    schema: verifierSchema({ decisions: Boolean(input.memories?.length), answers: Boolean(input.teamAnswers?.length && input.previous?.length) }),
     model: opts.model,
     effort: opts.effort,
     logFile: opts.logFile,
@@ -357,7 +358,7 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
       diffTruncated: ws.diffTruncated,
       previous: opts.previous,
       ...(opts.round ? { round: opts.round } : {}),
-      ...(opts.teamAnswer ? { teamAnswer: opts.teamAnswer } : {}),
+      ...(opts.teamAnswers?.length ? { teamAnswers: opts.teamAnswers } : {}),
       memories: memoriesFor(opts.memories, ws.changedFiles.map((f) => f.path), pr.number),
       // Matched against every path the pull request touches, exactly as git has it.
       skills: teamSkills,
