@@ -28,6 +28,8 @@ const dist = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const { runModel } = await import(join(dist, "providers", "index.js"));
 const { reviewPullRequest } = await import(join(dist, "review.js"));
 const { fetchPullRequest } = await import(join(dist, "github.js"));
+// The same files the review leaves out of its diff, so no bug is planted where the review can't see it.
+const { EXCLUDES } = await import(join(dist, "workspace.js"));
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -53,7 +55,6 @@ const cache = process.env.MERGELIGHT_CACHE ?? join(homedir(), ".cache", "mergeli
 const out = join(cache, "eval", `planted-${values.tag}`);
 mkdirSync(out, { recursive: true });
 
-const EXCLUDES = ["package-lock.json", "yarn.lock", "pnpm-lock.yaml", ".snapshot-*.json", "*.snap"].map((p) => `:(glob,exclude)**/${p}`);
 const mirrorOf = (owner, name) => join(cache, "repos", owner, `${name}.git`);
 const keyFile = (owner, name, n) => join(out, `key-${owner}-${name}-${n}.json`);
 const reviewFile = (owner, name, n, r) => join(out, `review-${owner}-${name}-${n}-r${r}.json`);
@@ -243,9 +244,14 @@ async function plant(owner, name, number) {
         b.end_line = b.line + Math.max(0, b.replace.split("\n").length - 1);
       }
     }
+    // One commit on the merge base, named after the pull request, so no commit holds the planted
+    // edits alone: a reviewer that reads the history sees only the whole change, as in the diff.
     git(dir, "add", "-A");
-    execFileSync("git", ["-C", dir, "-c", "user.name=Eval", "-c", "user.email=eval@invalid", "commit", "--quiet", "--no-verify", "-m", "Tidy up"]);
-    const planted = git(dir, "rev-parse", "HEAD").trim();
+    const tree = git(dir, "write-tree").trim();
+    const planted = execFileSync("git", ["-C", dir, "commit-tree", tree, "-p", mergeBase, "-m", pr.title], {
+      encoding: "utf8",
+      env: { ...process.env, GIT_AUTHOR_NAME: pr.author, GIT_AUTHOR_EMAIL: "author@invalid", GIT_COMMITTER_NAME: pr.author, GIT_COMMITTER_EMAIL: "author@invalid" },
+    }).trim();
     git(mirror, "update-ref", `refs/mergelight/planted/${values.tag}/${number}`, planted);
 
     const key = {
@@ -352,7 +358,12 @@ const judgeSchema = {
   },
 };
 
-const brief = (x) => `${x.file}:${x.line}${x.end_line && x.end_line !== x.line ? `-${x.end_line}` : ""} | ${x.title}${x.scenario ? ` | ${x.scenario}` : ""}${x.impact ? ` | ${x.impact}` : ""}`;
+/** One line per item. Candidates say scenario and impact, kept findings how_it_happens and what_breaks. */
+const brief = (x) => {
+  const how = x.scenario ?? x.how_it_happens;
+  const what = x.impact ?? x.what_breaks;
+  return `${x.file}:${x.line}${x.end_line && x.end_line !== x.line ? `-${x.end_line}` : ""} | ${x.title}${how ? ` | ${how}` : ""}${what ? ` | ${what}` : ""}`;
+};
 
 function judgePrompt(key, review) {
   const bugs = key.bugs.map((b) => `${b.id}: ${b.file}:${b.line}-${b.end_line}${b.related_file ? ` (seen with ${b.related_file})` : ""}\n  what: ${b.what}\n  breaks: ${b.how_it_breaks}\n  was:\n${b.find}\n  now:\n${b.replace}`).join("\n\n");
@@ -381,8 +392,12 @@ Answer with one entry per planted bug, in order: its id, the matching C ids, the
 
 async function judge(key, r) {
   const file = judgeFile(key.owner, key.repo, key.number, r);
-  if (existsSync(file) && !values.again) return JSON.parse(readFileSync(file, "utf8"));
   const review = JSON.parse(readFileSync(reviewFile(key.owner, key.repo, key.number, r), "utf8"));
+  // A verdict is only good for the review it judged: one made before the review was run again is redone.
+  if (existsSync(file) && !values.again) {
+    const old = JSON.parse(readFileSync(file, "utf8"));
+    if (!old.review_created_at || old.review_created_at === review.created_at) return old;
+  }
   const dir = mkdtempSync(join(tmpdir(), "planted-judge-"));
   try {
     const result = await runModel("claude", {
@@ -393,7 +408,7 @@ async function judge(key, r) {
       effort: "medium",
       logFile: join(out, `judge-${key.owner}-${key.repo}-${key.number}-r${r}.log`),
     });
-    writeFileSync(file, JSON.stringify(result.output, null, 2));
+    writeFileSync(file, JSON.stringify({ ...result.output, review_created_at: review.created_at }, null, 2));
     return result.output;
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -405,9 +420,16 @@ const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : "-");
 async function score(repos) {
   const rows = [];
   const all = keys(repos);
-  const runs = Number(values.runs);
   const tasks = [];
-  for (const k of all) for (let r = 1; r <= runs; r++) if (existsSync(reviewFile(k.owner, k.repo, k.number, r))) tasks.push({ k, r });
+  let stale = 0;
+  // Every run on disk, not only up to --runs, and only reviews of the commit the key planted.
+  for (const k of all)
+    for (let r = 1; existsSync(reviewFile(k.owner, k.repo, k.number, r)); r++) {
+      if (JSON.parse(readFileSync(reviewFile(k.owner, k.repo, k.number, r), "utf8")).pr.head_sha === k.planted_sha) tasks.push({ k, r });
+      else stale++;
+    }
+  const runs = Math.max(0, ...tasks.map((t) => t.r));
+  if (stale) console.log(`Skipped ${stale} reviews of an older planted commit: run them again with run --again`);
   let next = 0;
   await Promise.all(
     Array.from({ length: 4 }, async () => {
@@ -440,11 +462,12 @@ async function score(repos) {
         bug: b.id,
         category: b.category,
         kind: b.kind ?? "local",
-        hunted: cs.length > 0 || fs.length > 0,
+        hunted: cs.length > 0,
         by: [...new Set(cs.map((c) => c.focus))],
         kept: fs.length > 0,
         flagged: fs.some((f) => f.tier !== "hardening"),
-        top: fs.some((f) => f.rank),
+        // Only the post tier gets an inline comment: a ranked finding that was left alone doesn't.
+        top: fs.some((f) => f.rank && f.tier === "post"),
       });
     }
     rows.push({
@@ -460,6 +483,9 @@ async function score(repos) {
 
   const bugRows = rows.filter((x) => !x.meta);
   const metaRows = rows.filter((x) => x.meta);
+  const asked = all.length * runs;
+  console.log(`\nScored ${metaRows.length} of ${asked} reviews (${all.length} PRs, ${runs} runs)`);
+  if (!metaRows.length) return;
   const stage = (set) => ({
     n: set.length,
     hunted: set.filter((x) => x.hunted).length,
@@ -470,7 +496,7 @@ async function score(repos) {
   const line = (label, s) => `${label.padEnd(28)} ${String(s.n).padStart(4)}  ${pct(s.hunted, s.n).padStart(6)}  ${pct(s.kept, s.n).padStart(6)}  ${pct(s.flagged, s.n).padStart(8)}  ${pct(s.top, s.n).padStart(5)}`;
   const head = `${"".padEnd(28)} ${"bugs".padStart(4)}  ${"hunted".padStart(6)}  ${"kept".padStart(6)}  ${"flagged".padStart(8)}  ${"top".padStart(5)}`;
 
-  console.log(`\nRecall at each step (hunted: a hunter or sweep reported it; kept: the checker kept it; flagged: it holds the merge; top: an inline comment)\n`);
+  console.log(`\nRecall at each step (hunted: a hunter or sweep reported it; kept: the checker kept it, and it can add one the hunters missed; flagged: it holds the merge; top: an inline comment)\n`);
   console.log(head);
   console.log(line("all", stage(bugRows)));
   for (let r = 1; r <= runs; r++) if (bugRows.some((x) => x.run === r)) console.log(line(`run ${r}`, stage(bugRows.filter((x) => x.run === r))));
