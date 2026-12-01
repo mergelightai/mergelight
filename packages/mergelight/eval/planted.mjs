@@ -15,7 +15,10 @@
 // pushed or posted. Results go to ~/.cache/mergelight/eval/planted-<tag>/, never to this repository.
 //
 // Keep the bias in mind: Claude plants the bugs, and Claude checks the findings by default. Planted
-// bugs are also one small edit each, so they are easier to see than many real ones.
+// bugs are also one small edit each, so they are easier to see than many real ones. A reviewer
+// that knew where to look could still find the answers: the answer key under ~/.cache, and the
+// original PR head that the review's own fetch keeps in the mirror. Check the review logs for
+// commands that read them before trusting a result.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
@@ -134,7 +137,7 @@ const HARDER = (count) => `Make these bugs harder than a typical slip. A reviewe
 
 `;
 
-function plantPrompt(pr, diff, count) {
+function plantPrompt(pr, diff, count, stat) {
   return `You help test an AI code reviewer. Below is a real pull request that was merged into ${pr.owner}/${pr.repo}. The repository is checked out at the pull request's head commit in your working folder.
 
 Put exactly ${count} bugs into the code this pull request changes: the kind a careful developer could still write, and a good reviewer should catch before the merge.
@@ -162,6 +165,10 @@ Your bugs are an answer key: never mention them anywhere else.
 
 ${(pr.body || "").slice(0, 4000)}
 
+# Changed files
+
+${stat}
+
 # Diff
 
 \`\`\`diff
@@ -177,15 +184,16 @@ async function plant(owner, name, number) {
   const mirror = mirrorOf(owner, name);
   if (!existsSync(mirror)) {
     mkdirSync(dirname(mirror), { recursive: true });
-    execFileSync("git", ["clone", "--bare", "--filter=blob:none", "--quiet", `https://github.com/${owner}/${name}.git`, mirror]);
+    git(dirname(mirror), "clone", "--bare", "--filter=blob:none", "--quiet", `https://github.com/${owner}/${name}.git`, mirror);
   }
   git(mirror, "fetch", "--quiet", "--no-tags", "origin", `+refs/pull/${number}/head:refs/mergelight/pull/${number}`);
   for (const sha of [pr.headSha, pr.baseSha]) if (!hasCommit(mirror, sha)) git(mirror, "fetch", "--quiet", "--no-tags", "origin", sha);
   const mergeBase = git(mirror, "merge-base", pr.baseSha, pr.headSha).trim();
   const range = `${mergeBase}...${pr.headSha}`;
   const added = addedLines(mirror, range);
+  const stat = git(mirror, "diff", "--stat=200,150", "--no-color", range, "--", ...EXCLUDES).trim();
   let diff = git(mirror, "diff", "-U3", "--no-color", "--no-ext-diff", range, "--", ...EXCLUDES);
-  if (diff.length > 120_000) diff = `${diff.slice(0, 120_000)}\n[diff cut here: read the other changed files in the checkout]`;
+  if (diff.length > 120_000) diff = `${diff.slice(0, 120_000)}\n[diff cut here: the files list above names the rest. Read them in the checkout]`;
   const lines = [...added.values()].reduce((a, s) => a + s.size, 0);
   const count = Number(values.bugs ?? (lines < 350 ? 3 : lines < 900 ? 5 : 8));
 
@@ -195,7 +203,7 @@ async function plant(owner, name, number) {
     console.log(`${owner}/${name}#${number}: planting ${count} bugs in ${added.size} files, ${lines} added lines`);
     const result = await runModel("claude", {
       cwd: dir,
-      prompt: plantPrompt(pr, diff, count),
+      prompt: plantPrompt(pr, diff, count, stat),
       schema: plantSchema,
       model: values["plant-model"],
       effort: "high",
@@ -301,7 +309,9 @@ function keys(repos) {
 async function runAll(repos) {
   const jobs = [];
   const runs = Number(values.runs);
-  for (let r = 1; r <= runs; r++) for (const k of keys(repos)) if (values.again || !existsSync(reviewFile(k.owner, k.repo, k.number, r))) jobs.push({ k, r });
+  // A review of an older planted commit counts as missing: the PR was planted again since.
+  const current = (k, r) => existsSync(reviewFile(k.owner, k.repo, k.number, r)) && JSON.parse(readFileSync(reviewFile(k.owner, k.repo, k.number, r), "utf8")).pr.head_sha === k.planted_sha;
+  for (let r = 1; r <= runs; r++) for (const k of keys(repos)) if (values.again || !current(k, r)) jobs.push({ k, r });
   console.log(`${jobs.length} reviews to run`);
   let next = 0;
   const worker = async () => {
@@ -423,8 +433,10 @@ async function score(repos) {
   const tasks = [];
   let stale = 0;
   // Every run on disk, not only up to --runs, and only reviews of the commit the key planted.
+  const onDisk = new Set(readdirSync(out));
   for (const k of all)
-    for (let r = 1; existsSync(reviewFile(k.owner, k.repo, k.number, r)); r++) {
+    for (let r = 1; r <= 50; r++) {
+      if (!onDisk.has(`review-${k.owner}-${k.repo}-${k.number}-r${r}.json`)) continue;
       if (JSON.parse(readFileSync(reviewFile(k.owner, k.repo, k.number, r), "utf8")).pr.head_sha === k.planted_sha) tasks.push({ k, r });
       else stale++;
     }
@@ -438,6 +450,8 @@ async function score(repos) {
         try {
           await judge(k, r);
         } catch (err) {
+          // An old verdict must not stand in for the one that failed.
+          rmSync(judgeFile(k.owner, k.repo, k.number, r), { force: true });
           console.log(`judge ${k.repo}#${k.number} run ${r} failed: ${err.message?.slice(0, 200)}`);
         }
       }
