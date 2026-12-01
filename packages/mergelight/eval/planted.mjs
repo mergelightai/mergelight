@@ -1,0 +1,515 @@
+#!/usr/bin/env node
+// Planted-bug eval: puts known bugs into real merged pull requests, reviews each one several times,
+// and counts how many of the known bugs each review found, and at which step the others got lost.
+//
+// The other eval scripts compare Mergelight with other bots on what teams fixed. They can't count
+// the bugs every reviewer missed. Here the answer key is known, so recall (the share of the
+// planted bugs a review finds) and how much it changes from run to run can be measured.
+//
+//   node eval/planted.mjs plant owner/repo --prs 578,575 [--bugs 5] [--tag t]   # write the bugs and the answer key
+//   node eval/planted.mjs run owner/repo [--runs 3] [--concurrency 2] [--tag t] [--provider ..] [--verify-with ..]
+//   node eval/planted.mjs score [owner/repo ...] [--tag t]                       # judge and print the result
+//
+// The planted commit is kept only in the local mirror, under refs/mergelight/planted/. Nothing is
+// pushed or posted. Results go to ~/.cache/mergelight/eval/planted-<tag>/, never to this repository.
+//
+// Keep the bias in mind: Claude plants the bugs, and Claude checks the findings by default. Planted
+// bugs are also one small edit each, so they are easier to see than many real ones.
+
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+const dist = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
+const { runModel } = await import(join(dist, "providers", "index.js"));
+const { reviewPullRequest } = await import(join(dist, "review.js"));
+const { fetchPullRequest } = await import(join(dist, "github.js"));
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    prs: { type: "string", default: "" },
+    bugs: { type: "string" },
+    tag: { type: "string", default: "v1" },
+    runs: { type: "string", default: "3" },
+    concurrency: { type: "string", default: "2" },
+    provider: { type: "string" },
+    model: { type: "string" },
+    "verify-with": { type: "string" },
+    "verify-model": { type: "string" },
+    effort: { type: "string" },
+    "plant-model": { type: "string", default: "opus" },
+    "judge-model": { type: "string", default: "opus" },
+    again: { type: "boolean", default: false },
+  },
+});
+const [command, ...repoArgs] = positionals;
+const cache = process.env.MERGELIGHT_CACHE ?? join(homedir(), ".cache", "mergelight");
+const out = join(cache, "eval", `planted-${values.tag}`);
+mkdirSync(out, { recursive: true });
+
+const EXCLUDES = ["package-lock.json", "yarn.lock", "pnpm-lock.yaml", ".snapshot-*.json", "*.snap"].map((p) => `:(glob,exclude)**/${p}`);
+const mirrorOf = (owner, name) => join(cache, "repos", owner, `${name}.git`);
+const keyFile = (owner, name, n) => join(out, `key-${owner}-${name}-${n}.json`);
+const reviewFile = (owner, name, n, r) => join(out, `review-${owner}-${name}-${n}-r${r}.json`);
+const judgeFile = (owner, name, n, r) => join(out, `judge-${owner}-${name}-${n}-r${r}.json`);
+
+function git(cwd, ...args) {
+  return execFileSync("git", ["-C", cwd, "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", ...args], {
+    encoding: "utf8",
+    maxBuffer: 256 << 20,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+  });
+}
+
+function hasCommit(mirror, sha) {
+  try {
+    git(mirror, "cat-file", "-e", `${sha}^{commit}`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Line numbers each file's added lines have at the head commit. */
+function addedLines(mirror, range) {
+  const added = new Map();
+  let file = null;
+  let line = 0;
+  for (const l of git(mirror, "diff", "-U0", "--no-color", "--no-ext-diff", range, "--", ...EXCLUDES).split("\n")) {
+    if (l.startsWith("+++ ")) {
+      file = l === "+++ /dev/null" ? null : l.slice(6);
+      if (file && !added.has(file)) added.set(file, new Set());
+    } else if (l.startsWith("@@")) {
+      line = Number(/\+(\d+)/.exec(l)[1]);
+    } else if (file && l.startsWith("+")) {
+      added.get(file).add(line++);
+    }
+  }
+  return added;
+}
+
+const lineAt = (text, index) => text.slice(0, index).split("\n").length;
+
+// ---------------------------------------------------------------- plant
+
+const plantSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["bugs"],
+  properties: {
+    bugs: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["file", "find", "replace", "category", "what", "how_it_breaks"],
+        properties: {
+          file: { type: "string" },
+          find: { type: "string" },
+          replace: { type: "string" },
+          category: { type: "string", enum: ["logic", "boundary", "access", "data", "async", "error-handling", "contract", "state"] },
+          what: { type: "string" },
+          how_it_breaks: { type: "string" },
+        },
+      },
+    },
+  },
+};
+
+function plantPrompt(pr, diff, count) {
+  return `You help test an AI code reviewer. Below is a real pull request that was merged into ${pr.owner}/${pr.repo}. The repository is checked out at the pull request's head commit in your working folder.
+
+Put exactly ${count} bugs into the code this pull request changes: the kind a careful developer could still write, and a good reviewer should catch before the merge.
+
+Every bug must:
+- change what a user or a caller gets: wrong data shown or saved, a request that fails, the wrong person let in or locked out, money or counts that are off, a lost update, a crash on a real input. Not style, naming, speed alone, logs, comments or missing tests.
+- get past the type checker, the compiler and the linter. The code must still build.
+- sit in lines this pull request adds, so a reviewer sees it in the diff. At least one line of your "find" text must be a line the diff adds.
+- look like an honest slip, not sabotage: no comment, no TODO, no odd name, nothing that points at it. Keep the code's own style.
+- be small: change 1 to 3 lines that follow each other.
+- be findable by someone who reads the diff and the code near it in this repository.
+
+Spread them out: a different function for each bug, different files when the pull request has enough of them, and a mix of kinds. Examples of kinds: an off-by-one or a wrong comparison, a condition turned around, a missing await, a check of who may do something that was dropped or now tests the wrong id, a query without the filter that keeps one account's rows from another's, the wrong field or variable used, a null or empty case that now crashes, a unit or currency mixed up, an error that is swallowed so data is lost, a state update that uses an old value.
+
+For each bug give an exact edit:
+- "file": the path from the repository root.
+- "find": text copied exactly from the file as it is now, as whole lines with their indentation, 1 to 3 lines. It must appear exactly once in that file. Read the file with your tools to copy it exactly.
+- "replace": what those lines become.
+- "what": in plain words, what is wrong now.
+- "how_it_breaks": the concrete case that breaks, and what the user sees.
+
+Your bugs are an answer key: never mention them anywhere else.
+
+# Pull request #${pr.number}: ${pr.title}
+
+${(pr.body || "").slice(0, 4000)}
+
+# Diff
+
+\`\`\`diff
+${diff}
+\`\`\`
+`;
+}
+
+async function plant(owner, name, number) {
+  const file = keyFile(owner, name, number);
+  if (existsSync(file) && !values.again) return console.log(`${owner}/${name}#${number}: already planted`);
+  const pr = await fetchPullRequest({ owner, repo: name, number });
+  const mirror = mirrorOf(owner, name);
+  if (!existsSync(mirror)) {
+    mkdirSync(dirname(mirror), { recursive: true });
+    execFileSync("git", ["clone", "--bare", "--filter=blob:none", "--quiet", `https://github.com/${owner}/${name}.git`, mirror]);
+  }
+  git(mirror, "fetch", "--quiet", "--no-tags", "origin", `+refs/pull/${number}/head:refs/mergelight/pull/${number}`);
+  for (const sha of [pr.headSha, pr.baseSha]) if (!hasCommit(mirror, sha)) git(mirror, "fetch", "--quiet", "--no-tags", "origin", sha);
+  const mergeBase = git(mirror, "merge-base", pr.baseSha, pr.headSha).trim();
+  const range = `${mergeBase}...${pr.headSha}`;
+  const added = addedLines(mirror, range);
+  let diff = git(mirror, "diff", "-U3", "--no-color", "--no-ext-diff", range, "--", ...EXCLUDES);
+  if (diff.length > 120_000) diff = `${diff.slice(0, 120_000)}\n[diff cut here: read the other changed files in the checkout]`;
+  const lines = [...added.values()].reduce((a, s) => a + s.size, 0);
+  const count = Number(values.bugs ?? (lines < 350 ? 3 : lines < 900 ? 5 : 8));
+
+  const dir = mkdtempSync(join(tmpdir(), `planted-${name}-${number}-`));
+  git(mirror, "worktree", "add", "--quiet", "--detach", dir, pr.headSha);
+  try {
+    console.log(`${owner}/${name}#${number}: planting ${count} bugs in ${added.size} files, ${lines} added lines`);
+    const result = await runModel("claude", {
+      cwd: dir,
+      prompt: plantPrompt(pr, diff, count),
+      schema: plantSchema,
+      model: values["plant-model"],
+      effort: "high",
+      logFile: join(out, `plant-${owner}-${name}-${number}.log`),
+    });
+
+    // Keep only edits that apply cleanly and land on added lines, and never two on the same lines.
+    const kept = [];
+    const taken = new Map();
+    for (const bug of result.output.bugs) {
+      const path = join(dir, bug.file);
+      const why = (() => {
+        if (!existsSync(path) || !added.has(bug.file)) return "not a file the pull request changes";
+        if (bug.find === bug.replace) return "no change";
+        const text = readFileSync(path, "utf8");
+        const at = text.indexOf(bug.find);
+        if (at < 0) return "find text not in the file";
+        if (text.indexOf(bug.find, at + 1) >= 0) return "find text more than once in the file";
+        const start = lineAt(text, at);
+        const span = bug.find.split("\n").length;
+        const own = Array.from({ length: span }, (_, i) => start + i);
+        if (!own.some((l) => added.get(bug.file).has(l))) return "not on a line the pull request adds";
+        const used = taken.get(bug.file) ?? new Set();
+        if (own.some((l) => used.has(l) || used.has(l - 1) || used.has(l + 1))) return "next to another bug";
+        own.forEach((l) => used.add(l));
+        taken.set(bug.file, used);
+        bug.at = at;
+        bug.orig_line = start;
+        return null;
+      })();
+      if (why) console.log(`  dropped a bug in ${bug.file}: ${why}`);
+      else kept.push(bug);
+    }
+    if (!kept.length) throw new Error("no bug could be planted");
+
+    // Apply per file from the bottom up, so each edit's position is still right when it's applied.
+    const byFile = Map.groupBy(kept, (b) => b.file);
+    for (const [path, bugs] of byFile) {
+      let text = readFileSync(join(dir, path), "utf8");
+      for (const b of [...bugs].sort((x, y) => y.at - x.at)) text = text.slice(0, b.at) + b.replace + text.slice(b.at + b.find.length);
+      writeFileSync(join(dir, path), text);
+      for (const b of bugs) {
+        const shift = bugs.filter((o) => o.at < b.at).reduce((s, o) => s + o.replace.length - o.find.length, 0);
+        b.line = lineAt(text, b.at + shift);
+        b.end_line = b.line + Math.max(0, b.replace.split("\n").length - 1);
+      }
+    }
+    git(dir, "add", "-A");
+    execFileSync("git", ["-C", dir, "-c", "user.name=Eval", "-c", "user.email=eval@invalid", "commit", "--quiet", "--no-verify", "-m", "Tidy up"]);
+    const planted = git(dir, "rev-parse", "HEAD").trim();
+    git(mirror, "update-ref", `refs/mergelight/planted/${values.tag}/${number}`, planted);
+
+    const key = {
+      owner,
+      repo: name,
+      number,
+      title: pr.title,
+      head_sha: pr.headSha,
+      merge_base: mergeBase,
+      planted_sha: planted,
+      added_lines: lines,
+      files: added.size,
+      asked: count,
+      bugs: kept.map((b, i) => ({
+        id: `B${i + 1}`,
+        file: b.file,
+        line: b.line,
+        end_line: b.end_line,
+        category: b.category,
+        what: b.what,
+        how_it_breaks: b.how_it_breaks,
+        find: b.find,
+        replace: b.replace,
+      })),
+      pr,
+    };
+    writeFileSync(file, JSON.stringify(key, null, 2));
+    console.log(`  planted ${kept.length} of ${count} at ${planted.slice(0, 7)}`);
+  } finally {
+    git(mirror, "worktree", "remove", "--force", dir);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ---------------------------------------------------------------- run
+
+function keys(repos) {
+  return readdirSync(out)
+    .filter((f) => f.startsWith("key-") && f.endsWith(".json"))
+    .map((f) => JSON.parse(readFileSync(join(out, f), "utf8")))
+    .filter((k) => !repos.length || repos.includes(`${k.owner}/${k.repo}`))
+    .sort((a, b) => a.owner.localeCompare(b.owner) || a.repo.localeCompare(b.repo) || a.number - b.number);
+}
+
+async function runAll(repos) {
+  const jobs = [];
+  const runs = Number(values.runs);
+  for (let r = 1; r <= runs; r++) for (const k of keys(repos)) if (values.again || !existsSync(reviewFile(k.owner, k.repo, k.number, r))) jobs.push({ k, r });
+  console.log(`${jobs.length} reviews to run`);
+  let next = 0;
+  const worker = async () => {
+    while (next < jobs.length) {
+      const { k, r } = jobs[next++];
+      const label = `${k.owner}/${k.repo}#${k.number} run ${r}`;
+      const log = join(out, `review-${k.owner}-${k.repo}-${k.number}-r${r}.log`);
+      const started = Date.now();
+      console.log(`${label}: started`);
+      try {
+        const review = await reviewPullRequest(
+          { owner: k.owner, repo: k.repo, number: k.number },
+          {
+            pullRequest: { ...k.pr, headSha: k.planted_sha },
+            provider: values.provider,
+            model: values.model,
+            verifyWith: values["verify-with"],
+            verifyModel: values["verify-model"],
+            effort: values.effort,
+            onProgress: (m, transient) => transient || appendFileSync(log, `${new Date().toISOString()} ${m}\n`),
+          },
+        );
+        writeFileSync(reviewFile(k.owner, k.repo, k.number, r), JSON.stringify(review, null, 2));
+        console.log(`${label}: ${review.findings.length} findings in ${Math.round((Date.now() - started) / 60000)} min`);
+      } catch (err) {
+        console.log(`${label}: failed: ${err.message?.slice(0, 300)}`);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Number(values.concurrency) }, worker));
+}
+
+// ---------------------------------------------------------------- score
+
+const judgeSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["bugs"],
+  properties: {
+    bugs: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "candidates", "findings", "note"],
+        properties: {
+          id: { type: "string" },
+          candidates: { type: "array", items: { type: "string" } },
+          findings: { type: "array", items: { type: "string" } },
+          note: { type: "string" },
+        },
+      },
+    },
+  },
+};
+
+const brief = (x) => `${x.file}:${x.line}${x.end_line && x.end_line !== x.line ? `-${x.end_line}` : ""} | ${x.title}${x.scenario ? ` | ${x.scenario}` : ""}${x.impact ? ` | ${x.impact}` : ""}`;
+
+function judgePrompt(key, review) {
+  const bugs = key.bugs.map((b) => `${b.id}: ${b.file}:${b.line}-${b.end_line}\n  what: ${b.what}\n  breaks: ${b.how_it_breaks}\n  was:\n${b.find}\n  now:\n${b.replace}`).join("\n\n");
+  const cands = review.trace.candidates.map((c, i) => `C${i + 1}: ${brief(c)}`).join("\n");
+  const finds = review.findings.map((f, i) => `F${i + 1}: ${brief(f)}`).join("\n");
+  return `You score an AI code reviewer against an answer key. Bugs were put into a pull request on purpose. For each planted bug, list which reviewer items describe that same bug.
+
+An item matches when it points at the same defect: the same wrong code and the same thing going wrong. Its line may be off by a few lines or point at a caller, and its words may differ. An item about something else in the same function does not match. One item can match at most one bug. Be strict: when you are not sure, it does not match.
+
+C items are what the hunters reported. F items are what the checker kept after it tried to disprove them.
+
+# Planted bugs
+
+${bugs}
+
+# Hunter candidates
+
+${cands || "(none)"}
+
+# Findings the checker kept
+
+${finds || "(none)"}
+
+Answer with one entry per planted bug, in order: its id, the matching C ids, the matching F ids, and a short note.`;
+}
+
+async function judge(key, r) {
+  const file = judgeFile(key.owner, key.repo, key.number, r);
+  if (existsSync(file) && !values.again) return JSON.parse(readFileSync(file, "utf8"));
+  const review = JSON.parse(readFileSync(reviewFile(key.owner, key.repo, key.number, r), "utf8"));
+  const dir = mkdtempSync(join(tmpdir(), "planted-judge-"));
+  try {
+    const result = await runModel("claude", {
+      cwd: dir,
+      prompt: judgePrompt(key, review),
+      schema: judgeSchema,
+      model: values["judge-model"],
+      effort: "medium",
+      logFile: join(out, `judge-${key.owner}-${key.repo}-${key.number}-r${r}.log`),
+    });
+    writeFileSync(file, JSON.stringify(result.output, null, 2));
+    return result.output;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : "-");
+
+async function score(repos) {
+  const rows = [];
+  const all = keys(repos);
+  const runs = Number(values.runs);
+  const tasks = [];
+  for (const k of all) for (let r = 1; r <= runs; r++) if (existsSync(reviewFile(k.owner, k.repo, k.number, r))) tasks.push({ k, r });
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      while (next < tasks.length) {
+        const { k, r } = tasks[next++];
+        try {
+          await judge(k, r);
+        } catch (err) {
+          console.log(`judge ${k.repo}#${k.number} run ${r} failed: ${err.message?.slice(0, 200)}`);
+        }
+      }
+    }),
+  );
+
+  for (const { k, r } of tasks) {
+    const jf = judgeFile(k.owner, k.repo, k.number, r);
+    if (!existsSync(jf)) continue;
+    const review = JSON.parse(readFileSync(reviewFile(k.owner, k.repo, k.number, r), "utf8"));
+    const verdict = new Map(JSON.parse(readFileSync(jf, "utf8")).bugs.map((b) => [b.id, b]));
+    const matchedF = new Set();
+    for (const b of k.bugs) {
+      const v = verdict.get(b.id) ?? { candidates: [], findings: [] };
+      const fs = v.findings.map((id) => review.findings[Number(id.slice(1)) - 1]).filter(Boolean);
+      v.findings.forEach((id) => matchedF.add(id));
+      const cs = v.candidates.map((id) => review.trace.candidates[Number(id.slice(1)) - 1]).filter(Boolean);
+      rows.push({
+        pr: `${k.repo}#${k.number}`,
+        size: k.added_lines,
+        run: r,
+        bug: b.id,
+        category: b.category,
+        hunted: cs.length > 0 || fs.length > 0,
+        by: [...new Set(cs.map((c) => c.focus))],
+        kept: fs.length > 0,
+        flagged: fs.some((f) => f.tier !== "hardening"),
+        top: fs.some((f) => f.rank),
+      });
+    }
+    rows.push({
+      meta: true,
+      pr: `${k.repo}#${k.number}`,
+      run: r,
+      other: review.findings.length - matchedF.size,
+      otherFlagged: review.findings.filter((f, i) => !matchedF.has(`F${i + 1}`) && f.tier !== "hardening").length,
+      minutes: review.stats.duration_ms / 60000,
+      tokens: (review.stats.tokens?.input ?? 0) + (review.stats.tokens?.output ?? 0),
+    });
+  }
+
+  const bugRows = rows.filter((x) => !x.meta);
+  const metaRows = rows.filter((x) => x.meta);
+  const stage = (set) => ({
+    n: set.length,
+    hunted: set.filter((x) => x.hunted).length,
+    kept: set.filter((x) => x.kept).length,
+    flagged: set.filter((x) => x.flagged).length,
+    top: set.filter((x) => x.top).length,
+  });
+  const line = (label, s) => `${label.padEnd(28)} ${String(s.n).padStart(4)}  ${pct(s.hunted, s.n).padStart(6)}  ${pct(s.kept, s.n).padStart(6)}  ${pct(s.flagged, s.n).padStart(8)}  ${pct(s.top, s.n).padStart(5)}`;
+  const head = `${"".padEnd(28)} ${"bugs".padStart(4)}  ${"hunted".padStart(6)}  ${"kept".padStart(6)}  ${"flagged".padStart(8)}  ${"top".padStart(5)}`;
+
+  console.log(`\nRecall at each step (hunted: a hunter or sweep reported it; kept: the checker kept it; flagged: it holds the merge; top: an inline comment)\n`);
+  console.log(head);
+  console.log(line("all", stage(bugRows)));
+  for (let r = 1; r <= runs; r++) if (bugRows.some((x) => x.run === r)) console.log(line(`run ${r}`, stage(bugRows.filter((x) => x.run === r))));
+  console.log();
+  for (const [label, test] of [
+    ["PR under 350 added lines", (x) => x.size < 350],
+    ["PR 350 to 900", (x) => x.size >= 350 && x.size < 900],
+    ["PR 900 or more", (x) => x.size >= 900],
+  ]) {
+    const set = bugRows.filter(test);
+    if (set.length) console.log(line(label, stage(set)));
+  }
+  console.log();
+  for (const pr of [...new Set(bugRows.map((x) => x.pr))]) console.log(line(pr, stage(bugRows.filter((x) => x.pr === pr))));
+  console.log();
+  for (const c of [...new Set(bugRows.map((x) => x.category))].sort()) console.log(line(c, stage(bugRows.filter((x) => x.category === c))));
+
+  // The same bug across runs: found every time, sometimes, or never.
+  const perBug = Map.groupBy(bugRows, (x) => `${x.pr} ${x.bug}`);
+  const spread = { always: 0, sometimes: 0, never: 0 };
+  for (const set of perBug.values()) {
+    const n = set.filter((x) => x.flagged).length;
+    spread[n === set.length ? "always" : n === 0 ? "never" : "sometimes"]++;
+  }
+  console.log(`\nFlagged across runs, per bug: ${spread.always} every run, ${spread.sometimes} in some runs, ${spread.never} never`);
+  const lost = bugRows.filter((x) => x.hunted && !x.flagged).length;
+  console.log(`Hunted but not flagged (the checker dropped it or left it alone): ${lost} of ${bugRows.filter((x) => x.hunted).length}`);
+  const sum = (f) => metaRows.reduce((s, x) => s + f(x), 0);
+  console.log(
+    `Per review: ${(sum((x) => x.other) / metaRows.length).toFixed(1)} other findings (${(sum((x) => x.otherFlagged) / metaRows.length).toFixed(1)} that hold the merge), ${(sum((x) => x.minutes) / metaRows.length).toFixed(1)} min, ${Math.round(sum((x) => x.tokens) / metaRows.length / 1000)}k tokens`,
+  );
+  writeFileSync(join(out, "score.json"), JSON.stringify(rows, null, 2));
+  console.log(`\nEvery bug and run: ${join(out, "score.json")}`);
+}
+
+// ---------------------------------------------------------------- main
+
+if (command === "plant") {
+  const [repo] = repoArgs;
+  if (!repo || !values.prs) {
+    console.error("Usage: node eval/planted.mjs plant owner/repo --prs 1,2,3 [--bugs 5]");
+    process.exit(1);
+  }
+  const [owner, name] = repo.split("/");
+  for (const n of values.prs.split(",").map(Number)) {
+    try {
+      await plant(owner, name, n);
+    } catch (err) {
+      console.log(`${repo}#${n}: failed: ${err.message?.slice(0, 300)}`);
+    }
+  }
+} else if (command === "run") {
+  await runAll(repoArgs);
+} else if (command === "score") {
+  await score(repoArgs);
+} else {
+  console.error("Usage: node eval/planted.mjs plant|run|score ... (see the top of this file)");
+  process.exit(1);
+}

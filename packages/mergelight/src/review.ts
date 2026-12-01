@@ -24,7 +24,7 @@ import { claudeAvailable, FILE_TOOLS, PROVIDER_LABEL, runModel as runOneModel, T
 import { candidateSchema, checkSchema, verifierSchema } from "./schema.js";
 import { CHECK_TIMEOUT_MS, startTeamChecks, type ChecksRun } from "./checks.js";
 import { run } from "./run.js";
-import { LATE_ROUND, type Finding, type Light, type ModelFinding, type ModelReview, type Review, type TeamCheckResult, type Tier } from "./types.js";
+import { LATE_ROUND, type Finding, type Light, type ModelFinding, type ModelReview, type PullRequest, type Review, type TeamCheckResult, type Tier } from "./types.js";
 export { LATE_ROUND } from "./types.js";
 import { cacheDir, prepareWorkspace } from "./workspace.js";
 import type { WrittenSkill } from "./skills.js";
@@ -32,6 +32,11 @@ import type { WrittenSkill } from "./skills.js";
 export interface ReviewOptions {
   /** Review this commit of the PR instead of its latest one. */
   at?: string;
+  /**
+   * The pull request as already read from GitHub. The planted-bug eval passes one whose head is a
+   * commit that exists only in the local mirror, with bugs put in on purpose.
+   */
+  pullRequest?: PullRequest;
   /** The commit the team's jobs wrote just before this review, and which jobs, so the reviewers know. */
   jobCommit?: { sha: string; jobs: string[] };
   /** Who hunts for problems: codex, the default, claude or antigravity. */
@@ -330,7 +335,7 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
   const hunterModel = provider === "claude" ? (opts.model ?? "opus") : opts.model;
 
   progress(`Reading ${ref.owner}/${ref.repo}#${ref.number}`);
-  const pr = await fetchPullRequest(ref);
+  const pr = opts.pullRequest ?? (await fetchPullRequest(ref));
 
   progress("Checking out the code");
   const ws = await prepareWorkspace(pr, opts.at, opts.skills, opts.writtenSkills);
