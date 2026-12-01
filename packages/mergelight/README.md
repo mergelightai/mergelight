@@ -104,6 +104,15 @@ node eval/replay.mjs owner/repo --from v2 --tag opus --with claude   # same cand
 
 `compare.mjs` is a cruder, faster version of the judge. It only checks whether the commented lines changed, which misses fixes that land a few lines away.
 
+The comparison above can't count the bugs every reviewer missed. `planted.mjs` can: Claude puts known bugs into real merged PRs, Mergelight reviews each one several times, and a judge counts how many of the known bugs each review found, and where the others got lost: the hunters never reported them, or the checker dropped them. The planted commits stay in the local mirror. Nothing is pushed or posted.
+
+```bash
+node eval/planted.mjs plant owner/repo --prs 578,575 --tag v1   # 3 to 8 bugs per PR, by its size
+node eval/planted.mjs plant owner/repo --prs 555 --tag v2 --harder   # half the bugs only show with a second file
+node eval/planted.mjs run --tag v1 --runs 3                     # each PR reviewed 3 times
+node eval/planted.mjs score --tag v1                            # recall per step, per run, per PR size
+```
+
 ## License
 
 Mergelight is under the [Functional Source License](https://github.com/mergelightai/mergelight/blob/main/LICENSE.md) (FSL-1.1-MIT). In plain words:

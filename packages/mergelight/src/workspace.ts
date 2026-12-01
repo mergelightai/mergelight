@@ -9,7 +9,7 @@ import { parseRuleFile, repoRules, RULE_FILE } from "./repo-rules.js";
 import type { PullRequest } from "./types.js";
 
 /** Lockfiles and generated files are left out of the diff the model sees. */
-const EXCLUDES = [
+export const EXCLUDES = [
   "package-lock.json",
   "yarn.lock",
   "pnpm-lock.yaml",
