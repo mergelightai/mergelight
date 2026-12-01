@@ -108,6 +108,7 @@ The comparison above can't count the bugs every reviewer missed. `planted.mjs` c
 
 ```bash
 node eval/planted.mjs plant owner/repo --prs 578,575 --tag v1   # 3 to 8 bugs per PR, by its size
+node eval/planted.mjs plant owner/repo --prs 555 --tag v2 --harder   # half the bugs only show with a second file
 node eval/planted.mjs run --tag v1 --runs 3                     # each PR reviewed 3 times
 node eval/planted.mjs score --tag v1                            # recall per step, per run, per PR size
 ```

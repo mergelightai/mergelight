@@ -7,6 +7,7 @@
 // planted bugs a review finds) and how much it changes from run to run can be measured.
 //
 //   node eval/planted.mjs plant owner/repo --prs 578,575 [--bugs 5] [--tag t]   # write the bugs and the answer key
+//   node eval/planted.mjs plant owner/repo --prs 555 --harder [--tag t]          # half the bugs only show with a second file read
 //   node eval/planted.mjs run owner/repo [--runs 3] [--concurrency 2] [--tag t] [--provider ..] [--verify-with ..]
 //   node eval/planted.mjs score [owner/repo ...] [--tag t]                       # judge and print the result
 //
@@ -44,6 +45,7 @@ const { values, positionals } = parseArgs({
     "plant-model": { type: "string", default: "opus" },
     "judge-model": { type: "string", default: "opus" },
     again: { type: "boolean", default: false },
+    harder: { type: "boolean", default: false },
   },
 });
 const [command, ...repoArgs] = positionals;
@@ -106,9 +108,11 @@ const plantSchema = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["file", "find", "replace", "category", "what", "how_it_breaks"],
+        required: ["file", "find", "replace", "category", "what", "how_it_breaks", "kind", "related_file"],
         properties: {
           file: { type: "string" },
+          kind: { type: "string", enum: ["local", "cross"] },
+          related_file: { type: "string" },
           find: { type: "string" },
           replace: { type: "string" },
           category: { type: "string", enum: ["logic", "boundary", "access", "data", "async", "error-handling", "contract", "state"] },
@@ -119,6 +123,15 @@ const plantSchema = {
     },
   },
 };
+
+/** Harder bugs: half need a second file to see, and none is a plain flipped condition. */
+const HARDER = (count) => `Make these bugs harder than a typical slip. A reviewer should have to think, not only read the line.
+
+- ${Math.ceil(count / 2)} of them must be "cross" bugs: the changed line looks right when read alone, and the bug only shows when it is read together with another file. For example: the line now passes arguments in an order or unit the function in the other file doesn't expect, uses a field the other file's type or query never fills, returns a shape the caller in the other file reads differently, or skips a step the other file relies on. Set "kind" to "cross" and "related_file" to that other file's path. The other file must exist in the repository; it can be one the pull request doesn't change.
+- The rest are "local" bugs with "related_file" set to an empty string. Avoid a plain flipped condition or a plain off-by-one: prefer a wrong but believable value, a case the new code forgets, an order of steps that breaks under a real sequence of events.
+- When the pull request is large, put bugs in the middle and the end of the diff too, not only in its first files.
+
+`;
 
 function plantPrompt(pr, diff, count) {
   return `You help test an AI code reviewer. Below is a real pull request that was merged into ${pr.owner}/${pr.repo}. The repository is checked out at the pull request's head commit in your working folder.
@@ -133,7 +146,7 @@ Every bug must:
 - be small: change 1 to 3 lines that follow each other.
 - be findable by someone who reads the diff and the code near it in this repository.
 
-Spread them out: a different function for each bug, different files when the pull request has enough of them, and a mix of kinds. Examples of kinds: an off-by-one or a wrong comparison, a condition turned around, a missing await, a check of who may do something that was dropped or now tests the wrong id, a query without the filter that keeps one account's rows from another's, the wrong field or variable used, a null or empty case that now crashes, a unit or currency mixed up, an error that is swallowed so data is lost, a state update that uses an old value.
+${values.harder ? HARDER(count) : `Set "kind" to "local" and "related_file" to an empty string for every bug.\n\n`}Spread them out: a different function for each bug, different files when the pull request has enough of them, and a mix of kinds. Examples of kinds: an off-by-one or a wrong comparison, a condition turned around, a missing await, a check of who may do something that was dropped or now tests the wrong id, a query without the filter that keeps one account's rows from another's, the wrong field or variable used, a null or empty case that now crashes, a unit or currency mixed up, an error that is swallowed so data is lost, a state update that uses an old value.
 
 For each bug give an exact edit:
 - "file": the path from the repository root.
@@ -196,6 +209,7 @@ async function plant(owner, name, number) {
       const why = (() => {
         if (!existsSync(path) || !added.has(bug.file)) return "not a file the pull request changes";
         if (bug.find === bug.replace) return "no change";
+        if (bug.kind === "cross" && (!bug.related_file || bug.related_file === bug.file || !existsSync(join(dir, bug.related_file)))) return "cross bug without a real second file";
         const text = readFileSync(path, "utf8");
         const at = text.indexOf(bug.find);
         if (at < 0) return "find text not in the file";
@@ -251,6 +265,8 @@ async function plant(owner, name, number) {
         line: b.line,
         end_line: b.end_line,
         category: b.category,
+        kind: b.kind ?? "local",
+        ...(b.related_file ? { related_file: b.related_file } : {}),
         what: b.what,
         how_it_breaks: b.how_it_breaks,
         find: b.find,
@@ -339,7 +355,7 @@ const judgeSchema = {
 const brief = (x) => `${x.file}:${x.line}${x.end_line && x.end_line !== x.line ? `-${x.end_line}` : ""} | ${x.title}${x.scenario ? ` | ${x.scenario}` : ""}${x.impact ? ` | ${x.impact}` : ""}`;
 
 function judgePrompt(key, review) {
-  const bugs = key.bugs.map((b) => `${b.id}: ${b.file}:${b.line}-${b.end_line}\n  what: ${b.what}\n  breaks: ${b.how_it_breaks}\n  was:\n${b.find}\n  now:\n${b.replace}`).join("\n\n");
+  const bugs = key.bugs.map((b) => `${b.id}: ${b.file}:${b.line}-${b.end_line}${b.related_file ? ` (seen with ${b.related_file})` : ""}\n  what: ${b.what}\n  breaks: ${b.how_it_breaks}\n  was:\n${b.find}\n  now:\n${b.replace}`).join("\n\n");
   const cands = review.trace.candidates.map((c, i) => `C${i + 1}: ${brief(c)}`).join("\n");
   const finds = review.findings.map((f, i) => `F${i + 1}: ${brief(f)}`).join("\n");
   return `You score an AI code reviewer against an answer key. Bugs were put into a pull request on purpose. For each planted bug, list which reviewer items describe that same bug.
@@ -423,6 +439,7 @@ async function score(repos) {
         run: r,
         bug: b.id,
         category: b.category,
+        kind: b.kind ?? "local",
         hunted: cs.length > 0 || fs.length > 0,
         by: [...new Set(cs.map((c) => c.focus))],
         kept: fs.length > 0,
@@ -461,7 +478,8 @@ async function score(repos) {
   for (const [label, test] of [
     ["PR under 350 added lines", (x) => x.size < 350],
     ["PR 350 to 900", (x) => x.size >= 350 && x.size < 900],
-    ["PR 900 or more", (x) => x.size >= 900],
+    ["PR 900 to 2000", (x) => x.size >= 900 && x.size < 2000],
+    ["PR 2000 or more", (x) => x.size >= 2000],
   ]) {
     const set = bugRows.filter(test);
     if (set.length) console.log(line(label, stage(set)));
@@ -470,6 +488,11 @@ async function score(repos) {
   for (const pr of [...new Set(bugRows.map((x) => x.pr))]) console.log(line(pr, stage(bugRows.filter((x) => x.pr === pr))));
   console.log();
   for (const c of [...new Set(bugRows.map((x) => x.category))].sort()) console.log(line(c, stage(bugRows.filter((x) => x.category === c))));
+  console.log();
+  for (const k of ["local", "cross"]) {
+    const set = bugRows.filter((x) => x.kind === k);
+    if (set.length) console.log(line(`${k} bugs`, stage(set)));
+  }
 
   // The same bug across runs: found every time, sometimes, or never.
   const perBug = Map.groupBy(bugRows, (x) => `${x.pr} ${x.bug}`);
