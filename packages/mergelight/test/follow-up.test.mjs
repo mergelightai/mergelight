@@ -82,6 +82,9 @@ test("after the team's comments every earlier finding is checked again, since a 
   const { carried, recheck } = planFollowUp(new Set(), ["src/a.ts"], [prior(f)], openOf([f]), 2, true);
   assert.deepEqual(carried, []);
   assert.equal(recheck.length, 1);
+  // One past the earlier findings the checker is given can't be checked: it is kept, not dropped.
+  const past = finding({ class: "bug", id: "7777777777" });
+  assert.deepEqual(planFollowUp(new Set(), ["src/a.ts"], [prior(f)], openOf([f, past]), 2, true).carried.map((c) => c.id), ["7777777777"]);
 });
 
 test("after a comment, a gone finding is checked again too, since the comment may ask for it back", () => {

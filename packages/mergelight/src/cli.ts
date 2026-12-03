@@ -352,6 +352,8 @@ async function main(): Promise<number> {
   // The commit the push step names is the one to review, also when the jobs file can't be read.
   values.at ??= jobCommit?.sha ?? (/^[0-9a-f]{40}$/.test(values["jobs-commit"] ?? "") ? values["jobs-commit"] : undefined);
   let checkRunId: number | null = null;
+  /** Says the review's check is finished. Does nothing until a check was started in the Action. */
+  let checkFinished = (): void => {};
   let summaryComment: Awaited<ReturnType<typeof startSummary>> = null;
   /** The edit that names the models, so a result or a failure notice is always written after it. */
   let naming: Promise<void> = Promise.resolve();
@@ -401,6 +403,11 @@ async function main(): Promise<number> {
     // cancelled first. Only in the Action, so another review later in a workflow never takes it for its
     // own. The connect's check stays on the list too: the last step leaves it alone once it is finished,
     // and finishes it when closing it here failed.
+    // The review finished its check: the Action's last step must leave it alone. Asked right after, GitHub
+    // can still say the check is running, and that step would then mark a finished review as cancelled.
+    checkFinished = () => {
+      if (process.env.MERGELIGHT_PROVIDER && process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, "MERGELIGHT_CHECK_RUN=\n");
+    };
     const record = (id: number) => {
       if (process.env.MERGELIGHT_PROVIDER && process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `MERGELIGHT_CHECK_RUN=${[id, handedOver].filter(Boolean).join(" ")}\n`);
     };
@@ -518,6 +525,7 @@ async function main(): Promise<number> {
       const remember = cloud.connected || cloud.failed ? (previous ?? []).filter((p) => p.handled?.from === "reply" && p.handled.remember && p.handled.at).map((p) => ({ id: p.id, at: p.handled!.at!, tries: (p.handled!.tries ?? 0) + (cloud.connected ? 1 : 0) })) : [];
       await naming;
       const result = await publishReview(review, { dryRun, log, checkRunId, yellowBlocks: values["yellow-blocks"], approve: !values["no-approve"], teamUnread: cloud.failed === true, startedAt, remember, decided: keep });
+      checkFinished();
       log(`Posted: ${result.inline} inline, ${result.outside} in the summary only, ${result.resolved} resolved. ${result.summaryUrl ?? ""}`);
       // Once the review is up: a reaction on each reply and answer it read, and a reply where it disagrees.
       await acknowledgeAnswers(api, ref.number, { review, previous: before, heard: earlier?.heard ?? [], answers, started, decided }, log).catch((e) => log(`Couldn't react to the team's replies: ${(e as Error).message}`));
@@ -556,7 +564,9 @@ async function main(): Promise<number> {
       const held = err instanceof HeldLoginError;
       const title = limit ? checkLimitTitle(limit.plan) : held ? checkHeldTitle : login ? checkLoginTitle(login.plan) : undefined;
       const notice = limit ? limitNotice(limit.plan, limit.resets, limit.modelOnly) : held ? heldLoginNotice(message) : login ? loginNotice(login.plan, message) : undefined;
-      await failCheck(api, checkRunId, headSha, message, log, title, jobs).catch((e) => log(`Couldn't update the check: ${(e as Error).message}`));
+      await failCheck(api, checkRunId, headSha, message, log, title, jobs)
+        .then(checkFinished)
+        .catch((e) => log(`Couldn't update the check: ${(e as Error).message}`));
       await naming;
       await failSummary(api, ref.number, notice, jobs).catch((e) => log(`Couldn't update the summary: ${(e as Error).message}`));
       // The newest commit wasn't reviewed. An approval Mergelight gave to an earlier commit must not count for this one.

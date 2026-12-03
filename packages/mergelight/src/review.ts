@@ -428,9 +428,7 @@ export function planFollowUp(
   const touched = (file: string) => changed.has(plain(file));
   const focus = prFiles.filter((p) => changed.has(p));
   const handled = new Set(previous.filter((p) => p.handled).map((p) => p.id));
-  const placed: Finding[] = answered
-    ? []
-    : open
+  const placed: Finding[] = open
         .filter((f) => carriable(f) && !touched(f.file) && !handled.has(f.id))
         .map((f) => {
           const model: ModelFinding = {
@@ -457,8 +455,9 @@ export function planFollowUp(
   // One that holds the merge is checked again in every round: it may have been fixed in another file, and a
   // fixed problem must not keep holding the merge. They are few, so this costs little. Only one the checker
   // gets can be checked: past the earlier findings it is given, it is kept as it was, never dropped.
+  // After the team's comments, every finding the checker is given is checked again.
   const given = new Set(previous.map((p) => p.id));
-  const carried = placed.filter((f) => f.tier === "hardening" || !given.has(f.id));
+  const carried = placed.filter((f) => !given.has(f.id) || (!answered && f.tier === "hardening"));
   const kept = new Set(carried.map((f) => f.id));
   const stillOpen = new Set(open.map((f) => f.id));
   const recheck = previous.filter((p) => !kept.has(p.id) && (answered || stillOpen.has(p.id) || touched(p.file) || Boolean(p.handled)));

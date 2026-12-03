@@ -572,7 +572,7 @@ function teamSaid({ handled: h }: PriorFinding): string {
 function carriedBlock(followUp: PromptInput["followUp"]): string {
   if (!followUp) return "";
   const kept = followUp.carried.length
-    ? `These problems from earlier reviews stay as they are, because their files didn't change since then. They aren't checked again in this round. Don't report them again, and count them in your summary as still there:
+    ? `These problems from earlier reviews stay as they are, because their files didn't change since then. They aren't checked again in this round. Don't report them again, and count them in your summary as still there. The exception is one that this round's change makes worse: report that one as a finding, with its new rating.
 
 ${followUp.carried.map((c) => `- ${c.title} (${c.file}:${c.line}): ${c.severity} ${c.class}, ${c.holds ? "holds the merge" : "left alone, doesn't hold the merge"}`).join("\n")}
 
