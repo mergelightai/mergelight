@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { buildHunterPrompt, buildSweepPrompt, buildVerifierPrompt } from "../dist/prompt.js";
 import { summaryBody } from "../dist/publish/markdown.js";
 import { nextState } from "../dist/publish/state.js";
-import { changedSince, planFollowUp, undoneSince, withCarried } from "../dist/review.js";
+import { changedSince, movedForward, planFollowUp, undoneSince, withCarried } from "../dist/review.js";
 
 const finding = (over = {}) => ({
   id: "aaaaaaaaaa",
@@ -154,6 +154,29 @@ test("a push that puts a file back to its base version, or deletes a file the pu
     git("rm", "-q", "added.ts");
     git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "delete added.ts");
     assert.equal(await check(git("rev-parse", "HEAD")), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("each round saves the merge base it read and whether a reviewer failed, so the next round knows when to read everything", () => {
+  const one = nextState(null, [], "a".repeat(40), "green", new Map(), new Date(), [], [], { base: "b".repeat(40), partial: true });
+  assert.deepEqual({ base: one.rounds[0].base, partial: one.rounds[0].partial }, { base: "b".repeat(40), partial: true });
+  const two = nextState(one, [], "c".repeat(40), "green", new Map(), new Date(), [], [], { base: "b".repeat(40), partial: false });
+  assert.equal(two.rounds[1].partial, undefined);
+});
+
+test("merging the base branch in moves the merge base forward; moving to another base branch doesn't", async () => {
+  const { dir, git, commit } = repo();
+  try {
+    const root = commit({ "a.ts": "1\n" }, "root");
+    const later = commit({ "b.ts": "1\n" }, "main moves on");
+    git("checkout", "-q", "--detach", root);
+    const otherLine = commit({ "c.ts": "1\n" }, "develop");
+    assert.equal(await movedForward(dir, root, root), true);
+    assert.equal(await movedForward(dir, root, later), true, "main merged into the branch");
+    assert.equal(await movedForward(dir, otherLine, later), false, "moved from develop to main");
+    assert.equal(await movedForward(dir, "not a commit", later), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

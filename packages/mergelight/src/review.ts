@@ -56,7 +56,7 @@ export interface ReviewOptions {
    * commit is part of this branch, the round reviews only the files that changed since then, and carries
    * earlier findings in the other files over without a new check. Otherwise it reviews everything.
    */
-  followUp?: { since: string; open: StateFinding[] };
+  followUp?: { since: string; base?: string; open: StateFinding[] };
   /** This review's round on the pull request, counting from 1. From LATE_ROUND on, fewer findings hold the merge. */
   round?: number;
   /** A comment that mentioned Mergelight, by someone who can push: the team's answer to the earlier findings. */
@@ -376,6 +376,17 @@ export async function undoneSince(dir: string, mergeBase: string, since: string,
   }
 }
 
+/** Whether the merge base the latest review read is the one now, or an older commit on the same line. */
+export async function movedForward(dir: string, before: string, now: string): Promise<boolean> {
+  if (!/^[0-9a-f]{40}$/i.test(before)) return false;
+  if (before.toLowerCase() === now.toLowerCase()) return true;
+  try {
+    return (await run("git", ["-C", dir, "merge-base", "--is-ancestor", before, now], { timeoutMs: 60_000 })).code === 0;
+  } catch {
+    return false;
+  }
+}
+
 /** The pull request's whole change to some of its files, for a round that reviews only those. Null when git fails. */
 async function focusedDiff(dir: string, base: string, head: string, files: string[]): Promise<{ diff: string; stat: string } | null> {
   if (!files.length) return { diff: "", stat: "(none of the pull request's files changed since the latest review)" };
@@ -524,7 +535,10 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
     let followUp: { since: string; focus: Set<string>; carried: Finding[] } | null = null;
     if (opts.followUp) {
       const { since } = opts.followUp;
-      const sinceThen = await changedSince(ws.dir, since, ws.headSha);
+      // Moved to another line, as when the pull request moved to another base branch, the diff now holds code
+      // no review read. Merging the base branch in only moves it forward.
+      const sameLine = !opts.followUp.base || (await movedForward(ws.dir, opts.followUp.base, ws.mergeBase));
+      const sinceThen = sameLine ? await changedSince(ws.dir, since, ws.headSha) : null;
       const changed = sinceThen && !(await undoneSince(ws.dir, ws.mergeBase, since, sinceThen, ws.touchedPaths)) ? sinceThen : null;
       const plan = changed && planFollowUp(changed, ws.changedFiles.map((f) => f.path), opts.previous ?? [], opts.followUp.open, opts.round ?? 1, Boolean(opts.teamAnswers?.length));
       const narrowed = plan && (await focusedDiff(ws.dir, ws.mergeBase, ws.headSha, plan.focus));
@@ -544,11 +558,14 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
           `Reviewing ${n ? `the ${n} file${n === 1 ? "" : "s"}` : "no files: none of the pull request's files"} changed since the latest review at ${since.slice(0, 7)}${plan.carried.length ? `, and keeping ${plan.carried.length} earlier finding${plan.carried.length === 1 ? "" : "s"} in files that didn't change` : ""}`,
         );
       } else {
-        progress(
-          sinceThen
-            ? `A push since the latest review at ${since.slice(0, 7)} put a file back to its base version or deleted it, so this round reviews the whole pull request`
-            : `Couldn't tell what changed since the latest review at ${since.slice(0, 7)}, most likely after a force-push, so this round reviews the whole pull request`,
-        );
+        const why = !sameLine
+          ? "the pull request's base moved to another line since then, as when it moves to another base branch"
+          : !sinceThen
+            ? "git couldn't tell what changed since then, most likely after a force-push"
+            : !changed
+              ? "a push since then put a file back to its base version or deleted it"
+              : "git couldn't narrow the diff to what changed";
+        progress(`This round reviews the whole pull request: ${why} (latest review at ${since.slice(0, 7)})`);
       }
     }
 
@@ -588,7 +605,8 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
       });
     };
     let done = 0;
-    if (!focuses.length) nameModels(hunterModel ?? null);
+    // No reviewer runs, so the live comment names only the checker.
+    if (!focuses.length) opts.onModels?.({ reviewer: { name: verifyWith, model: verifyModel ?? null }, checker: { name: verifyWith, model: verifyModel ?? null } });
     else progress(`Hunting for problems (0 of ${focuses.length} areas done)`);
     const hunts = await Promise.allSettled(
       focuses.map(async (focus) => {
