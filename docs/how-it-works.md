@@ -24,6 +24,8 @@ The review runs on your GitHub Actions runner, with your own AI login: a Claude,
 4. **A checker tries to disprove each finding.** It reads each one in the code and drops the ones it can show can't happen. It merges duplicates, rates the rest, and picks at most 3 that a senior reviewer would hold the merge for. It also checks every finding from earlier reviews of this pull request again.
 5. **It posts the result.** It updates the summary, adds inline comments, finishes the check, and approves the pull request or takes its approval back.
 
+When a pull request changes a workflow that runs Mergelight, the review checks each Mergelight version it runs against Mergelight's release tags. A version that isn't a release gets a finding: GitHub can run a commit from a fork of Mergelight's repository under Mergelight's name. A pull request that sets up or updates Mergelight runs the new version on itself, the way GitHub runs every workflow a pull request changes, and the review doesn't report that.
+
 A review never reports style, naming, formatting, what a linter or type checker catches, missing tests (unless one hides a real bug), or refactors with no problem a user would notice. Text that users see, such as labels, messages and translations, does count.
 
 ### Two AIs: one reviews, the other checks

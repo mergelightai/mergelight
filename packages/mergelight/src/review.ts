@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { actionsUsedBy, fetchActionSources, notRead, usesMergelight, type NotRead } from "./action-source.js";
+import { actionsUsedBy, fetchActionSources, mergelightPins, mergelightReleases, notRead, usesMergelight, type NotRead } from "./action-source.js";
 import { fetchPullRequest, type PrRef } from "./github.js";
 import {
   buildCheckPrompt,
@@ -57,6 +57,8 @@ export interface ReviewOptions {
    * earlier findings in the other files over without a new check. Otherwise it reviews everything.
    */
   followUp?: { since: string; base?: string; open: StateFinding[] };
+  /** Mergelight's release tags, for tests. By default, read with git from GitHub. */
+  mergelightReleases?: () => Promise<Map<string, string> | null>;
   /** This review's round on the pull request, counting from 1. From LATE_ROUND on, fewer findings hold the merge. */
   round?: number;
   /** A comment that mentioned Mergelight, by someone who can push: the team's answer to the earlier findings. */
@@ -600,7 +602,12 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
     // Every reviewer, not only the supply one: a comment trigger reads as an access problem too. From all of the
     // pull request's files, also in a later round: the checker still reads earlier findings in a workflow, and
     // the summary still says which actions' code nobody could read.
-    if (usesMergelight(ws.dir, addedAll)) input.mergelightAction = true;
+    if (usesMergelight(ws.dir, addedAll)) {
+      input.mergelightAction = true;
+      // Whether each version it runs is a release, so a reviewer neither doubts a real one nor misses a fake.
+      const pins = mergelightPins(ws.dir, addedAll, await (opts.mergelightReleases ?? mergelightReleases)());
+      if (pins.length) input.mergelightPins = pins;
+    }
     if (focusesFor(addedAll).includes("supply")) {
       const uses = actionsUsedBy(ws.dir, addedAll);
       if (uses.length) progress("Reading the source of the actions these workflows use");
