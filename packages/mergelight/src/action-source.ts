@@ -1,5 +1,6 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { run } from "./run.js";
 
 /** The source of an action a changed workflow uses. Reviewers have no network, so it has to reach them in the prompt. */
 export interface ActionSource {
@@ -71,6 +72,52 @@ export function actionsUsedBy(dir: string, changedPaths: string[]): string[] {
  */
 export function usesMergelight(dir: string, changedPaths: string[]): boolean {
   return remoteUses(dir, changedPaths).some((uses) => OURS.test(uses));
+}
+
+/**
+ * Mergelight's own releases: each tag name, and the commit each tag points to, mapped to the release's
+ * name. From git, which needs no token and has no rate limit. Null when git can't reach GitHub, so the
+ * review says nothing about the version a workflow runs.
+ */
+export async function mergelightReleases(): Promise<Map<string, string> | null> {
+  try {
+    const out = await run("git", ["ls-remote", "--tags", "https://github.com/mergelightai/mergelight.git"], { timeoutMs: 20_000 });
+    if (out.code !== 0) return null;
+    const releases = new Map<string, string>();
+    for (const line of out.stdout.split("\n")) {
+      const m = /^([0-9a-f]{40})\trefs\/tags\/(v[\w.-]+?)(\^\{\})?$/i.exec(line.trim());
+      if (!m) continue;
+      const [, sha, name] = m;
+      releases.set(name!, name!);
+      // A commit with several tags, such as v0 and v0.1.27, goes by the longest: the exact release.
+      const known = releases.get(sha!.toLowerCase());
+      if (!known || name!.length > known.length) releases.set(sha!.toLowerCase(), name!);
+    }
+    return releases.size ? releases : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One place a changed workflow runs this Action, and the release it is, or null when it isn't one. */
+export interface MergelightPin {
+  uses: string;
+  release: string | null;
+}
+
+/**
+ * Each version of this Action the changed workflow files run, checked against its release tags. A pin to
+ * a commit that no tag points to can be a commit from a fork of Mergelight's repository, which GitHub runs
+ * under Mergelight's name: the reviewers are told, so they can report it. Without the tags, nothing.
+ */
+export function mergelightPins(dir: string, changedPaths: string[], releases: Map<string, string> | null): MergelightPin[] {
+  if (!releases) return [];
+  return remoteUses(dir, changedPaths)
+    .filter((uses) => OURS.test(uses))
+    .map((uses) => {
+      const ref = uses.slice(uses.lastIndexOf("@") + 1);
+      return { uses, release: releases.get(/^[0-9a-f]{40}$/i.test(ref) ? ref.toLowerCase() : ref) ?? null };
+    });
 }
 
 /**
