@@ -54,6 +54,12 @@ test("a finding that holds the merge is checked again in every round, since it m
   assert.deepEqual(recheck.map((p) => p.id), [holds.id]);
 });
 
+test("a finding that holds the merge, past the earlier findings the checker is given, is kept as it was rather than dropped", () => {
+  const holds = finding({ class: "bug" });
+  const { carried, recheck } = planFollowUp(new Set(), ["src/a.ts"], [], openOf([holds]), 2, false);
+  assert.deepEqual([carried.map((f) => f.id), recheck], [[holds.id], []]);
+});
+
 test("a finding in a changed file, or one the team said something about, is checked again", () => {
   const inChanged = minor({ id: "1111111111", file: "src/b.ts" });
   const marked = minor({ id: "2222222222" });

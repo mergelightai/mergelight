@@ -455,8 +455,10 @@ export function planFollowUp(
           return { ...model, id: f.id, tier, rank, ...(left_alone ? { left_alone } : {}) };
         });
   // One that holds the merge is checked again in every round: it may have been fixed in another file, and a
-  // fixed problem must not keep holding the merge. They are few, so this costs little.
-  const carried = placed.filter((f) => f.tier === "hardening");
+  // fixed problem must not keep holding the merge. They are few, so this costs little. Only one the checker
+  // gets can be checked: past the earlier findings it is given, it is kept as it was, never dropped.
+  const given = new Set(previous.map((p) => p.id));
+  const carried = placed.filter((f) => f.tier === "hardening" || !given.has(f.id));
   const kept = new Set(carried.map((f) => f.id));
   const stillOpen = new Set(open.map((f) => f.id));
   const recheck = previous.filter((p) => !kept.has(p.id) && (answered || stillOpen.has(p.id) || touched(p.file) || Boolean(p.handled)));

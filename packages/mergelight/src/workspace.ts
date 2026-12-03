@@ -749,13 +749,14 @@ export async function prepareWorkspace(pr: PullRequest, at?: string, skillFolder
     const diffArgs = ["--no-color", "--no-ext-diff", "--find-renames", range, "--", ...EXCLUDES];
     const diff = (await git(["diff", "-U5", ...diffArgs], mirror)).stdout;
     const diffStat = (await git(["diff", "--stat=200,150", ...diffArgs], mirror)).stdout.trim();
-    const changedFiles = (await git(["diff", "--numstat", "--no-renames", ...diffArgs.filter((a) => a !== "--find-renames")], mirror)).stdout
-      .trim()
-      .split("\n")
+    // -z gives each path as it is: without it git writes a name with letters outside ASCII in quotes and
+    // escapes, which then matches no other list of the pull request's files.
+    const changedFiles = (await git(["diff", "--numstat", "-z", "--no-renames", ...diffArgs.filter((a) => a !== "--find-renames")], mirror)).stdout
+      .split("\0")
       .filter(Boolean)
-      .map((line) => {
-        const [added, removed, path] = line.split("\t");
-        return { path: path ?? "", added: Number(added) || 0, removed: Number(removed) || 0 };
+      .map((entry) => {
+        const [added, removed, ...path] = entry.split("\t");
+        return { path: path.join("\t"), added: Number(added) || 0, removed: Number(removed) || 0 };
       });
 
     // -z gives each path as it is, ended by a NUL. Without it git puts quotes around a name with odd characters in it.
