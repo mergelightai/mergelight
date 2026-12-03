@@ -689,7 +689,7 @@ A small problem that really happens is a minor bug, not hardening. A wrong label
 - severity major: breaks a feature, loses or corrupts data, charges the wrong amount, or exposes data or actions to someone who shouldn't have them.
 - severity minor: a real but small problem: wrong text, a confusing state, a glitch the user can get past.
 
-Rate severity by what the user loses when the problem happens, apart from how often it happens. When a user's input or action is silently lost, saved wrong or shown wrong, or a step doesn't do what it tells the user it did, it is major: nothing tells them, so they can't correct it. Such a problem in a code path real users reach is a bug, not a risk, even when only some users reach it: say how often in likelihood. Minor is for a problem the user sees and can get past.
+Rate severity by what the user loses when the problem happens, apart from how often it happens. When a user's input or action is silently lost, saved wrong or shown wrong, or a step doesn't do what it tells the user it did, it is major: nothing tells them, so they can't correct it. Such a problem in a code path real users reach is a bug, not a risk, even when only some users reach it: say how often in likelihood. A problem that only happens when two requests race, in a deploy window or after an operational mistake stays a risk, as the classes above say, even when its severity is major. Minor is for a problem the user sees and can get past.
 
 Money, permissions, other people's data, secrets, deleting data, migrations and anything irreversible deserve extra care. A rare problem there can still be a risk or a bug.
 
