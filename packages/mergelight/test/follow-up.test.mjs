@@ -34,10 +34,12 @@ const finding = (over = {}) => ({
 
 /** The open findings of a state written by a review with these findings. */
 const openOf = (findings) => nextState(null, findings, "a".repeat(40), "yellow", new Map()).findings;
+/** A finding the checker said to leave: it doesn't hold the merge, so a later round can carry it over. */
+const minor = (over = {}) => finding({ tier: "hardening", recommendation: "leave", ...over });
 const prior = (f, over = {}) => ({ id: f.id, title: f.title, file: f.file, line: f.line, end_line: f.end_line, how: f.how_it_happens, ...over });
 
-test("a finding in a file that didn't change is carried over exactly as it was", () => {
-  const kept = finding();
+test("a finding that doesn't hold the merge, in a file that didn't change, is carried over exactly as it was", () => {
+  const kept = minor();
   const { focus, carried, recheck } = planFollowUp(new Set(["src/b.ts"]), ["src/a.ts", "src/b.ts"], [prior(kept)], openOf([kept]), 2, false);
   assert.deepEqual(focus, ["src/b.ts"]);
   assert.deepEqual(recheck, []);
@@ -45,10 +47,17 @@ test("a finding in a file that didn't change is carried over exactly as it was",
   assert.deepEqual(carried[0], kept, "the same finding as the round that found it, field for field");
 });
 
+test("a finding that holds the merge is checked again in every round, since it may have been fixed in another file", () => {
+  const holds = finding({ class: "bug" });
+  const { carried, recheck } = planFollowUp(new Set(["src/b.ts"]), ["src/a.ts", "src/b.ts"], [prior(holds)], openOf([holds]), 2, false);
+  assert.deepEqual(carried, []);
+  assert.deepEqual(recheck.map((p) => p.id), [holds.id]);
+});
+
 test("a finding in a changed file, or one the team said something about, is checked again", () => {
-  const inChanged = finding({ id: "1111111111", file: "src/b.ts" });
-  const marked = finding({ id: "2222222222" });
-  const replied = finding({ id: "3333333333", file: "./src/c.ts" });
+  const inChanged = minor({ id: "1111111111", file: "src/b.ts" });
+  const marked = minor({ id: "2222222222" });
+  const replied = minor({ id: "3333333333", file: "./src/c.ts" });
   const previous = [prior(inChanged), prior(marked, { handled: { as: "fixed", note: null, by: "ada", sha: null, from: "mark" } }), prior(replied, { handled: { as: "wont_fix", note: "On purpose.", by: "ada", sha: null, from: "reply" } })];
   const { carried, recheck } = planFollowUp(new Set(["src/b.ts"]), ["src/a.ts", "src/b.ts", "src/c.ts"], previous, openOf([inChanged, marked, replied]), 2, false);
   assert.deepEqual(carried, []);
@@ -56,14 +65,14 @@ test("a finding in a changed file, or one the team said something about, is chec
 });
 
 test("a path written as ./src/b.ts counts as the changed file src/b.ts", () => {
-  const f = finding({ file: "./src/b.ts" });
+  const f = minor({ file: "./src/b.ts" });
   const { carried, recheck } = planFollowUp(new Set(["src/b.ts"]), ["src/b.ts"], [prior(f)], openOf([f]), 2, false);
   assert.deepEqual(carried, []);
   assert.equal(recheck.length, 1);
 });
 
 test("after the team's comments every earlier finding is checked again, since a comment can be about any of them", () => {
-  const f = finding();
+  const f = minor();
   const { carried, recheck } = planFollowUp(new Set(), ["src/a.ts"], [prior(f)], openOf([f]), 2, true);
   assert.deepEqual(carried, []);
   assert.equal(recheck.length, 1);
@@ -82,7 +91,7 @@ test("a finding that was gone stays gone while its file doesn't change, and is c
 });
 
 test("a finding the state doesn't hold in full, as from before this change, is checked again rather than guessed", () => {
-  const f = finding();
+  const f = minor();
   const [old] = openOf([f]);
   delete old.recommendation;
   delete old.confidence;
@@ -97,7 +106,8 @@ test("a carried finding is placed for this round, so the loop breaker leaves it 
   assert.equal(carried[0].tier, "hardening");
   assert.equal(carried[0].left_alone, "late");
   const bug = finding({ class: "bug", id: "6666666666" });
-  assert.equal(planFollowUp(new Set(), ["src/a.ts"], [prior(bug)], openOf([bug]), 4, false).carried[0].tier, "list", "a major bug still holds the merge");
+  const late = planFollowUp(new Set(), ["src/a.ts"], [prior(bug)], openOf([bug]), 4, false);
+  assert.deepEqual([late.carried.length, late.recheck.map((p) => p.id)], [0, ["6666666666"]], "a major bug still holds the merge, so it is checked again");
 });
 
 test("only the pull request's own files are reviewed: a file main changed, merged into the branch, is not", () => {

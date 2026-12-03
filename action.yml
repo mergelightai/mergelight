@@ -65,8 +65,9 @@ inputs:
     description: >
       Set to "true" to review every file of the pull request in every round. By default the first
       review of a pull request reads all of it, and each later one reads only the files that changed
-      since the latest review, plus the code they affect; earlier findings in the other files stay as
-      they were. After a force-push that drops the reviewed commit, the next review reads everything.
+      since the latest review, plus the code they affect; earlier findings that don't hold the merge
+      stay as they were while their file doesn't change. After a force-push that drops the reviewed
+      commit, the next review reads everything.
     default: "false"
   auto-approve:
     description: >

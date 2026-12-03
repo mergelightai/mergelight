@@ -409,9 +409,9 @@ function carriable(f: StateFinding): boolean {
 /**
  * What a later round reviews, given the files that changed since the latest review. focus: the pull
  * request's files among them, which are all the hunters look at. carried: earlier findings kept as they
- * are, because their file didn't change and nobody said anything about them since; placed again for this
- * round, as the loop breaker leaves more alone in later rounds. recheck: the earlier findings the checker
- * still checks. A finding that was gone stays gone while its file doesn't change.
+ * are, because they don't hold the merge, their file didn't change and nobody said anything about them
+ * since; placed again for this round, as the loop breaker leaves more alone in later rounds. recheck: the
+ * earlier findings the checker still checks. A finding that was gone stays gone while its file doesn't change.
  * answered: the team wrote comments since the latest review. They can be about any finding, a gone one
  * included, so then every earlier finding is checked again.
  */
@@ -428,7 +428,7 @@ export function planFollowUp(
   const touched = (file: string) => changed.has(plain(file));
   const focus = prFiles.filter((p) => changed.has(p));
   const handled = new Set(previous.filter((p) => p.handled).map((p) => p.id));
-  const carried: Finding[] = answered
+  const placed: Finding[] = answered
     ? []
     : open
         .filter((f) => carriable(f) && !touched(f.file) && !handled.has(f.id))
@@ -454,6 +454,9 @@ export function planFollowUp(
           const { tier, left_alone } = placeFinding({ ...model, rank }, round);
           return { ...model, id: f.id, tier, rank, ...(left_alone ? { left_alone } : {}) };
         });
+  // One that holds the merge is checked again in every round: it may have been fixed in another file, and a
+  // fixed problem must not keep holding the merge. They are few, so this costs little.
+  const carried = placed.filter((f) => f.tier === "hardening");
   const kept = new Set(carried.map((f) => f.id));
   const stillOpen = new Set(open.map((f) => f.id));
   const recheck = previous.filter((p) => !kept.has(p.id) && (answered || stillOpen.has(p.id) || touched(p.file) || Boolean(p.handled)));
@@ -745,7 +748,8 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
         base_sha: ws.mergeBase,
         head_sha: ws.headSha,
       },
-      provider: { name: provider, model: servedModel, effort },
+      // With nothing to hunt in, no reviewer ran: the checker did the round's work.
+      provider: focuses.length ? { name: provider, model: servedModel, effort } : { name: checkedBy, model: verified.model, effort },
       verifier: { name: checkedBy, model: verified.model, effort, cost_usd: verified.cost_usd },
       ...(checkerFailed ? { checker_missed: verifyWith, checker_missed_why: checkerFailed } : {}),
       light: lightWith(findings, needsHuman),
