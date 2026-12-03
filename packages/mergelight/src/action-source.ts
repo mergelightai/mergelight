@@ -81,8 +81,12 @@ export function usesMergelight(dir: string, changedPaths: string[]): boolean {
  */
 export async function mergelightReleases(): Promise<Map<string, string> | null> {
   try {
-    const out = await run("git", ["ls-remote", "--tags", "https://github.com/mergelightai/mergelight.git"], { timeoutMs: 20_000 });
-    if (out.code !== 0) return null;
+    // A proxy that stops answering mustn't hold up the review: git gives up on a stalled transfer, and the
+    // review stops waiting at 20 seconds, even when a helper git started still holds the output open.
+    const lookup = run("git", ["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=15", "ls-remote", "--tags", "https://github.com/mergelightai/mergelight.git"], { timeoutMs: 20_000 });
+    let timer: NodeJS.Timeout | undefined;
+    const out = await Promise.race([lookup, new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), 21_000)))]).finally(() => clearTimeout(timer));
+    if (!out || out.code !== 0) return null;
     const releases = new Map<string, string>();
     for (const line of out.stdout.split("\n")) {
       const m = /^([0-9a-f]{40})\trefs\/tags\/(v[\w.-]+?)(\^\{\})?$/i.exec(line.trim());

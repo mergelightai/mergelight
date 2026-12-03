@@ -73,3 +73,9 @@ test("every reviewer and the checker learn which version is a release, and to re
   }
   assert.doesNotMatch(buildHunterPrompt(input, "supply"), /The Mergelight versions this pull request runs/);
 });
+
+test("the facts don't say fork pull requests never get secrets: a repository can turn that on", () => {
+  const prompt = buildVerifierPrompt(input, []);
+  assert.match(prompt, /By default GitHub gives pull requests from forks no secrets, but a repository can change that/);
+  assert.doesNotMatch(prompt, /pull requests from forks get no secrets/);
+});
