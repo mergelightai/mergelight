@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { buildHunterPrompt, buildSweepPrompt, buildVerifierPrompt } from "../dist/prompt.js";
 import { summaryBody } from "../dist/publish/markdown.js";
 import { nextState } from "../dist/publish/state.js";
-import { changedSince, planFollowUp } from "../dist/review.js";
+import { changedSince, planFollowUp, undoneSince, withCarried } from "../dist/review.js";
 
 const finding = (over = {}) => ({
   id: "aaaaaaaaaa",
@@ -67,6 +67,11 @@ test("after the team's comments every earlier finding is checked again, since a 
   const { carried, recheck } = planFollowUp(new Set(), ["src/a.ts"], [prior(f)], openOf([f]), 2, true);
   assert.deepEqual(carried, []);
   assert.equal(recheck.length, 1);
+});
+
+test("after a comment, a gone finding is checked again too, since the comment may ask for it back", () => {
+  const gone = prior(finding({ id: "4444444444" }));
+  assert.deepEqual(planFollowUp(new Set(), ["src/a.ts"], [gone], [], 2, true).recheck.map((p) => p.id), ["4444444444"]);
 });
 
 test("a finding that was gone stays gone while its file doesn't change, and is checked again when it does", () => {
@@ -134,6 +139,26 @@ test("what changed since the latest review comes from git, and a force-push that
   }
 });
 
+test("a push that puts a file back to its base version, or deletes a file the pull request added, counts as undone", async () => {
+  const { dir, git, commit } = repo();
+  try {
+    const base = commit({ "a.ts": "base\n", "keep.ts": "1\n" }, "base");
+    const reviewed = commit({ "a.ts": "changed\n", "added.ts": "new\n", "keep.ts": "2\n" }, "pr");
+    const touchedAt = (head) => git("diff", "--name-only", `${base}...${head}`).split("\n").filter(Boolean);
+    const check = async (head) => undoneSince(dir, base, reviewed, await changedSince(dir, reviewed, head), touchedAt(head));
+    const normal = commit({ "keep.ts": "3\n" }, "normal push");
+    assert.equal(await check(normal), false);
+    const reverted = commit({ "a.ts": "base\n" }, "revert a.ts");
+    assert.equal(await check(reverted), true);
+    git("checkout", "-q", "--detach", normal);
+    git("rm", "-q", "added.ts");
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "delete added.ts");
+    assert.equal(await check(git("rev-parse", "HEAD")), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 const input = {
   pr: { owner: "acme", repo: "widgets", number: 1, title: "t", author: "a", baseRef: "main", body: "" },
   mergeBase: "base",
@@ -142,7 +167,14 @@ const input = {
   diff: "",
   diffTruncated: false,
 };
-const followUp = { since: "f".repeat(40), files: ["src/b.ts"], carried: [{ title: "Old problem", file: "src/a.ts", line: 3 }] };
+const followUp = {
+  since: "f".repeat(40),
+  files: ["src/b.ts"],
+  carried: [
+    { title: "Old problem", file: "src/a.ts", line: 3, class: "bug", severity: "major", holds: true },
+    { title: "Old edge case", file: "src/c.ts", line: 9, class: "risk", severity: "minor", holds: false },
+  ],
+};
 
 test("the hunters are told what changed since the latest review, and to follow it into code it affects", () => {
   for (const prompt of [buildHunterPrompt({ ...input, followUp }, "access"), buildSweepPrompt({ ...input, followUp }, ["src/b.ts"])]) {
@@ -158,7 +190,8 @@ test("the hunters are told what changed since the latest review, and to follow i
 test("the checker knows which earlier findings stay as they are, so it doesn't report them again and its summary counts them", () => {
   const prompt = buildVerifierPrompt({ ...input, followUp }, []);
   assert.match(prompt, /# This round/);
-  assert.match(prompt, /- Old problem \(src\/a\.ts:3\)/);
+  assert.match(prompt, /- Old problem \(src\/a\.ts:3\): major bug, holds the merge/);
+  assert.match(prompt, /- Old edge case \(src\/c\.ts:9\): minor risk, left alone, doesn't hold the merge/);
   assert.match(prompt, /count them in your summary/);
   assert.ok(!buildVerifierPrompt(input, []).includes("# This round"));
 });
@@ -178,4 +211,19 @@ test("the summary's last line says when a round read only what changed", () => {
   assert.ok(body.includes("Round 2 · reviewed the 2 files changed since `1234567` in `abcdef1`, kept 1 earlier finding in the other files as they were, with Codex"), body.split("\n").find((l) => l.includes("Round")));
   const full = summaryBody({ review: { ...review, follow_up: undefined }, state, urls: new Map() });
   assert.ok(full.includes("Round 2 · reviewed `abcdef1` with Codex"));
+  // Nothing changed, as for a comment: no reviewer ran, only the checker.
+  const checked = { ...review, verifier: { name: "claude", model: "claude-opus-5-5" }, follow_up: { since: "1234567aaaa", files: 0, carried: 0 } };
+  const line = summaryBody({ review: checked, state, urls: new Map() }).split("\n").find((l) => l.includes("Round 2"));
+  assert.ok(line.includes("reviewed no file changed since `1234567` in `abcdef1` with Claude Opus"), line);
+  assert.ok(!line.includes("Codex"), line);
+});
+
+test("once the checker picks top findings, carried findings stop being top picks, so there are never more than three", () => {
+  const top = (id, rank) => finding({ id, class: "bug", rank, tier: "post" });
+  const carried = [top("cccccccccc", 1), top("dddddddddd", 2)];
+  const both = withCarried([top("1111111111", 1)], carried, 2);
+  assert.deepEqual(both.filter((f) => f.rank).map((f) => f.id), ["1111111111"]);
+  assert.ok(both.filter((f) => f.id !== "1111111111").every((f) => f.tier === "list"), "still listed as worth fixing");
+  assert.deepEqual(withCarried([finding({ id: "1111111111" })], carried, 2).filter((f) => f.rank).length, 2, "no new picks: the old ones stay");
+  assert.equal(withCarried([finding({ id: "cccccccccc", title: "New words" })], carried, 2).find((f) => f.id === "cccccccccc").title, "New words");
 });

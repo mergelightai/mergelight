@@ -410,7 +410,9 @@ export function summaryBody({ review: r, state, urls, marks = new Map(), handled
   const what = f
     ? `reviewed ${f.files ? `the ${f.files} file${f.files === 1 ? "" : "s"}` : "no file"} changed since \`${f.since.slice(0, 7)}\` in \`${r.pr.head_sha.slice(0, 7)}\`${f.carried ? `, kept ${f.carried} earlier finding${f.carried === 1 ? "" : "s"} in the other files as they were,` : ""}`
     : `reviewed \`${r.pr.head_sha.slice(0, 7)}\``;
-  out.push("", `<sub>Round ${state.round} · ${what} with ${reviewer}${checkedBy} on your own plan · ${duration(r.stats.duration_ms)}${used}</sub>`);
+  // With nothing changed, no reviewer ran: only the checker read the earlier findings again.
+  const by = f && !f.files ? checker : `${reviewer}${checkedBy}`;
+  out.push("", `<sub>Round ${state.round} · ${what} with ${by} on your own plan · ${duration(r.stats.duration_ms)}${used}</sub>`);
 
   const tail = withState ? `\n${encodeState(state)}` : "";
   const room = MAX_BODY - tail.length;

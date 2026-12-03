@@ -348,10 +348,32 @@ export async function changedSince(dir: string, since: string, head: string): Pr
   // It comes from the review state in a comment: only ever a full commit id, never an option for git.
   if (!/^[0-9a-f]{40}$/i.test(since)) return null;
   if (since.toLowerCase() === head.toLowerCase()) return new Set();
-  const ancestor = await run("git", ["-C", dir, "merge-base", "--is-ancestor", since, head], { timeoutMs: 60_000 });
-  if (ancestor.code !== 0) return null;
-  const r = await run("git", ["-C", dir, "diff", "--name-only", "-z", "--no-renames", "--no-color", "--no-ext-diff", since, head], { timeoutMs: 60_000 });
-  return r.code === 0 ? new Set(r.stdout.split("\0").filter(Boolean)) : null;
+  try {
+    const ancestor = await run("git", ["-C", dir, "merge-base", "--is-ancestor", since, head], { timeoutMs: 60_000 });
+    if (ancestor.code !== 0) return null;
+    const r = await run("git", ["-C", dir, "diff", "--name-only", "-z", "--no-renames", "--no-color", "--no-ext-diff", since, head], { timeoutMs: 60_000 });
+    return r.code === 0 ? new Set(r.stdout.split("\0").filter(Boolean)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a push since the latest review undid a file of the pull request: put it back to its base version,
+ * or deleted a file the pull request had added. Such a file is no longer in the diff, so a round that reads
+ * only the diff's changed files would read nothing of it, while other files can still depend on it. True
+ * when git can't tell.
+ */
+export async function undoneSince(dir: string, mergeBase: string, since: string, changed: Set<string>, touched: string[]): Promise<boolean> {
+  try {
+    const r = await run("git", ["-C", dir, "diff", "--name-only", "-z", "--no-renames", "--no-color", "--no-ext-diff", `${mergeBase}...${since}`], { timeoutMs: 60_000 });
+    if (r.code !== 0) return true;
+    const before = new Set(r.stdout.split("\0").filter(Boolean));
+    const now = new Set(touched);
+    return [...changed].some((f) => before.has(f) && !now.has(f));
+  } catch {
+    return true;
+  }
 }
 
 /** The pull request's whole change to some of its files, for a round that reviews only those. Null when git fails. */
@@ -359,8 +381,13 @@ async function focusedDiff(dir: string, base: string, head: string, files: strin
   if (!files.length) return { diff: "", stat: "(none of the pull request's files changed since the latest review)" };
   // The names come from git itself and go back to it as they are: never as options, never as patterns.
   const args = (format: string) => ["--literal-pathspecs", "-C", dir, "diff", format, "--no-color", "--no-ext-diff", "--find-renames", `${base}...${head}`, "--", ...files];
-  const [diff, stat] = await Promise.all([run("git", args("-U5"), { timeoutMs: 60_000 }), run("git", args("--stat=200,150"), { timeoutMs: 60_000 })]);
-  return diff.code === 0 && stat.code === 0 ? { diff: diff.stdout, stat: stat.stdout.trim() } : null;
+  try {
+    const [diff, stat] = await Promise.all([run("git", args("-U5"), { timeoutMs: 60_000 }), run("git", args("--stat=200,150"), { timeoutMs: 60_000 })]);
+    return diff.code === 0 && stat.code === 0 ? { diff: diff.stdout, stat: stat.stdout.trim() } : null;
+  } catch {
+    // Such as too many file names for one command: the round then reads everything.
+    return null;
+  }
 }
 
 /** An earlier finding the state holds in full, so a later round can keep it without the checker. Older state, or state cut to fit its comment, doesn't. */
@@ -374,8 +401,8 @@ function carriable(f: StateFinding): boolean {
  * are, because their file didn't change and nobody said anything about them since; placed again for this
  * round, as the loop breaker leaves more alone in later rounds. recheck: the earlier findings the checker
  * still checks. A finding that was gone stays gone while its file doesn't change.
- * answered: the team wrote comments since the latest review. They can be about any finding, so then every
- * earlier finding is checked again.
+ * answered: the team wrote comments since the latest review. They can be about any finding, a gone one
+ * included, so then every earlier finding is checked again.
  */
 export function planFollowUp(
   changed: Set<string>,
@@ -418,8 +445,26 @@ export function planFollowUp(
         });
   const kept = new Set(carried.map((f) => f.id));
   const stillOpen = new Set(open.map((f) => f.id));
-  const recheck = previous.filter((p) => !kept.has(p.id) && (stillOpen.has(p.id) || touched(p.file) || Boolean(p.handled)));
+  const recheck = previous.filter((p) => !kept.has(p.id) && (answered || stillOpen.has(p.id) || touched(p.file) || Boolean(p.handled)));
   return { focus, carried, recheck };
+}
+
+/**
+ * This round's findings and the earlier ones carried over. One the checker reported again keeps its new words.
+ * Once the checker picked any top findings, only its picks stay top picks, so there are never more than three.
+ */
+export function withCarried(checked: Finding[], carried: Finding[], round = 1): Finding[] {
+  const fresh = new Set(checked.map((f) => f.id));
+  const picked = checked.some((f) => f.rank);
+  const kept = carried
+    .filter((f) => !fresh.has(f.id))
+    .map((f) => {
+      if (!picked || !f.rank) return f;
+      const { left_alone: _, ...rest } = f;
+      const { tier, left_alone } = placeFinding({ ...rest, rank: null }, round);
+      return { ...rest, rank: null, tier, ...(left_alone ? { left_alone } : {}) };
+    });
+  return [...checked, ...kept].sort(byClassFileLine);
 }
 
 const byClassFileLine = (a: Finding, b: Finding) => ORDER[a.class] - ORDER[b.class] || a.file.localeCompare(b.file) || a.line - b.line;
@@ -479,7 +524,8 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
     let followUp: { since: string; focus: Set<string>; carried: Finding[] } | null = null;
     if (opts.followUp) {
       const { since } = opts.followUp;
-      const changed = await changedSince(ws.dir, since, ws.headSha);
+      const sinceThen = await changedSince(ws.dir, since, ws.headSha);
+      const changed = sinceThen && !(await undoneSince(ws.dir, ws.mergeBase, since, sinceThen, ws.touchedPaths)) ? sinceThen : null;
       const plan = changed && planFollowUp(changed, ws.changedFiles.map((f) => f.path), opts.previous ?? [], opts.followUp.open, opts.round ?? 1, Boolean(opts.teamAnswers?.length));
       const narrowed = plan && (await focusedDiff(ws.dir, ws.mergeBase, ws.headSha, plan.focus));
       if (plan && narrowed) {
@@ -488,26 +534,37 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
         input.diff = narrowed.diff;
         input.diffStat = narrowed.stat;
         input.diffTruncated = narrowed.diff.length > MAX_INLINE_DIFF;
-        input.followUp = { since, files: plan.focus, carried: plan.carried.map((c) => ({ title: c.title, file: c.file, line: c.line })) };
+        input.followUp = {
+          since,
+          files: plan.focus,
+          carried: plan.carried.map((c) => ({ title: c.title, file: c.file, line: c.line, class: c.class, severity: c.severity, holds: c.tier !== "hardening" })),
+        };
         const n = plan.focus.length;
         progress(
           `Reviewing ${n ? `the ${n} file${n === 1 ? "" : "s"}` : "no files: none of the pull request's files"} changed since the latest review at ${since.slice(0, 7)}${plan.carried.length ? `, and keeping ${plan.carried.length} earlier finding${plan.carried.length === 1 ? "" : "s"} in files that didn't change` : ""}`,
         );
       } else {
-        progress(`Couldn't tell what changed since the latest review at ${since.slice(0, 7)}, most likely after a force-push, so this round reviews the whole pull request`);
+        progress(
+          sinceThen
+            ? `A push since the latest review at ${since.slice(0, 7)} put a file back to its base version or deleted it, so this round reviews the whole pull request`
+            : `Couldn't tell what changed since the latest review at ${since.slice(0, 7)}, most likely after a force-push, so this round reviews the whole pull request`,
+        );
       }
     }
 
     // Step 1: hunters, one per area, in parallel. One failing doesn't sink the review.
-    const addedTo = ws.changedFiles.filter((f) => f.added > 0 && (!followUp || followUp.focus.has(f.path))).map((f) => f.path);
+    const addedAll = ws.changedFiles.filter((f) => f.added > 0).map((f) => f.path);
+    const addedTo = followUp ? addedAll.filter((p) => followUp!.focus.has(p)) : addedAll;
     // Nothing of the pull request changed since the latest review, as for a comment that starts a round:
     // there is nothing to hunt in, and the checker reads the earlier findings again.
     const focuses = followUp && !followUp.focus.size ? [] : focusesFor(addedTo);
     let unread: NotRead[] = [];
-    // Every reviewer, not only the supply one: a comment trigger reads as an access problem too.
-    if (usesMergelight(ws.dir, addedTo)) input.mergelightAction = true;
-    if (focuses.includes("supply")) {
-      const uses = actionsUsedBy(ws.dir, addedTo);
+    // Every reviewer, not only the supply one: a comment trigger reads as an access problem too. From all of the
+    // pull request's files, also in a later round: the checker still reads earlier findings in a workflow, and
+    // the summary still says which actions' code nobody could read.
+    if (usesMergelight(ws.dir, addedAll)) input.mergelightAction = true;
+    if (focusesFor(addedAll).includes("supply")) {
+      const uses = actionsUsedBy(ws.dir, addedAll);
       if (uses.length) progress("Reading the source of the actions these workflows use");
       input.actionSources = await fetchActionSources(uses);
       unread = notRead(input.actionSources);
@@ -649,8 +706,7 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
     }
     const checkedBy: ProviderName = checkerFailed ? provider : verifyWith;
     // The earlier findings kept as they were go with this round's. One the checker reported again keeps its new words.
-    const fresh = new Set(verified.findings.map((f) => f.id));
-    const findings = followUp ? [...verified.findings, ...followUp.carried.filter((f) => !fresh.has(f.id))].sort(byClassFileLine) : verified.findings;
+    const findings = followUp ? withCarried(verified.findings, followUp.carried, opts.round) : verified.findings;
     // Every path the pull request touches counts here, the lockfiles and generated files the reviewers skip included.
     const needsHuman = filesNeedingHuman(opts.rules, ws.touchedPaths);
     const team_checks = teamChecks ? await teamChecks.done : null;

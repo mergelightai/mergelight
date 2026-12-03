@@ -25,7 +25,7 @@ export interface PromptInput {
    * read. files: the pull request's files that changed since then; the diff holds only their change.
    * carried: earlier findings kept as they are, in files that didn't change, not checked again.
    */
-  followUp?: { since: string; files: string[]; carried: { title: string; file: string; line: number }[] };
+  followUp?: { since: string; files: string[]; carried: { title: string; file: string; line: number; class: string; severity: string; holds: boolean }[] };
   /** This review's round on the pull request, counting from 1, so the verifier's summary matches what holds the merge. */
   round?: number;
   /**
@@ -574,7 +574,7 @@ function carriedBlock(followUp: PromptInput["followUp"]): string {
   const kept = followUp.carried.length
     ? `These problems from earlier reviews stay as they are, because their files didn't change since then. They aren't checked again in this round. Don't report them again, and count them in your summary as still there:
 
-${followUp.carried.map((c) => `- ${c.title} (${c.file}:${c.line})`).join("\n")}
+${followUp.carried.map((c) => `- ${c.title} (${c.file}:${c.line}): ${c.severity} ${c.class}, ${c.holds ? "holds the merge" : "left alone, doesn't hold the merge"}`).join("\n")}
 
 `
     : "";
