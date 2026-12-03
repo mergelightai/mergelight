@@ -405,10 +405,12 @@ export function summaryBody({ review: r, state, urls, marks = new Map(), handled
   const checkedBy = checker !== reviewer ? `, checked by ${checker},` : "";
   const t = r.stats.tokens;
   const used = t && t.input + t.output > 0 ? ` · ${tokenCount(t.input)} tokens in${t.cached ? ` (${tokenCount(t.cached)} from cache)` : ""}, ${tokenCount(t.output)} out` : "";
-  out.push(
-    "",
-    `<sub>Round ${state.round} · reviewed \`${r.pr.head_sha.slice(0, 7)}\` with ${reviewer}${checkedBy} on your own plan · ${duration(r.stats.duration_ms)}${used}</sub>`,
-  );
+  // A later round that read only what changed says so, so nobody takes it for a review of everything.
+  const f = r.follow_up;
+  const what = f
+    ? `reviewed ${f.files ? `the ${f.files} file${f.files === 1 ? "" : "s"}` : "no file"} changed since \`${f.since.slice(0, 7)}\` in \`${r.pr.head_sha.slice(0, 7)}\`${f.carried ? `, kept ${f.carried} earlier finding${f.carried === 1 ? "" : "s"} in the other files as they were,` : ""}`
+    : `reviewed \`${r.pr.head_sha.slice(0, 7)}\``;
+  out.push("", `<sub>Round ${state.round} · ${what} with ${reviewer}${checkedBy} on your own plan · ${duration(r.stats.duration_ms)}${used}</sub>`);
 
   const tail = withState ? `\n${encodeState(state)}` : "";
   const room = MAX_BODY - tail.length;

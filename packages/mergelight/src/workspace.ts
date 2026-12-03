@@ -29,7 +29,7 @@ export const EXCLUDES = [
 ]);
 
 /** Above this size the diff is not inlined and the model reads it file by file. */
-const MAX_INLINE_DIFF = 400_000;
+export const MAX_INLINE_DIFF = 400_000;
 
 export function cacheDir(): string {
   return process.env.MERGELIGHT_CACHE ?? join(homedir(), ".cache", "mergelight");

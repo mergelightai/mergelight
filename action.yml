@@ -61,6 +61,13 @@ inputs:
   yellow-blocks:
     description: 'Set to "true" for a team that wants the check to hold merges: a "needs a human" check then waits for an approval, and a "blocked" one fails until the code changes. Off, both end neutral. The same goes for your team''s own checks from the dashboard: on, one that failed, couldn''t tell or couldn''t run holds the merge, and off, it ends neutral. Leave it off if you work alone, since GitHub bars approving your own PR.'
     default: "false"
+  review-all-files:
+    description: >
+      Set to "true" to review every file of the pull request in every round. By default the first
+      review of a pull request reads all of it, and each later one reads only the files that changed
+      since the latest review, plus the code they affect; earlier findings in the other files stay as
+      they were. After a force-push that drops the reviewed commit, the next review reads everything.
+    default: "false"
   auto-approve:
     description: >
       When a review is green and every one of your team's own checks passed, Mergelight approves the
@@ -682,6 +689,7 @@ runs:
         MODEL: ${{ inputs.model }}
         EFFORT: ${{ inputs.effort }}
         YELLOW_BLOCKS: ${{ inputs.yellow-blocks }}
+        REVIEW_ALL_FILES: ${{ inputs.review-all-files }}
         AUTO_APPROVE: ${{ inputs.auto-approve }}
         # The comment that started this run, when one did. Mergelight checks that its author can push.
         MERGELIGHT_COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || '' }}
@@ -738,6 +746,7 @@ runs:
           [ -n "$JOBS_WHY" ] && args+=(--jobs-why "$JOBS_WHY")
         fi
         [ "$YELLOW_BLOCKS" = "true" ] && args+=(--yellow-blocks)
+        [ "$REVIEW_ALL_FILES" = "true" ] && args+=(--full)
         # Only a value that clearly means on keeps approvals on. A typo turns them off and says so:
         # an approval nobody wanted is worse than one a person has to give.
         case "$(printf '%s' "$AUTO_APPROVE" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in

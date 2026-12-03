@@ -50,6 +50,8 @@ Options
   --dry-run             With --post, post or approve: print what would be posted, change nothing
   --yellow-blocks       With --post or post: a "needs a human" check waits for an approval and a "blocked" one fails
   --no-approve          With --post or post: never approve the pull request, and take back an approval Mergelight gave
+  --full                With --post: review every file again, also in a later round (by default a later
+                        round reviews only the files that changed since the latest review)
   --json                Print the review as JSON
   --out <file>          Also write the JSON review to a file
   --provider <name>     Who hunts for problems: codex, claude or antigravity (default: codex)
@@ -133,6 +135,7 @@ async function main(): Promise<number> {
       "dry-run": { type: "boolean" },
       "yellow-blocks": { type: "boolean" },
       "no-approve": { type: "boolean" },
+      full: { type: "boolean" },
       json: { type: "boolean" },
       out: { type: "string" },
       model: { type: "string" },
@@ -437,6 +440,8 @@ async function main(): Promise<number> {
     if (earlier?.comments.length) log(`Reading ${earlier.comments.length} comment${earlier.comments.length === 1 ? "" : "s"} written since the latest review.`);
     const review = await reviewPullRequest(ref, {
       previous,
+      // A later round reviews only what changed since the latest review, unless asked to read everything again.
+      ...(earlier?.reviewedSha && !values.full ? { followUp: { since: earlier.reviewedSha, open: earlier.open } } : {}),
       // The round this review becomes: from LATE_ROUND on, the loop breaker lets fewer findings hold the merge.
       ...(earlier ? { round: earlier.round + 1 } : {}),
       ...(answers.length ? { teamAnswers: answers.map((a) => ({ id: a.ref!, by: a.by, text: a.text })) } : {}),

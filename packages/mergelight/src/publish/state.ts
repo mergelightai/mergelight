@@ -25,6 +25,9 @@ export interface StateFinding {
   what_breaks?: string;
   fix?: string;
   fix_cost?: Finding["fix_cost"];
+  /** What the checker said to do, and how sure it was. A later round that doesn't check the finding again carries it over with them. Older state doesn't have them. */
+  recommendation?: Finding["recommendation"];
+  confidence?: Finding["confidence"];
   verdict?: string;
   rank?: number | null;
   first_round: number;
@@ -73,7 +76,7 @@ const MAX_STATE = 40_000;
 const pack = (state: ReviewState) => `<!-- ${MARKER} ${gzipSync(JSON.stringify(state)).toString("base64")} -->`;
 
 function withoutDetails(f: StateFinding): StateFinding {
-  const { likelihood: _l, what_breaks: _w, fix: _f, fix_cost: _c, verdict: _v, rank: _r, security: _s, ...rest } = f;
+  const { likelihood: _l, what_breaks: _w, fix: _f, fix_cost: _c, recommendation: _d, confidence: _n, verdict: _v, rank: _r, security: _s, ...rest } = f;
   return rest;
 }
 
@@ -134,6 +137,8 @@ export function nextState(prev: ReviewState | null, findings: Finding[], sha: st
       what_breaks: f.what_breaks,
       fix: f.fix,
       fix_cost: f.fix_cost,
+      recommendation: f.recommendation,
+      confidence: f.confidence,
       verdict: f.verdict,
       rank: f.rank ?? null,
       first_round: before.get(f.id)?.first_round ?? round,

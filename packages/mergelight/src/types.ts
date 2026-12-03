@@ -138,6 +138,12 @@ export interface Review {
   not_read?: { uses: string; why: "program" | "unreadable" }[];
   /** What the team's jobs did on this pull request just before the review, when any ran. */
   jobs?: JobsReport;
+  /**
+   * A later round that reviewed only what changed since the latest review. since: the commit that review
+   * read. files: the pull request's files that changed since then. carried: earlier findings kept as they
+   * were, because their file didn't change.
+   */
+  follow_up?: { since: string; files: number; carried: number };
   stats: {
     duration_ms: number;
     diff_chars: number;

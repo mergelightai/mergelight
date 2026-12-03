@@ -138,7 +138,11 @@ export interface HeardReplies {
   replies: number[];
 }
 
-export async function previousReview(api: GitHub, number: number, headSha?: string): Promise<{ findings: PriorFinding[]; round: number; heard: HeardReplies[]; comments: TeamAnswer[] }> {
+export async function previousReview(
+  api: GitHub,
+  number: number,
+  headSha?: string,
+): Promise<{ findings: PriorFinding[]; round: number; heard: HeardReplies[]; comments: TeamAnswer[]; reviewedSha?: string; open: StateFinding[] }> {
   const { summary, state, marks, issueComments } = await readPrReviewState(api, number);
   const threads = await reviewThreads(api, number).catch(() => []);
   const resolved = await resolvedByPeople(threads, writeAccess(api));
@@ -189,7 +193,10 @@ export async function previousReview(api: GitHub, number: number, headSha?: stri
   );
   // Comments written since the latest review, by people who can push: the team's answers, read once.
   const comments = await teamComments(issueComments, askWriteAccess(api), latest?.at).catch(() => []);
-  return { findings, round: state?.round ?? 0, heard, comments };
+  // The commit the latest review read, and its findings in full, so a later round can review only what
+  // changed since then and carry the rest over as they are.
+  const open = (state?.findings ?? []).filter((f) => f.status === "open");
+  return { findings, round: state?.round ?? 0, heard, comments, ...(latest ? { reviewedSha: latest.sha } : {}), open };
 }
 
 /** How many reviews send a waiting reason before it is given up on. */
