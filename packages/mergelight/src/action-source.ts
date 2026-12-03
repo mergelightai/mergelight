@@ -1,5 +1,6 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { run } from "./run.js";
 
 /** The source of an action a changed workflow uses. Reviewers have no network, so it has to reach them in the prompt. */
 export interface ActionSource {
@@ -71,6 +72,85 @@ export function actionsUsedBy(dir: string, changedPaths: string[]): string[] {
  */
 export function usesMergelight(dir: string, changedPaths: string[]): boolean {
   return remoteUses(dir, changedPaths).some((uses) => OURS.test(uses));
+}
+
+/**
+ * Mergelight's own releases: each tag name, and the commit each tag points to, mapped to the release's
+ * name. From git, which needs no token and has no rate limit. Null when git can't reach GitHub, so the
+ * review reads the workflow files like any others.
+ */
+export async function mergelightReleases(): Promise<Map<string, string> | null> {
+  try {
+    const out = await run("git", ["ls-remote", "--tags", "https://github.com/mergelightai/mergelight.git"], { timeoutMs: 20_000 });
+    if (out.code !== 0) return null;
+    const releases = new Map<string, string>();
+    for (const line of out.stdout.split("\n")) {
+      const m = /^([0-9a-f]{40})\trefs\/tags\/(v[\w.-]+?)(\^\{\})?$/i.exec(line.trim());
+      if (!m) continue;
+      const [, sha, name] = m;
+      releases.set(name!, name!);
+      // A commit with several tags, such as v0 and v0.1.27, goes by the longest: the exact release.
+      const known = releases.get(sha!.toLowerCase());
+      if (!known || name!.length > known.length) releases.set(sha!.toLowerCase(), name!);
+    }
+    return releases.size ? releases : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keys that run code of their own in a job: a step's script, or a container image that the steps run in. */
+const RUNS_CODE = /(?:^|[\s{,"'[])(?:run|container|services)["']?[ \t]*:/m;
+/**
+ * YAML that can spell a key without writing it plainly: a {flow: mapping}, an escape such as "\x72un", or
+ * an explicit "? key". Mergelight's files need none of these, so a file with one is read like any other.
+ */
+const HIDDEN_KEY = /[{}\\]|(?:^|\s)\?(?:\s|$)/m;
+/** Every uses: key, also in YAML's {flow: style}, which the line-based USES above doesn't see. */
+const ANY_USES = /(?:^|[\s{,"'])uses["']?[ \t]*:[ \t]*["']?([^"'\s,}\]]*)/gm;
+const OURS_PINNED = /^mergelightai\/mergelight@([\w.-]+)$/i;
+
+/**
+ * The changed workflow files that are Mergelight's own setup: every step in them is a published
+ * Mergelight release, checked against its tags, and nothing in them runs other code. Mapped to the
+ * release they run. A pull request can't make one of these do anything but run Mergelight, so a finding
+ * in one is about Mergelight itself, which the team can't change. Any doubt leaves a file out, and the
+ * review reads it like any other: a pin to a commit that isn't a release, as a lookalike commit from a
+ * fork would be, another action, or a script.
+ */
+export function ownWorkflowFiles(dir: string, changedPaths: string[], releases: Map<string, string>): Map<string, string> {
+  const own = new Map<string, string>();
+  for (const path of changedPaths) {
+    if (!/^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)) continue;
+    let text: string;
+    try {
+      if (!lstatSync(join(dir, path)).isFile()) continue;
+      text = readFileSync(join(dir, path), "utf8");
+    } catch {
+      continue;
+    }
+    // Comments count too: telling one apart from a string takes a YAML parser, and Mergelight's own comments
+    // never use these words. A team's comment that does only means the file is read like any other.
+    if (RUNS_CODE.test(text) || HIDDEN_KEY.test(text.replace(/\$\{\{[\s\S]*?\}\}/g, ""))) continue;
+    const used = [...text.matchAll(ANY_USES)].map((m) => m[1]!);
+    const names = used.map((uses) => {
+      const ref = OURS_PINNED.exec(uses)?.[1];
+      return ref ? releases.get(/^[0-9a-f]{40}$/i.test(ref) ? ref.toLowerCase() : ref) : undefined;
+    });
+    if (names.length && names.every(Boolean)) own.set(path, names[0]!);
+  }
+  return own;
+}
+
+/**
+ * What the summary says of a pull request that only sets up or updates Mergelight: every path it
+ * touches is one of Mergelight's own workflow files. Null for any other pull request.
+ */
+export function ownSetupSummary(own: Map<string, string>, touchedPaths: string[]): string | null {
+  if (!own.size || !touchedPaths.length || !touchedPaths.every((p) => own.has(p))) return null;
+  const versions = [...new Set(touchedPaths.map((p) => own.get(p)!))];
+  const what = versions.length === 1 ? "a published release" : "published releases";
+  return `This pull request only sets up or updates Mergelight. Each workflow file it changes runs nothing but Mergelight ${versions.join(" and ")}, ${what}, which Mergelight checked against its own release tags.`;
 }
 
 /**

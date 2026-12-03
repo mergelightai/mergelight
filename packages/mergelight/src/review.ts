@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { actionsUsedBy, fetchActionSources, notRead, usesMergelight, type NotRead } from "./action-source.js";
+import { actionsUsedBy, fetchActionSources, mergelightReleases, notRead, ownSetupSummary, ownWorkflowFiles, usesMergelight, type NotRead } from "./action-source.js";
 import { fetchPullRequest, type PrRef } from "./github.js";
 import {
   buildCheckPrompt,
@@ -57,6 +57,8 @@ export interface ReviewOptions {
    * earlier findings in the other files over without a new check. Otherwise it reviews everything.
    */
   followUp?: { since: string; base?: string; open: StateFinding[] };
+  /** Mergelight's release tags, for tests. By default, read with git from GitHub. */
+  mergelightReleases?: () => Promise<Map<string, string> | null>;
   /** This review's round on the pull request, counting from 1. From LATE_ROUND on, fewer findings hold the merge. */
   round?: number;
   /** A comment that mentioned Mergelight, by someone who can push: the team's answer to the earlier findings. */
@@ -600,7 +602,16 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
     // Every reviewer, not only the supply one: a comment trigger reads as an access problem too. From all of the
     // pull request's files, also in a later round: the checker still reads earlier findings in a workflow, and
     // the summary still says which actions' code nobody could read.
-    if (usesMergelight(ws.dir, addedAll)) input.mergelightAction = true;
+    // Mergelight's own workflow files: nothing in them runs but a published Mergelight release, so a finding
+    // in one would be about Mergelight, which the team can't change. The reviewers are told, and anything
+    // they report there anyway is left out.
+    let own = new Map<string, string>();
+    if (usesMergelight(ws.dir, addedAll)) {
+      input.mergelightAction = true;
+      const releases = await (opts.mergelightReleases ?? mergelightReleases)();
+      if (releases) own = ownWorkflowFiles(ws.dir, ws.changedFiles.map((f) => f.path), releases);
+      if (own.size) input.ownWorkflows = [...own.keys()];
+    }
     if (focusesFor(addedAll).includes("supply")) {
       const uses = actionsUsedBy(ws.dir, addedAll);
       if (uses.length) progress("Reading the source of the actions these workflows use");
@@ -745,7 +756,11 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
     }
     const checkedBy: ProviderName = checkerFailed ? provider : verifyWith;
     // The earlier findings kept as they were go with this round's. One the checker reported again keeps its new words.
-    const findings = followUp ? withCarried(verified.findings, followUp.carried, opts.round) : verified.findings;
+    const all = followUp ? withCarried(verified.findings, followUp.carried, opts.round) : verified.findings;
+    const findings = own.size ? all.filter((f) => !own.has(f.file)) : all;
+    // A pull request that only sets up or updates Mergelight: the summary says so, not what the reviewers
+    // made of Mergelight's own files.
+    const setup = findings.length ? null : ownSetupSummary(own, ws.touchedPaths);
     // Every path the pull request touches counts here, the lockfiles and generated files the reviewers skip included.
     const needsHuman = filesNeedingHuman(opts.rules, ws.touchedPaths);
     const team_checks = teamChecks ? await teamChecks.done : null;
@@ -771,10 +786,10 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
       verifier: { name: checkedBy, model: verified.model, effort, cost_usd: verified.cost_usd },
       ...(checkerFailed ? { checker_missed: verifyWith, checker_missed_why: checkerFailed } : {}),
       light: lightWith(findings, needsHuman),
-      summary: summaryWith(verified.summary, needsHuman, opts.rulesUnread === true, opts.planEnded === true),
+      summary: summaryWith(setup ?? verified.summary, needsHuman, opts.rulesUnread === true, opts.planEnded === true),
       ...(needsHuman.length ? { needs_human: needsHuman } : {}),
       findings,
-      ...(followUp ? { follow_up: { since: followUp.since, files: followUp.focus.size, carried: findings.length - verified.findings.length } } : {}),
+      ...(followUp ? { follow_up: { since: followUp.since, files: followUp.focus.size, carried: all.length - verified.findings.length } } : {}),
       ...(input.memories?.length ? { used_memories: usedMemories(input.memories, verified.rejected, found) } : {}),
       ...(team_checks?.length ? { team_checks } : {}),
       ...(unread.length ? { not_read: unread } : {}),
