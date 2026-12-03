@@ -142,7 +142,7 @@ export async function previousReview(
   api: GitHub,
   number: number,
   headSha?: string,
-): Promise<{ findings: PriorFinding[]; round: number; heard: HeardReplies[]; comments: TeamAnswer[]; reviewed?: { sha: string; base?: string; partial?: true }; open: StateFinding[] }> {
+): Promise<{ findings: PriorFinding[]; round: number; heard: HeardReplies[]; comments: TeamAnswer[]; reviewed?: { sha: string; base?: string; partial?: true; whole?: true }; open: StateFinding[] }> {
   const { summary, state, marks, issueComments } = await readPrReviewState(api, number);
   const threads = await reviewThreads(api, number).catch(() => []);
   const resolved = await resolvedByPeople(threads, writeAccess(api));
@@ -196,7 +196,7 @@ export async function previousReview(
   // The commit the latest review read, and its findings in full, so a later round can review only what
   // changed since then and carry the rest over as they are.
   const open = (state?.findings ?? []).filter((f) => f.status === "open");
-  return { findings, round: state?.round ?? 0, heard, comments, ...(latest ? { reviewed: { sha: latest.sha, ...(latest.base ? { base: latest.base } : {}), ...(latest.partial ? { partial: true as const } : {}) } } : {}), open };
+  return { findings, round: state?.round ?? 0, heard, comments, ...(latest ? { reviewed: { sha: latest.sha, ...(latest.base ? { base: latest.base } : {}), ...(latest.partial ? { partial: true as const } : {}), ...(latest.whole ? { whole: true as const } : {}) } } : {}), open };
 }
 
 /** How many reviews send a waiting reason before it is given up on. */
@@ -470,9 +470,13 @@ export async function publishReview(
 
   // A saved review posted later is dated now: replies written since it ran are older than this round.
   const started = opts.startedAt ?? new Date();
+  // A round with no failed reviewer read all of the pull request: in full, or as a follow-up, which only
+  // ever builds on a whole round.
+  const partial = (review.trace?.failed_hunters?.length ?? 0) > 0;
   const state = nextState(prev, review.findings, review.pr.head_sha, review.light, urls, Number.isFinite(started.getTime()) ? started : new Date(), opts.remember ?? prev?.remember, opts.decided, {
     base: review.pr.base_sha,
-    partial: (review.trace?.failed_hunters?.length ?? 0) > 0,
+    partial,
+    whole: !partial,
   });
   // This round's decisions count as handled in the summary it writes, as they will for later rounds.
   withStateDecisions(marks, opts.decided);

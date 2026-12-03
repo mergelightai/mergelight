@@ -270,18 +270,29 @@ test("once the checker picks top findings, carried findings stop being top picks
   assert.equal(withCarried([finding({ id: "cccccccccc", title: "New words" })], carried, 2).find((f) => f.id === "cccccccccc").title, "New words");
 });
 
-test("a later round follows up only on a round that noted its base and read everything", () => {
+test("a later round follows up only on a round that read all of the pull request", () => {
   const sha = "a".repeat(40);
   const base = "b".repeat(40);
   const open = [{ id: "aaaaaaaaaa" }];
-  assert.deepEqual(followUpFor({ sha, base }, open, false), { followUp: { since: sha, base, open } });
-  // A round saved by v0.1.25 or older kept no base: it may have left files unread, so read everything once.
-  const older = followUpFor({ sha }, open, false);
-  assert.equal(older.followUp, undefined);
-  assert.match(older.why, /older Mergelight/);
+  assert.deepEqual(followUpFor({ sha, base, whole: true }, open, false), { followUp: { since: sha, base, open } });
+  // v0.1.25 kept no base, and a v0.1.26 round kept one but may have followed up on a v0.1.25 round that
+  // left files unread: neither is marked whole, so the next round reads everything once.
+  for (const older of [{ sha }, { sha, base }]) {
+    const plan = followUpFor(older, open, false);
+    assert.equal(plan.followUp, undefined);
+    assert.match(plan.why, /older Mergelight/);
+  }
   const partial = followUpFor({ sha, base, partial: true }, open, false);
   assert.equal(partial.followUp, undefined);
   assert.match(partial.why, /reviewer failed/);
-  assert.deepEqual(followUpFor({ sha, base }, open, true), {});
+  assert.deepEqual(followUpFor({ sha, base, whole: true }, open, true), {});
   assert.deepEqual(followUpFor(undefined, [], false), {});
+});
+
+test("a round with no failed reviewer is saved as whole, so the next one can follow up on it", () => {
+  const read = (partial) => ({ base: "b".repeat(40), partial, whole: !partial });
+  const one = nextState(null, [], "a".repeat(40), "green", new Map(), new Date(), [], [], read(false));
+  assert.equal(one.rounds[0].whole, true);
+  const two = nextState(one, [], "c".repeat(40), "green", new Map(), new Date(), [], [], read(true));
+  assert.deepEqual({ partial: two.rounds[1].partial, whole: two.rounds[1].whole }, { partial: true, whole: undefined });
 });

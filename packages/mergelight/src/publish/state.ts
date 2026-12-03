@@ -42,10 +42,12 @@ export interface ReviewState {
   round: number;
   /**
    * One per review. base: the merge base it read the diff from. partial: a reviewer failed, so part of the
-   * pull request went unread. A later round reads everything when the base moved to another line, as when
-   * the pull request moved to another base branch, or when the round before was partial. Older state has neither.
+   * pull request went unread. whole: this round, with the rounds it followed up on, read all of the pull
+   * request. A later round reviews only what changed since a whole round, and reads everything when the base
+   * moved to another line, as when the pull request moved to another base branch. Rounds saved before v0.1.27
+   * have no whole: a v0.1.26 round could follow up on one from v0.1.25, which kept no record of what it read.
    */
-  rounds: { sha: string; at: string; light: Light; posted: number; base?: string; partial?: true }[];
+  rounds: { sha: string; at: string; light: Light; posted: number; base?: string; partial?: true; whole?: true }[];
   findings: StateFinding[];
   /**
    * Reasons given in a thread that are to be kept for later pull requests, until Mergelight has said
@@ -130,7 +132,7 @@ export function nextState(
   at = new Date(),
   remember: { id: string; at: string; tries?: number }[] = [],
   decided: StateDecision[] = [],
-  read: { base?: string; partial?: boolean } = {},
+  read: { base?: string; partial?: boolean; whole?: boolean } = {},
 ): ReviewState {
   const round = (prev?.round ?? 0) + 1;
   const current = new Set(findings.map((f) => f.id));
@@ -169,7 +171,7 @@ export function nextState(
     round,
     rounds: [
       ...(prev?.rounds ?? []).slice(-19),
-      { sha, at: at.toISOString(), light, posted: findings.filter((f) => f.tier === "post").length, ...(read.base ? { base: read.base } : {}), ...(read.partial ? { partial: true as const } : {}) },
+      { sha, at: at.toISOString(), light, posted: findings.filter((f) => f.tier === "post").length, ...(read.base ? { base: read.base } : {}), ...(read.partial ? { partial: true as const } : {}), ...(read.whole ? { whole: true as const } : {}) },
     ],
     findings: merged,
     ...(remember.length ? { remember: remember.slice(0, 100) } : {}),
