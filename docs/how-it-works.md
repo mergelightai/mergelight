@@ -108,7 +108,9 @@ The checker rates each finding on three things: what kind it is, how bad it is, 
 
 Each review of a pull request is a round, and the last line of the summary gives its number. Every push starts a new round, and so does every `@mergelight-ai` comment.
 
-- Each round checks every finding from earlier rounds again.
+- The first round reads the whole pull request. A later round reads only the files that changed since the latest review, and the code those changes affect, such as their callers.
+- An earlier finding that doesn't hold the merge, in a file that didn't change, stays as it was, without a new check. Checked again: every finding that holds the merge, since it may have been fixed in another file, one in a changed file, one somebody resolved or marked, and every finding after a comment to Mergelight.
+- The next round reads the whole pull request again after a force-push that drops the reviewed commit, a push that puts a file back to its base version or deletes one the pull request added, a move to another base branch, or a round where one of the AI reviewers failed. The `review-all-files` input makes every round do that.
 - A finding stays one finding, even when the AI words it differently or points at other lines.
 - The summary is edited in place, and nothing is posted twice.
 

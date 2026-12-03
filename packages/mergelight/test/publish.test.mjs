@@ -319,6 +319,11 @@ const fail = (message) => {
   process.exit(1);
 };
 const answer = (value) => console.log(JSON.stringify(value));
+// "none": a GitHub App that may write checks.
+if (args.some((a) => a.endsWith("/check-runs")) && process.env.FAKE_GH_CHECK_ERROR === "none") {
+  answer({ id: 42 });
+  process.exit(0);
+}
 if (args.some((a) => a.endsWith("/check-runs"))) fail(process.env.FAKE_GH_CHECK_ERROR);
 if (args.some((a) => a.endsWith("/pulls/1"))) fail("gh: Not Found (HTTP 404)");
 if (args.includes("--slurp")) answer(process.env.FAKE_GH_REVIEWS && args.some((a) => a.includes("/pulls/1/reviews?")) ? [JSON.parse(process.env.FAKE_GH_REVIEWS)] : [[]]);
@@ -331,7 +336,7 @@ else answer({ id: 1, html_url: "https://github.com/o/r/pull/1#issuecomment-1" })
 const APP_ONLY = "gh: You must authenticate via a GitHub App. (HTTP 403)";
 const SKIPPED = "Skipped the Mergelight check";
 
-function runCli(t, args, checkError, reviews) {
+function runCli(t, args, checkError, reviews, env = {}) {
   const dir = mkdtempSync(join(tmpdir(), "mergelight-test-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, "gh"), FAKE_GH);
@@ -351,7 +356,7 @@ function runCli(t, args, checkError, reviews) {
   );
   const result = spawnSync(process.execPath, [fileURLToPath(new URL("../dist/cli.js", import.meta.url)), ...args(dir)], {
     encoding: "utf8",
-    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_GH_CALLS: calls, FAKE_GH_CHECK_ERROR: checkError, ...(reviews ? { FAKE_GH_REVIEWS: JSON.stringify(reviews) } : {}) },
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_GH_CALLS: calls, FAKE_GH_CHECK_ERROR: checkError, ...(reviews ? { FAKE_GH_REVIEWS: JSON.stringify(reviews) } : {}), ...(typeof env === "function" ? env(dir) : env) },
   });
   return { ...result, calls: readFileSync(calls, "utf8") };
 }
@@ -376,6 +381,20 @@ test("with --no-approve, Mergelight posts no approval and takes back its own, al
   const failedOff = runCli(t, () => ["review", "o/r#1", "--post", "--at", "abcdef1234", "--no-approve"], APP_ONLY, approved);
   assert.equal(failedOff.status, 1);
   assert.deepEqual(approvals(failedOff.calls), ["api -X PUT repos/o/r/pulls/1/reviews/55/dismissals --input -"]);
+});
+
+test("once the review finished its check, the Action's last step is told to leave it alone", (t) => {
+  // A lost login stops the review before any AI runs, and the check is finished as couldn't review.
+  let envFile;
+  const r = runCli(t, () => ["review", "o/r#1", "--post", "--at", "abcdef1234"], "none", [], (dir) => {
+    envFile = join(dir, "github-env");
+    writeFileSync(envFile, "");
+    return { GITHUB_ENV: envFile, MERGELIGHT_PROVIDER: "codex", MERGELIGHT_LOGIN_LOST: "1", MERGELIGHT_CHECK_RUN: "" };
+  });
+  assert.equal(r.status, 1, r.stderr);
+  const lines = readFileSync(envFile, "utf8").split("\n").filter((l) => l.startsWith("MERGELIGHT_CHECK_RUN="));
+  assert.ok(lines.length >= 2 && lines[0] !== "MERGELIGHT_CHECK_RUN=", lines.join(" | "));
+  assert.equal(lines.at(-1), "MERGELIGHT_CHECK_RUN=", "the last word: nothing left running");
 });
 
 test("post on a personal login leaves the comment, skips the check once and exits 0", (t) => {

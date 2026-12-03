@@ -50,6 +50,8 @@ Options
   --dry-run             With --post, post or approve: print what would be posted, change nothing
   --yellow-blocks       With --post or post: a "needs a human" check waits for an approval and a "blocked" one fails
   --no-approve          With --post or post: never approve the pull request, and take back an approval Mergelight gave
+  --full                With --post: review every file again, also in a later round (by default a later
+                        round reviews only the files that changed since the latest review)
   --json                Print the review as JSON
   --out <file>          Also write the JSON review to a file
   --provider <name>     Who hunts for problems: codex, claude or antigravity (default: codex)
@@ -133,6 +135,7 @@ async function main(): Promise<number> {
       "dry-run": { type: "boolean" },
       "yellow-blocks": { type: "boolean" },
       "no-approve": { type: "boolean" },
+      full: { type: "boolean" },
       json: { type: "boolean" },
       out: { type: "string" },
       model: { type: "string" },
@@ -349,6 +352,8 @@ async function main(): Promise<number> {
   // The commit the push step names is the one to review, also when the jobs file can't be read.
   values.at ??= jobCommit?.sha ?? (/^[0-9a-f]{40}$/.test(values["jobs-commit"] ?? "") ? values["jobs-commit"] : undefined);
   let checkRunId: number | null = null;
+  /** Says the review's check is finished. Does nothing until a check was started in the Action. */
+  let checkFinished = (): void => {};
   let summaryComment: Awaited<ReturnType<typeof startSummary>> = null;
   /** The edit that names the models, so a result or a failure notice is always written after it. */
   let naming: Promise<void> = Promise.resolve();
@@ -398,6 +403,11 @@ async function main(): Promise<number> {
     // cancelled first. Only in the Action, so another review later in a workflow never takes it for its
     // own. The connect's check stays on the list too: the last step leaves it alone once it is finished,
     // and finishes it when closing it here failed.
+    // The review finished its check: the Action's last step must leave it alone. Asked right after, GitHub
+    // can still say the check is running, and that step would then mark a finished review as cancelled.
+    checkFinished = () => {
+      if (process.env.MERGELIGHT_PROVIDER && process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, "MERGELIGHT_CHECK_RUN=\n");
+    };
     const record = (id: number) => {
       if (process.env.MERGELIGHT_PROVIDER && process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `MERGELIGHT_CHECK_RUN=${[id, handedOver].filter(Boolean).join(" ")}\n`);
     };
@@ -434,9 +444,15 @@ async function main(): Promise<number> {
     let previous = earlier?.findings;
     // The team's answers: the comment that started this run, and comments written since the latest review.
     const answers = reviewAnswers(answer, earlier?.comments ?? []);
+    if (earlier?.reviewed?.partial && !values.full) log("A reviewer failed in the latest review, so part of the pull request went unread: this round reviews all of it.");
     if (earlier?.comments.length) log(`Reading ${earlier.comments.length} comment${earlier.comments.length === 1 ? "" : "s"} written since the latest review.`);
     const review = await reviewPullRequest(ref, {
       previous,
+      // A later round reviews only what changed since the latest review, unless asked to read everything again,
+      // or a reviewer failed in the latest one, so part of the pull request went unread.
+      ...(earlier?.reviewed && !earlier.reviewed.partial && !values.full
+        ? { followUp: { since: earlier.reviewed.sha, ...(earlier.reviewed.base ? { base: earlier.reviewed.base } : {}), open: earlier.open } }
+        : {}),
       // The round this review becomes: from LATE_ROUND on, the loop breaker lets fewer findings hold the merge.
       ...(earlier ? { round: earlier.round + 1 } : {}),
       ...(answers.length ? { teamAnswers: answers.map((a) => ({ id: a.ref!, by: a.by, text: a.text })) } : {}),
@@ -509,6 +525,7 @@ async function main(): Promise<number> {
       const remember = cloud.connected || cloud.failed ? (previous ?? []).filter((p) => p.handled?.from === "reply" && p.handled.remember && p.handled.at).map((p) => ({ id: p.id, at: p.handled!.at!, tries: (p.handled!.tries ?? 0) + (cloud.connected ? 1 : 0) })) : [];
       await naming;
       const result = await publishReview(review, { dryRun, log, checkRunId, yellowBlocks: values["yellow-blocks"], approve: !values["no-approve"], teamUnread: cloud.failed === true, startedAt, remember, decided: keep });
+      checkFinished();
       log(`Posted: ${result.inline} inline, ${result.outside} in the summary only, ${result.resolved} resolved. ${result.summaryUrl ?? ""}`);
       // Once the review is up: a reaction on each reply and answer it read, and a reply where it disagrees.
       await acknowledgeAnswers(api, ref.number, { review, previous: before, heard: earlier?.heard ?? [], answers, started, decided }, log).catch((e) => log(`Couldn't react to the team's replies: ${(e as Error).message}`));
@@ -547,7 +564,9 @@ async function main(): Promise<number> {
       const held = err instanceof HeldLoginError;
       const title = limit ? checkLimitTitle(limit.plan) : held ? checkHeldTitle : login ? checkLoginTitle(login.plan) : undefined;
       const notice = limit ? limitNotice(limit.plan, limit.resets, limit.modelOnly) : held ? heldLoginNotice(message) : login ? loginNotice(login.plan, message) : undefined;
-      await failCheck(api, checkRunId, headSha, message, log, title, jobs).catch((e) => log(`Couldn't update the check: ${(e as Error).message}`));
+      await failCheck(api, checkRunId, headSha, message, log, title, jobs)
+        .then(checkFinished)
+        .catch((e) => log(`Couldn't update the check: ${(e as Error).message}`));
       await naming;
       await failSummary(api, ref.number, notice, jobs).catch((e) => log(`Couldn't update the summary: ${(e as Error).message}`));
       // The newest commit wasn't reviewed. An approval Mergelight gave to an earlier commit must not count for this one.

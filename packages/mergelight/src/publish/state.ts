@@ -25,6 +25,9 @@ export interface StateFinding {
   what_breaks?: string;
   fix?: string;
   fix_cost?: Finding["fix_cost"];
+  /** What the checker said to do, and how sure it was. A later round that doesn't check the finding again carries it over with them. Older state doesn't have them. */
+  recommendation?: Finding["recommendation"];
+  confidence?: Finding["confidence"];
   verdict?: string;
   rank?: number | null;
   first_round: number;
@@ -37,7 +40,12 @@ export interface StateFinding {
 export interface ReviewState {
   v: 1;
   round: number;
-  rounds: { sha: string; at: string; light: Light; posted: number }[];
+  /**
+   * One per review. base: the merge base it read the diff from. partial: a reviewer failed, so part of the
+   * pull request went unread. A later round reads everything when the base moved to another line, as when
+   * the pull request moved to another base branch, or when the round before was partial. Older state has neither.
+   */
+  rounds: { sha: string; at: string; light: Light; posted: number; base?: string; partial?: true }[];
   findings: StateFinding[];
   /**
    * Reasons given in a thread that are to be kept for later pull requests, until Mergelight has said
@@ -73,7 +81,7 @@ const MAX_STATE = 40_000;
 const pack = (state: ReviewState) => `<!-- ${MARKER} ${gzipSync(JSON.stringify(state)).toString("base64")} -->`;
 
 function withoutDetails(f: StateFinding): StateFinding {
-  const { likelihood: _l, what_breaks: _w, fix: _f, fix_cost: _c, verdict: _v, rank: _r, security: _s, ...rest } = f;
+  const { likelihood: _l, what_breaks: _w, fix: _f, fix_cost: _c, recommendation: _d, confidence: _n, verdict: _v, rank: _r, security: _s, ...rest } = f;
   return rest;
 }
 
@@ -113,7 +121,17 @@ export function decodeState(body: string | undefined): ReviewState | null {
  * Merge this review into the previous state. at: when the review started, so whatever people wrote
  * while it ran counts as newer than it.
  */
-export function nextState(prev: ReviewState | null, findings: Finding[], sha: string, light: Light, urls: Map<string, string>, at = new Date(), remember: { id: string; at: string; tries?: number }[] = [], decided: StateDecision[] = []): ReviewState {
+export function nextState(
+  prev: ReviewState | null,
+  findings: Finding[],
+  sha: string,
+  light: Light,
+  urls: Map<string, string>,
+  at = new Date(),
+  remember: { id: string; at: string; tries?: number }[] = [],
+  decided: StateDecision[] = [],
+  read: { base?: string; partial?: boolean } = {},
+): ReviewState {
   const round = (prev?.round ?? 0) + 1;
   const current = new Set(findings.map((f) => f.id));
   const before = new Map((prev?.findings ?? []).map((f) => [f.id, f]));
@@ -134,6 +152,8 @@ export function nextState(prev: ReviewState | null, findings: Finding[], sha: st
       what_breaks: f.what_breaks,
       fix: f.fix,
       fix_cost: f.fix_cost,
+      recommendation: f.recommendation,
+      confidence: f.confidence,
       verdict: f.verdict,
       rank: f.rank ?? null,
       first_round: before.get(f.id)?.first_round ?? round,
@@ -149,7 +169,7 @@ export function nextState(prev: ReviewState | null, findings: Finding[], sha: st
     round,
     rounds: [
       ...(prev?.rounds ?? []).slice(-19),
-      { sha, at: at.toISOString(), light, posted: findings.filter((f) => f.tier === "post").length },
+      { sha, at: at.toISOString(), light, posted: findings.filter((f) => f.tier === "post").length, ...(read.base ? { base: read.base } : {}), ...(read.partial ? { partial: true as const } : {}) },
     ],
     findings: merged,
     ...(remember.length ? { remember: remember.slice(0, 100) } : {}),

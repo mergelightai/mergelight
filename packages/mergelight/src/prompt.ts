@@ -20,6 +20,12 @@ export interface PromptInput {
   diffFile?: string;
   /** What earlier review rounds of this pull request found, for the verifier to check again. */
   previous?: PriorFinding[];
+  /**
+   * A later round that reviews only what changed since the latest review. since: the commit that review
+   * read. files: the pull request's files that changed since then; the diff holds only their change.
+   * carried: earlier findings kept as they are, in files that didn't change, not checked again.
+   */
+  followUp?: { since: string; files: string[]; carried: { title: string; file: string; line: number; class: string; severity: string; holds: boolean }[] };
   /** This review's round on the pull request, counting from 1, so the verifier's summary matches what holds the merge. */
   round?: number;
   /**
@@ -483,10 +489,32 @@ Go through these files one by one. For each, read its diff and enough of the sur
   );
 }
 
+/**
+ * For a later round: what changed since the latest review, which is all the hunters look at. Earlier rounds
+ * read the rest, and a change can still break code it didn't touch, so callers stay in scope.
+ */
+function followUpBlock(input: PromptInput): string {
+  const f = input.followUp;
+  if (!f) return "";
+  const since =
+    input.tooling === "files"
+      ? ""
+      : ` To see only what changed since that review, run git diff ${f.since} ${input.headSha} -- <path>.`;
+  return `
+
+# What changed since the latest review
+
+Earlier rounds reviewed this whole pull request, the latest at commit ${f.since}. Since then, only the files below changed. Hunt in what changed in them, and in what those changes break anywhere else: their callers, the rest of the pull request, and the types, queries and clients that depend on them. Don't hunt in the rest of the pull request for problems these changes don't touch: earlier rounds covered it.
+
+${f.files.map((p) => `- ${p}`).join("\n")}
+
+The diff below is the pull request's whole change to these files, from where it branched off.${since}`;
+}
+
 function hunterPrompt(input: PromptInput, intro: string, area: string): string {
   return `${intro}
 
-${context(input)}
+${context(input)}${followUpBlock(input)}
 
 ${area}
 
@@ -535,6 +563,26 @@ function teamSaid({ handled: h }: PriorFinding): string {
   // A resolve with a reply that isn't a decision: it may say how it was fixed, so the verifier checks it.
   if (h.from === "reply" || (h.from === "thread" && h.note && h.note !== RESOLVED_ONLY)) return `\n  team: resolved the comment, by ${h.by}, saying: ${h.note}`;
   return h.as === "fixed" ? `\n  team: marked fixed by ${h.by}${note}` : `\n  team: decided not to fix, by ${h.by}${note}`;
+}
+
+/**
+ * A later round: what changed since the latest review, and the earlier findings kept without a new check
+ * because their files didn't change. The verifier must not report those again, and its summary counts them.
+ */
+function carriedBlock(followUp: PromptInput["followUp"]): string {
+  if (!followUp) return "";
+  const kept = followUp.carried.length
+    ? `These problems from earlier reviews stay as they are, because their files didn't change since then. They aren't checked again in this round. Don't report them again, and count them in your summary as still there. The exception is one that this round's change makes worse: report that one as a finding, with its new rating.
+
+${followUp.carried.map((c) => `- ${c.title} (${c.file}:${c.line}): ${c.severity} ${c.class}, ${c.holds ? "holds the merge" : "left alone, doesn't hold the merge"}`).join("\n")}
+
+`
+    : "";
+  return `# This round
+
+Earlier rounds reviewed this whole pull request. This round reviews only what changed since the latest one, at commit ${followUp.since}: ${followUp.files.length ? `the files ${followUp.files.slice(0, 20).join(", ")}${followUp.files.length > 20 ? ` and ${followUp.files.length - 20} more` : ""}` : "no file of the pull request changed"}. The diff below holds only their change.
+
+${kept}`;
 }
 
 function earlierRounds(previous: PriorFinding[] | undefined): string {
@@ -667,7 +715,7 @@ ${context(input)}
 
 ${list}
 
-${earlierRounds(input.previous)}${teamAnswerBlock(input.previous, input.teamAnswers)}${teamMemory(input.memories)}${actionSourceBlock(input.actionSources)}# How to work
+${earlierRounds(input.previous)}${carriedBlock(input.followUp)}${teamAnswerBlock(input.previous, input.teamAnswers)}${teamMemory(input.memories)}${actionSourceBlock(input.actionSources)}# How to work
 
 1. Check every candidate in the code yourself. Try to disprove it: look for the guard, the type, the caller, the constraint or the config that prevents it. Reject it only if you can show it cannot happen as described, or if it falls in the never-report list below. If it is real but unimportant, keep it as hardening.
 2. Merge candidates only when they share the same root cause and the same fix. Different symptoms that need different fixes stay separate findings.
