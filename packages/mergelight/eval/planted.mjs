@@ -10,6 +10,12 @@
 //   node eval/planted.mjs plant owner/repo --prs 555 --harder [--tag t]          # half the bugs only show with a second file read
 //   node eval/planted.mjs run owner/repo [--runs 3] [--concurrency 2] [--tag t] [--provider ..] [--verify-with ..]
 //   node eval/planted.mjs score [owner/repo ...] [--tag t]                       # judge and print the result
+//   node eval/planted.mjs replay-checker --from v2 --tag v2-replay-x [--rule edits.json] [--concurrency 6]
+//
+// replay-checker runs only the checker again, on the candidates each saved review of --from gave it,
+// so a changed rating rule can be compared on the same input. The hunters don't run. --rule is a JSON
+// list of {"find", "replace"} edits to the checker's prompt; each find must appear exactly once.
+// Score the new tag with score --tag as usual: the answer key is copied over.
 //
 // The planted commit is kept only in the local mirror, under refs/mergelight/planted/. Nothing is
 // pushed or posted. Results go to ~/.cache/mergelight/eval/planted-<tag>/, never to this repository.
@@ -32,7 +38,10 @@ const { runModel } = await import(join(dist, "providers", "index.js"));
 const { reviewPullRequest } = await import(join(dist, "review.js"));
 const { fetchPullRequest } = await import(join(dist, "github.js"));
 // The same files the review leaves out of its diff, so no bug is planted where the review can't see it.
-const { EXCLUDES } = await import(join(dist, "workspace.js"));
+const { EXCLUDES, prepareWorkspace } = await import(join(dist, "workspace.js"));
+const { verifyCandidates, mergeLight } = await import(join(dist, "review.js"));
+const { focusesFor, ruleApplies } = await import(join(dist, "prompt.js"));
+const { actionsUsedBy, fetchActionSources, usesMergelight } = await import(join(dist, "action-source.js"));
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -49,6 +58,8 @@ const { values, positionals } = parseArgs({
     effort: { type: "string" },
     "plant-model": { type: "string", default: "opus" },
     "judge-model": { type: "string", default: "opus" },
+    from: { type: "string" },
+    rule: { type: "string" },
     again: { type: "boolean", default: false },
     harder: { type: "boolean", default: false },
   },
@@ -552,6 +563,104 @@ async function score(repos) {
   console.log(`\nEvery bug and run: ${join(out, "score.json")}`);
 }
 
+// ---------------------------------------------------------------- replay the checker
+
+/** The prompt edits in a --rule file, checked so a find that no longer matches fails at once. */
+function promptEditor(file) {
+  if (!file) return undefined;
+  const edits = JSON.parse(readFileSync(file, "utf8"));
+  return (prompt) =>
+    edits.reduce((p, { find, replace }) => {
+      const at = p.indexOf(find);
+      if (at < 0 || p.indexOf(find, at + 1) >= 0) throw new Error(`rule edit must match the prompt exactly once: ${find.slice(0, 80)}`);
+      return p.slice(0, at) + replace + p.slice(at + find.length);
+    }, prompt);
+}
+
+async function replayChecker() {
+  if (!values.from || values.from === values.tag) throw new Error("replay-checker needs --from <saved tag> and a new --tag");
+  // --tag defaults to v1, and a replay copies answer keys into its folder: without these guards, a forgotten --tag
+  // would overwrite a planted run's keys, which planting again can't bring back.
+  if (!process.argv.some((a) => a === "--tag" || a.startsWith("--tag="))) throw new Error("replay-checker needs an explicit --tag for its results");
+  if (existsSync(out) && readdirSync(out).some((f) => f.startsWith("plant-"))) throw new Error(`planted-${values.tag} holds a planted run; replay into a new --tag`);
+  const src = join(cache, "eval", `planted-${values.from}`);
+  const editPrompt = promptEditor(values.rule);
+  if (values.rule) writeFileSync(join(out, "rule.json"), readFileSync(values.rule));
+  const jobs = [];
+  for (const f of readdirSync(src).filter((f) => f.startsWith("key-") && f.endsWith(".json"))) {
+    const k = JSON.parse(readFileSync(join(src, f), "utf8"));
+    writeFileSync(join(out, f), JSON.stringify(k, null, 2));
+    for (let r = 1; r <= 50; r++) {
+      const from = join(src, `review-${k.owner}-${k.repo}-${k.number}-r${r}.json`);
+      if (!existsSync(from)) continue;
+      const old = JSON.parse(readFileSync(from, "utf8"));
+      if (old.pr.head_sha !== k.planted_sha) continue;
+      if (existsSync(reviewFile(k.owner, k.repo, k.number, r)) && !values.again) continue;
+      jobs.push({ k, r, old });
+    }
+  }
+  console.log(`${jobs.length} checker runs to replay from ${src}`);
+  let next = 0;
+  const worker = async () => {
+    while (next < jobs.length) {
+      const { k, r, old } = jobs[next++];
+      const label = `${k.repo}#${k.number} run ${r}`;
+      const started = Date.now();
+      try {
+        // The same checkout and prompt input the review built, at the planted commit.
+        const pr = { ...k.pr, headSha: k.planted_sha };
+        const ws = await prepareWorkspace(pr, k.planted_sha);
+        try {
+          const addedTo = ws.changedFiles.filter((f) => f.added > 0).map((f) => f.path);
+          const input = {
+            pr,
+            mergeBase: ws.mergeBase,
+            headSha: ws.headSha,
+            diffStat: ws.diffStat,
+            diff: ws.diff,
+            diffTruncated: ws.diffTruncated,
+            memories: [],
+            skills: [...ws.skills, ...ws.writtenSkills],
+            conventions: ws.conventions,
+            rules: ws.rules.filter((x) => x.kind === "rule" && ruleApplies(x, ws.touchedPaths)),
+          };
+          if (usesMergelight(ws.dir, addedTo)) input.mergelightAction = true;
+          if (focusesFor(addedTo).includes("supply")) input.actionSources = await fetchActionSources(actionsUsedBy(ws.dir, addedTo));
+          const v = await verifyCandidates(ws.dir, input, old.trace.candidates, {
+            provider: old.verifier.name,
+            model: old.verifier.model ?? undefined,
+            effort: old.verifier.effort,
+            logFile: join(out, `review-${k.owner}-${k.repo}-${k.number}-r${r}.log`),
+            editPrompt,
+          });
+          const review = {
+            ...old,
+            verifier: { ...old.verifier, model: v.model, cost_usd: v.cost_usd },
+            light: mergeLight(v.findings),
+            summary: v.summary,
+            findings: v.findings,
+            trace: { ...old.trace, rejected: v.rejected },
+            stats: {
+              ...old.stats,
+              duration_ms: Date.now() - started,
+              tokens: { input: v.usage?.input_tokens ?? 0, cached: v.usage?.cached_input_tokens ?? 0, output: v.usage?.output_tokens ?? 0 },
+            },
+            replay: { from: values.from, rule: values.rule ?? null },
+            created_at: new Date().toISOString(),
+          };
+          writeFileSync(reviewFile(k.owner, k.repo, k.number, r), JSON.stringify(review, null, 2));
+          console.log(`${label}: ${old.trace.candidates.length} candidates -> ${v.findings.length} findings in ${Math.round((Date.now() - started) / 1000)}s`);
+        } finally {
+          await ws.cleanup();
+        }
+      } catch (err) {
+        console.log(`${label}: failed: ${err.message?.slice(0, 300)}`);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Number(values.concurrency) }, worker));
+}
+
 // ---------------------------------------------------------------- main
 
 if (command === "plant") {
@@ -572,7 +681,9 @@ if (command === "plant") {
   await runAll(repoArgs);
 } else if (command === "score") {
   await score(repoArgs);
+} else if (command === "replay-checker") {
+  await replayChecker();
 } else {
-  console.error("Usage: node eval/planted.mjs plant|run|score ... (see the top of this file)");
+  console.error("Usage: node eval/planted.mjs plant|run|score|replay-checker ... (see the top of this file)");
   process.exit(1);
 }

@@ -124,7 +124,7 @@ A finding that was only in the summary moves to "No longer found since the last 
 
 On long pull requests, each fix of an unlikely case can bring new unlikely cases in its own code. Mergelight ends that loop:
 
-- In every round, a finding rated rare or theoretical doesn't hold the merge, unless it is a major bug or a major security problem.
+- In every round, a finding rated rare or theoretical doesn't hold the merge, unless it is a major bug or a major security problem. In the first 3 rounds, a rare problem rated major that the review says to fix holds it too.
 - From the 4th round on, only likely problems (rated common), major bugs and major security problems hold the merge. The rest moves to Left alone with its reason, and the summary says so in one line.
 - A major bug or a major security problem holds the merge in every round.
 

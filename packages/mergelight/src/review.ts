@@ -159,7 +159,11 @@ export function placeFinding(f: ModelFinding & { rank?: number | null }, round =
   // as for a costly fix: a person decides.
   if (mustHold(f)) return { tier: tier === "hardening" ? "decision" : tier };
   if (tier === "hardening") return { tier };
-  if (f.likelihood === "rare" || f.likelihood === "theoretical") return { tier: "hardening", left_alone: "rare" };
+  // A rare problem the checker rates major and says to fix still holds the merge before the late rounds.
+  // The checker often calls a real bug that only some users hit a rare risk rather than a bug: in the
+  // planted-bug replay, holding these took held bugs from 77% to 82% with about the same other findings.
+  const rareButMajor = f.likelihood === "rare" && f.severity === "major" && f.recommendation === "fix";
+  if ((f.likelihood === "rare" && !rareButMajor) || f.likelihood === "theoretical") return { tier: "hardening", left_alone: "rare" };
   if (round >= LATE_ROUND && f.likelihood !== "common") return { tier: "hardening", left_alone: "late" };
   return { tier };
 }
@@ -196,6 +200,8 @@ export interface VerifyOptions {
   effort: string;
   logFile?: string;
   onCommand?: (command: string) => void;
+  /** Eval only: changes the checker's prompt before it is sent, so a changed rating rule can be replayed on saved candidates. */
+  editPrompt?: (prompt: string) => string;
 }
 
 /** Every token a review's model calls used: hunters, sweeps, the team's checks and the verifier. */
@@ -255,9 +261,10 @@ async function checkDiff(dir: string, base: string, head: string, files: string[
  * same candidates through another model.
  */
 export async function verifyCandidates(dir: string, input: PromptInput, found: Candidate[], opts: VerifyOptions): Promise<Verified> {
+  const prompt = buildVerifierPrompt(forProvider(dir, input, opts.provider), found);
   const result = await runOneModel(opts.provider, {
     cwd: dir,
-    prompt: buildVerifierPrompt(forProvider(dir, input, opts.provider), found),
+    prompt: opts.editPrompt ? opts.editPrompt(prompt) : prompt,
     // Only a verifier that was given the team's earlier decisions is asked which one it used, and only one
     // given their answers in comments is asked which answer a finding it kept went against.
     schema: verifierSchema({ decisions: Boolean(input.memories?.length), answers: Boolean(input.teamAnswers?.length && input.previous?.length) }),
