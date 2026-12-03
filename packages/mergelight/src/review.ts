@@ -401,6 +401,23 @@ async function focusedDiff(dir: string, base: string, head: string, files: strin
   }
 }
 
+/**
+ * The follow-up a later round may do, or why it reviews the whole pull request instead. A round saved
+ * before v0.1.26 kept neither the base it read against nor whether a reviewer failed, so the first round
+ * after an upgrade can't tell if part of the pull request went unread, or if it moved to another base:
+ * it reads everything once, and later rounds have both.
+ */
+export function followUpFor(
+  reviewed: { sha: string; base?: string; partial?: true } | undefined,
+  open: StateFinding[],
+  full: boolean,
+): { followUp?: NonNullable<ReviewOptions["followUp"]>; why?: string } {
+  if (!reviewed || full) return {};
+  if (reviewed.partial) return { why: "A reviewer failed in the latest review, so part of the pull request went unread: this round reviews all of it." };
+  if (!reviewed.base) return { why: "An older Mergelight made the latest review and didn't note what it read: this round reviews all of the pull request." };
+  return { followUp: { since: reviewed.sha, base: reviewed.base, open } };
+}
+
 /** An earlier finding the state holds in full, so a later round can keep it without the checker. Older state, or state cut to fit its comment, doesn't. */
 function carriable(f: StateFinding): boolean {
   return Boolean(f.how && f.likelihood && f.what_breaks && f.fix && f.fix_cost && f.recommendation && f.confidence);

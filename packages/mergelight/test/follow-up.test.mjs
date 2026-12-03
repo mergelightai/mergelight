@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { buildHunterPrompt, buildSweepPrompt, buildVerifierPrompt } from "../dist/prompt.js";
 import { summaryBody } from "../dist/publish/markdown.js";
 import { nextState } from "../dist/publish/state.js";
-import { changedSince, movedForward, planFollowUp, undoneSince, withCarried } from "../dist/review.js";
+import { changedSince, followUpFor, movedForward, planFollowUp, undoneSince, withCarried } from "../dist/review.js";
 
 const finding = (over = {}) => ({
   id: "aaaaaaaaaa",
@@ -268,4 +268,20 @@ test("once the checker picks top findings, carried findings stop being top picks
   assert.ok(both.filter((f) => f.id !== "1111111111").every((f) => f.tier === "list"), "still listed as worth fixing");
   assert.deepEqual(withCarried([finding({ id: "1111111111" })], carried, 2).filter((f) => f.rank).length, 2, "no new picks: the old ones stay");
   assert.equal(withCarried([finding({ id: "cccccccccc", title: "New words" })], carried, 2).find((f) => f.id === "cccccccccc").title, "New words");
+});
+
+test("a later round follows up only on a round that noted its base and read everything", () => {
+  const sha = "a".repeat(40);
+  const base = "b".repeat(40);
+  const open = [{ id: "aaaaaaaaaa" }];
+  assert.deepEqual(followUpFor({ sha, base }, open, false), { followUp: { since: sha, base, open } });
+  // A round saved by v0.1.25 or older kept no base: it may have left files unread, so read everything once.
+  const older = followUpFor({ sha }, open, false);
+  assert.equal(older.followUp, undefined);
+  assert.match(older.why, /older Mergelight/);
+  const partial = followUpFor({ sha, base, partial: true }, open, false);
+  assert.equal(partial.followUp, undefined);
+  assert.match(partial.why, /reviewer failed/);
+  assert.deepEqual(followUpFor({ sha, base }, open, true), {});
+  assert.deepEqual(followUpFor(undefined, [], false), {});
 });
