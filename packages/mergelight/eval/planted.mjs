@@ -579,6 +579,10 @@ function promptEditor(file) {
 
 async function replayChecker() {
   if (!values.from || values.from === values.tag) throw new Error("replay-checker needs --from <saved tag> and a new --tag");
+  // --tag defaults to v1, and a replay copies answer keys into its folder: without these guards, a forgotten --tag
+  // would overwrite a planted run's keys, which planting again can't bring back.
+  if (!process.argv.some((a) => a === "--tag" || a.startsWith("--tag="))) throw new Error("replay-checker needs an explicit --tag for its results");
+  if (existsSync(out) && readdirSync(out).some((f) => f.startsWith("plant-"))) throw new Error(`planted-${values.tag} holds a planted run; replay into a new --tag`);
   const src = join(cache, "eval", `planted-${values.from}`);
   const editPrompt = promptEditor(values.rule);
   if (values.rule) writeFileSync(join(out, "rule.json"), readFileSync(values.rule));
