@@ -14,7 +14,7 @@ import { configuredModel, HeldLoginError, LimitError, LoginError, loginFailureMe
 import { isProvider, type ProviderName } from "./providers/index.js";
 import { heldLoginNotice, limitNotice, loginNotice } from "./publish/markdown.js";
 import { renderRejected, renderTerminal } from "./render.js";
-import { reviewPullRequest } from "./review.js";
+import { followUpFor, reviewPullRequest } from "./review.js";
 import { jobsCommand } from "./jobs-command.js";
 import { pushJobs } from "./push-jobs.js";
 import { CURRENT } from "./update.js";
@@ -444,15 +444,14 @@ async function main(): Promise<number> {
     let previous = earlier?.findings;
     // The team's answers: the comment that started this run, and comments written since the latest review.
     const answers = reviewAnswers(answer, earlier?.comments ?? []);
-    if (earlier?.reviewed?.partial && !values.full) log("A reviewer failed in the latest review, so part of the pull request went unread: this round reviews all of it.");
+    // A later round reviews only what changed since the latest review, unless asked to read everything again,
+    // or the latest one may have left part of the pull request unread.
+    const later = followUpFor(earlier?.reviewed, earlier?.open ?? [], Boolean(values.full));
+    if (later.why) log(later.why);
     if (earlier?.comments.length) log(`Reading ${earlier.comments.length} comment${earlier.comments.length === 1 ? "" : "s"} written since the latest review.`);
     const review = await reviewPullRequest(ref, {
       previous,
-      // A later round reviews only what changed since the latest review, unless asked to read everything again,
-      // or a reviewer failed in the latest one, so part of the pull request went unread.
-      ...(earlier?.reviewed && !earlier.reviewed.partial && !values.full
-        ? { followUp: { since: earlier.reviewed.sha, ...(earlier.reviewed.base ? { base: earlier.reviewed.base } : {}), open: earlier.open } }
-        : {}),
+      ...(later.followUp ? { followUp: later.followUp } : {}),
       // The round this review becomes: from LATE_ROUND on, the loop breaker lets fewer findings hold the merge.
       ...(earlier ? { round: earlier.round + 1 } : {}),
       ...(answers.length ? { teamAnswers: answers.map((a) => ({ id: a.ref!, by: a.by, text: a.text })) } : {}),

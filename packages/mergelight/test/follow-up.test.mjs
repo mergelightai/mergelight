@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { buildHunterPrompt, buildSweepPrompt, buildVerifierPrompt } from "../dist/prompt.js";
 import { summaryBody } from "../dist/publish/markdown.js";
 import { nextState } from "../dist/publish/state.js";
-import { changedSince, movedForward, planFollowUp, undoneSince, withCarried } from "../dist/review.js";
+import { changedSince, followUpFor, movedForward, planFollowUp, undoneSince, withCarried } from "../dist/review.js";
 
 const finding = (over = {}) => ({
   id: "aaaaaaaaaa",
@@ -268,4 +268,31 @@ test("once the checker picks top findings, carried findings stop being top picks
   assert.ok(both.filter((f) => f.id !== "1111111111").every((f) => f.tier === "list"), "still listed as worth fixing");
   assert.deepEqual(withCarried([finding({ id: "1111111111" })], carried, 2).filter((f) => f.rank).length, 2, "no new picks: the old ones stay");
   assert.equal(withCarried([finding({ id: "cccccccccc", title: "New words" })], carried, 2).find((f) => f.id === "cccccccccc").title, "New words");
+});
+
+test("a later round follows up only on a round that read all of the pull request", () => {
+  const sha = "a".repeat(40);
+  const base = "b".repeat(40);
+  const open = [{ id: "aaaaaaaaaa" }];
+  assert.deepEqual(followUpFor({ sha, base, whole: true }, open, false), { followUp: { since: sha, base, open } });
+  // v0.1.25 kept no base, and a v0.1.26 round kept one but may have followed up on a v0.1.25 round that
+  // left files unread: neither is marked whole, so the next round reads everything once.
+  for (const older of [{ sha }, { sha, base }]) {
+    const plan = followUpFor(older, open, false);
+    assert.equal(plan.followUp, undefined);
+    assert.match(plan.why, /older Mergelight/);
+  }
+  const partial = followUpFor({ sha, base, partial: true }, open, false);
+  assert.equal(partial.followUp, undefined);
+  assert.match(partial.why, /reviewer failed/);
+  assert.deepEqual(followUpFor({ sha, base, whole: true }, open, true), {});
+  assert.deepEqual(followUpFor(undefined, [], false), {});
+});
+
+test("a round with no failed reviewer is saved as whole, so the next one can follow up on it", () => {
+  const read = (partial) => ({ base: "b".repeat(40), partial, whole: !partial });
+  const one = nextState(null, [], "a".repeat(40), "green", new Map(), new Date(), [], [], read(false));
+  assert.equal(one.rounds[0].whole, true);
+  const two = nextState(one, [], "c".repeat(40), "green", new Map(), new Date(), [], [], read(true));
+  assert.deepEqual({ partial: two.rounds[1].partial, whole: two.rounds[1].whole }, { partial: true, whole: undefined });
 });
