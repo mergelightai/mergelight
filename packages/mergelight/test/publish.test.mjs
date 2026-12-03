@@ -598,25 +598,31 @@ test("a fold-out title is safe HTML, keeps code, and mentions nobody", () => {
   assert.ok(!/(^|[^\w`])@alice/.test(summary), summary);
 });
 
-test("minor risks and rare findings are left alone, but a major bug never is", () => {
+test("minor risks and most rare findings are left alone, but a major bug never is", () => {
   const f = (over) => ({ class: "risk", severity: "major", likelihood: "plausible", recommendation: "fix", rank: null, ...over });
   assert.equal(tierOf(f({})), "list", "a major risk stays");
   assert.equal(tierOf(f({ severity: "minor" })), "hardening");
   assert.equal(tierOf(f({ severity: "minor", rank: 1 })), "hardening", "even as a top pick");
   assert.equal(tierOf(f({ severity: "minor", recommendation: "decide" })), "hardening");
-  assert.equal(tierOf(f({ likelihood: "rare" })), "hardening");
+  assert.equal(tierOf(f({ likelihood: "rare" })), "list", "a rare major risk the checker says to fix stays");
+  assert.equal(tierOf(f({ likelihood: "rare", recommendation: "decide" })), "hardening");
+  assert.equal(tierOf(f({ likelihood: "theoretical" })), "hardening");
   assert.equal(tierOf(f({ class: "bug", severity: "minor", likelihood: "rare" })), "hardening");
   assert.equal(tierOf(f({ class: "bug", severity: "minor" })), "list", "a minor bug that really happens stays");
   assert.equal(tierOf(f({ class: "bug", likelihood: "rare" })), "list", "a rare major bug stays, because it turns the check red");
   assert.equal(tierOf(f({ class: "bug", likelihood: "rare", rank: 1 })), "post");
 });
 
-test("the loop breaker: rare cases never hold the merge, and from round 4 on only likely problems, major bugs and major security problems do", () => {
+test("the loop breaker: rare cases hold the merge only when major and worth fixing, and from round 4 on only likely problems, major bugs and major security problems do", () => {
   const f = (over) => ({ class: "risk", severity: "major", likelihood: "plausible", recommendation: "fix", rank: null, ...over });
   assert.equal(LATE_ROUND, 4);
-  // Rare or theoretical, in any round.
+  // Theoretical, or rare and not a major problem to fix, in any round.
   assert.deepEqual(placeFinding(f({ class: "bug", severity: "minor", likelihood: "rare" })), { tier: "hardening", left_alone: "rare" });
   assert.deepEqual(placeFinding(f({ likelihood: "theoretical", rank: 1 })), { tier: "hardening", left_alone: "rare" });
+  assert.deepEqual(placeFinding(f({ likelihood: "rare", recommendation: "decide" })), { tier: "hardening", left_alone: "rare" });
+  // A rare major problem the checker says to fix holds before the late rounds, and is left alone from then on.
+  assert.deepEqual(placeFinding(f({ likelihood: "rare" }), 3), { tier: "list" });
+  assert.deepEqual(placeFinding(f({ likelihood: "rare" }), 4), { tier: "hardening", left_alone: "late" });
   // A major bug, or a major security problem, holds the merge in every round, however unlikely.
   for (const round of [1, 4, 17]) {
     assert.deepEqual(placeFinding(f({ class: "bug", likelihood: "rare" }), round), { tier: "list" }, `major bug, round ${round}`);

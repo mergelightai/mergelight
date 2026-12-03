@@ -159,7 +159,11 @@ export function placeFinding(f: ModelFinding & { rank?: number | null }, round =
   // as for a costly fix: a person decides.
   if (mustHold(f)) return { tier: tier === "hardening" ? "decision" : tier };
   if (tier === "hardening") return { tier };
-  if (f.likelihood === "rare" || f.likelihood === "theoretical") return { tier: "hardening", left_alone: "rare" };
+  // A rare problem the checker rates major and says to fix still holds the merge before the late rounds.
+  // The checker often calls a real bug that only some users hit a rare risk rather than a bug: in the
+  // planted-bug replay, holding these took held bugs from 77% to 82% with about the same other findings.
+  const rareButMajor = f.likelihood === "rare" && f.severity === "major" && f.recommendation === "fix";
+  if ((f.likelihood === "rare" && !rareButMajor) || f.likelihood === "theoretical") return { tier: "hardening", left_alone: "rare" };
   if (round >= LATE_ROUND && f.likelihood !== "common") return { tier: "hardening", left_alone: "late" };
   return { tier };
 }
