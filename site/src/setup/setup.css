@@ -1,0 +1,50 @@
+/* The setup page's look: Hairline, the dashboard's look, so the two pages are one product. Its tokens,
+   Inter and the shadcn base come from the dashboard's stylesheet. Kept apart from ../index.css, the
+   landing page's look. */
+@import "../dashboard/dashboard.css";
+
+/* The Hairline tokens the setup page needs that the dashboard's stylesheet doesn't name yet, with the
+   dark values of the Hairline skill. */
+@theme {
+  --color-action-hover: #a2b9f8;          /* the main button on hover */
+  --color-edge-strong: rgb(255 255 255 / 0.09); /* inputs, outline buttons */
+  --color-line: rgb(255 255 255 / 0.05);  /* dividers between rows and under headers */
+  --color-hover: rgb(255 255 255 / 0.05); /* hover on rows and ghost buttons */
+  --color-track: rgb(255 255 255 / 0.07); /* an empty step, a loading block */
+  --color-track-strong: rgb(255 255 255 / 0.14); /* a step not reached yet */
+}
+
+/* The main button's faint top highlight, as on the dashboard's button. */
+@utility highlight {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28);
+}
+
+/* The branch list grows out of its trigger. */
+.setup-pop {
+  transform-origin: var(--radix-select-content-transform-origin);
+  animation: setup-pop 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@keyframes setup-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+/* A line of the workflow file that a choice on the card just changed, in a faint wash of the action colour. */
+.setup-fresh {
+  animation: setup-fresh 1100ms ease-out;
+}
+
+@keyframes setup-fresh {
+  from {
+    background-color: color-mix(in oklab, var(--color-action) 18%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .setup-pop {
+    animation: none;
+  }
+}

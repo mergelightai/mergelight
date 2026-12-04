@@ -8,8 +8,7 @@ import refreshFile from '../../../examples/mergelight-refresh.yml?raw';
 import approveFile from '../../../examples/mergelight-approve.yml?raw';
 import { hasCommentTrigger, withCommentTrigger } from './comment-trigger';
 import { OPENAI_PATH } from '../brandIcons';
-import Ambient from '../sections/Ambient';
-import { Check, GitHubIcon, SURFACE, WELL } from '../ui';
+import { Check, GitHubIcon } from '../ui';
 import type { ConnectLink } from './github';
 import { compareVersions, cleanUrl, finishSignIn, GitHubError, INSTALL_URL, onlyAi, onRef, OpenPrError, ScanLimitError, readConnectLink, readInstalled, rememberConnect, rememberRepo, reviewAppUrl, takeRememberedConnect, takeRememberedRepo, isPinned, mockClient, pinned, realClient, APPROVE_FILE, REFRESH_FILE, signInUrl, wakeTokenServer, withReviewer, WorkflowEditError, type CheckStatus, type ConnectCode, type GitHubClient, type Release, type Repo, type RepoDetails, type SetupPr, type WorkflowFile } from './github';
 import { AIS, aiName, anyLogin, checkerFor, connectsAfterMerge, defaultPicksChecker, isStandard, readsPlanLogin, runsOnBase, waitsForBase, LOGIN_INPUTS, LOGIN_SECRET, loginInputs, loginsFrom, loginsIn, passesLogin, passingAntigravity, readRoles, reviewerFixedBy, rolesFor, withInputs, withoutInputs, withRoles, type Ai, type Logins, type Roles } from './roles';
@@ -1161,18 +1160,17 @@ export default function Setup() {
   };
 
   return (
-    <div className="relative flex min-h-[100dvh] flex-col overflow-x-clip">
-      <Ambient />
-      <header className="relative mx-auto flex h-16 w-full max-w-5xl items-center justify-between px-4 sm:px-8">
-        <a href="/" className="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight">
-          <img src="/logo.png" alt="" width={24} height={24} className="size-6 rounded-md" />
+    <div className="relative flex min-h-[100dvh] flex-col overflow-x-clip bg-panel text-ink">
+      <header className="flex items-center justify-between gap-4 px-5 py-5 sm:px-6">
+        <a href="/" className="flex items-center gap-2.5 text-[15px] font-semibold tracking-[-0.01em] text-ink">
+          <img src="/logo.png" alt="" width={28} height={28} className="size-7 rounded-lg" />
           Mergelight
         </a>
         {/* The orb at the end only lights up once reviews are really on. */}
         <Rail at={view === 'live' && shownPr && !merged ? 3 : RAIL[view]} />
       </header>
 
-      <main className="flex flex-1 justify-center px-4 pb-16 pt-[6vh] sm:pt-[9vh]">
+      <main className="flex flex-1 justify-center px-4 pb-16 pt-[4vh] sm:px-5 sm:pt-[8vh]">
         <div className="relative flex w-full items-start justify-center">
           <motion.div layout="position" transition={SPRING} className="z-10 w-full max-w-[460px] shrink-0">
             <Stage viewKey={view} direction={direction}>
@@ -1198,8 +1196,8 @@ export default function Setup() {
                 </div>
               )}
             </Stage>
-            <p className="mt-6 flex items-center justify-center gap-1.5 text-center text-[13px] text-faint">
-              <LockIcon className="size-3.5 shrink-0" />
+            <p className="px-6 pt-3.5 text-center text-[13px] leading-relaxed text-ink-4">
+              <LockIcon className="mb-[3px] mr-2 inline size-3.5 align-middle" />
               Your code and AI login never touch Mergelight.
             </p>
           </motion.div>
@@ -1272,7 +1270,7 @@ function Stage({ viewKey, direction, children }: { viewKey: string; direction: n
   }, []);
 
   return (
-    <motion.div className={`${SURFACE} overflow-hidden`} animate={{ height }} transition={reduce ? { duration: 0 } : SPRING} initial={false}>
+    <motion.div className="overflow-hidden rounded-[16px] bg-shell hairline" animate={{ height }} transition={reduce ? { duration: 0 } : SPRING} initial={false}>
       <div ref={inner}>
         <AnimatePresence mode="wait" initial={false} custom={direction}>
           <motion.div
@@ -1297,31 +1295,19 @@ function Stage({ viewKey, direction, children }: { viewKey: string; direction: n
   );
 }
 
-/** Progress as a thread that lights up on its way to the mint orb from the logo. */
+/** Progress as four short bars and a mono caption. The step you're on is "now", in the action colour, and all four turn green once reviews are on. */
 function Rail({ at }: { at: number }) {
-  const reduce = useReducedMotion();
-  const stops = [0, 1, 2, 3, 4];
+  const done = at >= 4;
   return (
-    <div role="img" aria-label={at >= 4 ? 'All done' : `Step ${at + 1} of 4`} className="relative flex w-[132px] items-center justify-between">
-      <span className="absolute inset-x-1 top-1/2 h-px -translate-y-1/2 bg-white/10" />
-      <motion.span
-        className="absolute left-1 top-1/2 h-px w-[calc(100%-8px)] origin-left -translate-y-1/2 bg-gradient-to-r from-lilac to-mint"
-        initial={false}
-        animate={{ scaleX: at / 4 }}
-        transition={reduce ? { duration: 0 } : SPRING}
-      />
-      {stops.map((i) => {
-        const last = i === 4;
-        const reached = i <= at;
-        return (
-          <span
-            key={i}
-            className={`relative rounded-full transition-colors duration-300 ${last ? 'size-2.5' : 'size-1.5'} ${
-              reached ? (last ? 'bg-mint shadow-[0_0_14px_3px_rgb(63_232_184/0.55)]' : 'bg-lilac') : 'bg-[#2a2833]'
-            }`}
-          />
-        );
-      })}
+    <div role="img" aria-label={done ? 'All done' : `Step ${at + 1} of 4`} className="flex items-center gap-3">
+      <span aria-hidden="true" className="hidden font-mono text-[11px] uppercase tracking-[0.1em] text-ink-4 sm:inline">
+        {done ? 'Done' : `Step ${at + 1} of 4`}
+      </span>
+      <span className="flex items-center gap-1">
+        {[0, 1, 2, 3].map((i) => (
+          <span key={i} className={`h-[3px] w-5 rounded-full transition-colors duration-300 ${done ? 'bg-safe' : i < at ? 'bg-ink-3' : i === at ? 'bg-action' : 'bg-track-strong'}`} />
+        ))}
+      </span>
     </div>
   );
 }
@@ -1329,15 +1315,15 @@ function Rail({ at }: { at: number }) {
 function Heading({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
   return (
     <div>
-      <h1 className="text-[26px] font-semibold leading-[1.15] tracking-[-0.025em] [text-wrap:balance]">{title}</h1>
-      {sub && <p className="mt-2 text-[15px] leading-relaxed text-muted [text-wrap:pretty]">{sub}</p>}
+      <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink [text-wrap:balance]">{title}</h1>
+      {sub && <p className="mt-2 text-[15px] leading-relaxed text-ink-3 [text-wrap:pretty]">{sub}</p>}
     </div>
   );
 }
 
 function BackButton({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="-ml-1.5 mb-4 flex h-8 items-center gap-1 rounded-lg pl-1 pr-2.5 text-[13px] text-faint transition-colors hover:bg-white/[0.05] hover:text-muted active:scale-[0.97]">
+    <button type="button" onClick={onClick} className="-ml-2 mb-4 flex h-8 items-center gap-1 rounded-[8px] pl-1.5 pr-2.5 text-[13px] text-ink-3 outline-hidden transition-colors hover:bg-hover hover:text-ink focus-visible:ring-3 focus-visible:ring-action/30">
       <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="size-4">
         <path d="m10 4-4 4 4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
@@ -1346,8 +1332,30 @@ function BackButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-const BUTTON = 'flex h-12 w-full items-center justify-center gap-2 rounded-full text-[15px] font-medium transition-[background-color,transform] duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lilac';
-const PRIMARY = `${BUTTON} bg-fg text-ink hover:bg-white`;
+/* ---------- The look ---------- */
+// Hairline, the dashboard's look: tokens only, from setup.css. Corners shrink as things get smaller: the card 16px, an
+// inset panel 10px, a button 8px, a segment 7px, a code chip 5px. The action colour is for the one main button of a
+// step and for focus rings, never for links or decoration.
+
+const BUTTON = 'flex h-11 w-full items-center justify-center gap-2.5 rounded-[8px] text-[15px] font-medium outline-hidden transition-colors duration-150 focus-visible:ring-3 focus-visible:ring-action/30';
+/** The one main action of a step, full width, as on the dashboard's sign-in card. */
+const PRIMARY = `${BUTTON} bg-action text-action-ink highlight hover:bg-action-hover`;
+/** A second action under the main one: an outline button. */
+const SECONDARY = `${BUTTON} bg-panel text-ink shadow-[inset_0_0_0_1px_var(--color-edge-strong)] hover:bg-strip`;
+/** A small outline button in a line: View files, Change, Connect. */
+const SMALL = 'h-8 shrink-0 rounded-[8px] bg-panel px-2.5 text-[13px] font-medium text-ink shadow-[inset_0_0_0_1px_var(--color-edge-strong)] outline-hidden transition-colors duration-100 hover:bg-strip focus-visible:ring-3 focus-visible:ring-action/30 aria-expanded:bg-strip disabled:pointer-events-none disabled:opacity-50';
+/** A ghost button inside an inset panel, such as Copy. */
+const GHOST = 'shrink-0 rounded-[7px] px-2.5 py-1.5 text-[13px] text-ink-3 outline-hidden transition-colors duration-100 hover:bg-hover hover:text-ink focus-visible:ring-3 focus-visible:ring-action/30';
+/** A link to another page, on its own line, with the arrow: ink with a quiet underline. */
+const LINK = 'flex w-fit items-center gap-1 text-[13.5px] font-medium text-ink underline decoration-ink/25 underline-offset-4 transition-colors hover:decoration-ink';
+/** A link inside a sentence. */
+const INLINE_LINK = 'text-ink underline decoration-ink/25 underline-offset-4 transition-colors hover:decoration-ink';
+/** A panel set into the card: the facts, the waiting line, Your AI, a command to copy. */
+const INSET = 'rounded-[10px] bg-panel hairline';
+/** A bit of code in a sentence. */
+const CODE = 'rounded-[5px] bg-strip px-1.5 py-0.5 font-mono text-[12px] text-ink-2';
+/** A bit of code in a sentence that copies itself. */
+const CHIP = `${CODE} outline-hidden transition-colors hover:text-ink focus-visible:ring-3 focus-visible:ring-action/30`;
 
 function External({ className = 'size-3.5' }: { className?: string }) {
   return (
@@ -1376,16 +1384,16 @@ function InfoIcon({ className = 'size-3.5' }: { className?: string }) {
   );
 }
 
-/** A small live status, with a gentle pulse only while something is actually happening. */
-function Pulse({ tone = 'lilac', still = false, children }: { tone?: 'lilac' | 'mint' | 'risk' | 'bug'; still?: boolean; children: ReactNode }) {
-  const dot = { lilac: 'bg-lilac', mint: 'bg-mint', risk: 'bg-risk', bug: 'bg-bug' }[tone];
+/** A small live status: a 7px dot in a status tone, with a gentle pulse only while something is actually happening. */
+function Pulse({ tone = 'now', still = false, children }: { tone?: 'now' | 'safe' | 'human' | 'blocked'; still?: boolean; children: ReactNode }) {
+  const dot = { now: 'bg-action', safe: 'bg-safe', human: 'bg-human', blocked: 'bg-blocked' }[tone];
   return (
-    <span className="flex items-center gap-2.5">
-      <span className="relative flex size-2 shrink-0">
-        {!still && <span className={`absolute inset-0 animate-ping rounded-full opacity-60 motion-reduce:hidden ${dot}`} />}
-        <span className={`relative size-2 rounded-full ${dot}`} />
+    <span className="flex items-start gap-2.5">
+      <span className="relative mt-[7px] flex size-[7px] shrink-0">
+        {!still && <span className={`absolute inset-0 animate-ping rounded-full opacity-50 motion-reduce:hidden ${dot}`} />}
+        <span className={`relative size-[7px] rounded-full ${dot}`} />
       </span>
-      <span className="min-w-0 text-[14px] text-muted">{children}</span>
+      <span className="min-w-0 text-[14px] leading-relaxed text-ink-2">{children}</span>
     </span>
   );
 }
@@ -1403,17 +1411,17 @@ function Spinner({ className = 'size-[18px]' }: { className?: string }) {
 
 function Welcome({ failed, requested }: { failed: boolean; requested: boolean }) {
   return (
-    <div className="py-2 text-center">
-      <img src="/logo-animated.svg" alt="" width={84} height={84} className="mx-auto size-[84px] rounded-[20px] shadow-[0_0_0_1px_rgb(255_255_255/0.08),0_14px_40px_-12px_rgb(0_0_0/0.8)]" />
-      <h1 className="mt-5 text-[32px] font-semibold leading-[1.1] tracking-[-0.03em]">{requested ? 'Request sent' : 'Turn on Mergelight'}</h1>
-      <p className="mx-auto mt-3 max-w-[320px] text-[15px] leading-relaxed text-muted [text-wrap:pretty]">
+    <div className="pt-1 text-center">
+      <img src="/logo-animated.svg" alt="" width={72} height={72} className="mx-auto size-[72px] rounded-[18px] shadow-[0_0_0_1px_rgb(255_255_255/0.08),0_14px_40px_-12px_rgb(0_0_0/0.8)]" />
+      <h1 className="mt-5 text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink">{requested ? 'Request sent' : 'Turn on Mergelight'}</h1>
+      <p className="mx-auto mt-2.5 max-w-[320px] text-[15px] leading-relaxed text-ink-3 [text-wrap:pretty]">
         {requested
           ? 'An owner of your org has to approve Mergelight, and GitHub has emailed them. Once they have, come back here to finish.'
           : 'Real code review on the AI plan you already pay for. Three quick steps, nothing to install.'}
       </p>
-      {failed && <p className="mt-4 text-[13px] text-risk">GitHub sign-in didn't work. Please try again.</p>}
+      {failed && <p className="mt-4 text-[13px] text-human-ink">GitHub sign-in didn't work. Please try again.</p>}
       {requested ? (
-        <a href={signInUrl()} className="mt-6 inline-flex text-[13px] text-muted transition-colors hover:text-fg">
+        <a href={signInUrl()} className="mt-6 inline-flex text-[13px] text-ink-3 transition-colors hover:text-ink">
           Already approved? Continue with GitHub
         </a>
       ) : (
@@ -1434,16 +1442,18 @@ function SettlingStep() {
   }, []);
   return (
     <div role="status" aria-label="Loading">
-      <span className="block h-7 w-3/5 animate-pulse rounded-lg bg-white/[0.06]" />
-      <span className="mt-3 block h-4 w-4/5 animate-pulse rounded bg-white/[0.05]" style={{ animationDelay: '90ms' }} />
-      <div className="mt-6 space-y-3">
+      <span className="block h-7 w-3/5 animate-pulse rounded-[7px] bg-track" />
+      <span className="mt-3 block h-4 w-4/5 animate-pulse rounded-[5px] bg-track" style={{ animationDelay: '90ms' }} />
+      <div className={`${INSET} mt-6 divide-y divide-line`}>
         {[0, 1, 2].map((i) => (
-          <span key={i} className="block h-5 animate-pulse rounded bg-white/[0.05]" style={{ width: `${86 - i * 14}%`, animationDelay: `${(i + 2) * 90}ms` }} />
+          <span key={i} className="flex h-12 items-center px-4">
+            <span className="block h-4 animate-pulse rounded-[5px] bg-track" style={{ width: `${86 - i * 14}%`, animationDelay: `${(i + 2) * 90}ms` }} />
+          </span>
         ))}
       </div>
-      <span className="mt-6 block h-12 animate-pulse rounded-full bg-white/[0.06]" style={{ animationDelay: '450ms' }} />
+      <span className="mt-5 block h-11 animate-pulse rounded-[8px] bg-track" style={{ animationDelay: '450ms' }} />
       {slow && (
-        <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }} className="mt-3 text-center text-[13px] text-muted">
+        <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }} className="mt-3 text-center text-[13px] text-ink-3">
           This can take up to a minute.
         </motion.p>
       )}
@@ -1495,7 +1505,7 @@ function RepoStep({ repos, onChoose, failed, missing }: { repos: Repo[] | null; 
       <Heading title="Which repo should we review?" />
       {repos && repos.length > 6 && (
         <div className="relative mt-5">
-          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint">
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-ink-4">
             <circle cx="7" cy="7" r="4.25" stroke="currentColor" strokeWidth="1.5" />
             <path d="m10.5 10.5 3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
           </svg>
@@ -1516,17 +1526,17 @@ function RepoStep({ repos, onChoose, failed, missing }: { repos: Repo[] | null; 
             }}
             placeholder="Search repos"
             aria-label="Search repos"
-            className="h-11 w-full rounded-xl bg-black/25 pl-10 pr-3.5 text-[15px] text-fg shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)] outline-none transition-shadow placeholder:text-faint focus:shadow-[inset_0_0_0_1.5px_rgb(184_156_255/0.7)]"
+            className="h-10 w-full rounded-[8px] bg-panel pl-10 pr-3.5 text-[16px] text-ink shadow-[inset_0_0_0_1px_var(--color-edge-strong)] outline-hidden transition-shadow placeholder:text-ink-4 focus-visible:ring-3 focus-visible:ring-action/30 md:text-[14px]"
           />
         </div>
       )}
 
-      <div role="listbox" aria-label="Your repos" className="-mx-2 mt-4 max-h-[320px] overflow-y-auto overscroll-contain">
+      <div role="listbox" aria-label="Your repos" className={`${INSET} mt-4 max-h-[336px] divide-y divide-line overflow-y-auto overscroll-contain`}>
         {!repos &&
           [0, 1, 2].map((i) => (
-            <div key={i} className="flex h-14 items-center gap-3 px-2">
-              <span className="size-8 animate-pulse rounded-lg bg-white/[0.06]" />
-              <span className="h-3 w-40 animate-pulse rounded bg-white/[0.06]" style={{ animationDelay: `${i * 90}ms` }} />
+            <div key={i} className="flex h-14 items-center gap-3 px-3">
+              <span className="size-7 animate-pulse rounded-[7px] bg-track" />
+              <span className="h-3 w-40 animate-pulse rounded-[5px] bg-track" style={{ animationDelay: `${i * 90}ms` }} />
             </div>
           ))}
         {list.map((r, i) => (
@@ -1537,25 +1547,26 @@ function RepoStep({ repos, onChoose, failed, missing }: { repos: Repo[] | null; 
             aria-selected={i === active}
             onClick={() => onChoose(r)}
             onMouseEnter={() => setActive(i)}
-            className={`group flex h-14 w-full items-center gap-3 rounded-xl px-2 text-left transition-[background-color,transform] duration-100 active:scale-[0.985] ${i === active ? 'bg-white/[0.05]' : ''}`}
+            onFocus={() => setActive(i)}
+            className={`group flex h-14 w-full items-center gap-3 px-3 text-left outline-hidden transition-colors duration-100 focus-visible:bg-hover focus-visible:shadow-[inset_0_0_0_2px_color-mix(in_oklab,var(--color-action)_45%,transparent)] ${i === active ? 'bg-hover' : ''}`}
           >
-            <img src={r.avatarUrl} alt="" width={32} height={32} className="size-8 rounded-lg bg-white/[0.06]" />
+            <img src={r.avatarUrl} alt="" width={28} height={28} className="size-7 rounded-[7px] bg-strip hairline" />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[15px] font-medium leading-tight text-fg">{r.fullName.split('/')[1]}</span>
-              <span className="mt-0.5 block truncate text-[12.5px] leading-tight text-faint">{r.account}</span>
+              <span className="block truncate text-[14px] font-medium leading-tight text-ink">{r.fullName.split('/')[1]}</span>
+              <span className="mt-1 block truncate text-[13px] leading-tight text-ink-4">{r.account}</span>
             </span>
-            {r.isPrivate && <LockIcon className="size-3.5 shrink-0 text-faint" />}
-            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className={`size-4 shrink-0 text-faint transition-opacity ${i === active ? 'opacity-100' : 'opacity-0'}`}>
+            {r.isPrivate && <LockIcon className="size-3.5 shrink-0 text-ink-4" />}
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className={`size-4 shrink-0 text-ink-3 transition-opacity ${i === active ? 'opacity-100' : 'opacity-0'}`}>
               <path d="m6 4 4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
         ))}
-        {repos && list.length === 0 && <p className="px-2 py-6 text-center text-[14px] text-faint">No repos match that.</p>}
+        {repos && list.length === 0 && <p className="px-4 py-8 text-center text-[13.5px] text-ink-3">No repos match that.</p>}
       </div>
 
       {/* Same tab: GitHub sends them back here after an install, and after a change because the app has "Redirect on update" on. */}
       {repos && (
-        <a href={INSTALL_URL} className="mt-3 flex items-center justify-center gap-1 text-[13px] text-muted transition-colors hover:text-fg">
+        <a href={INSTALL_URL} className="mt-3 flex items-center justify-center gap-1 text-[13px] text-ink-3 transition-colors hover:text-ink">
           Don't see your repo? Add it on GitHub
         </a>
       )}
@@ -1566,8 +1577,8 @@ function RepoStep({ repos, onChoose, failed, missing }: { repos: Repo[] | null; 
 /** `tall` lines the icon up with a first line that holds a control. */
 function Fact({ icon, center = false, tall = false, children }: { icon: ReactNode; center?: boolean; tall?: boolean; children: ReactNode }) {
   return (
-    <li className={`flex gap-3 py-3 text-[14.5px] leading-[1.45] text-muted ${center ? 'items-center' : 'items-start'}`}>
-      <span className={`grid size-[18px] shrink-0 place-items-center text-lilac ${center ? '' : tall ? 'mt-[7px]' : 'mt-[2px]'}`}>{icon}</span>
+    <li className={`flex gap-3 px-4 py-3 text-[14px] leading-[1.5] text-ink-2 ${center ? 'items-center' : 'items-start'}`}>
+      <span className={`grid size-[18px] shrink-0 place-items-center text-ink-4 ${center ? '' : tall ? 'mt-[7px]' : 'mt-[2px]'}`}>{icon}</span>
       <span className="min-w-0 flex-1">{children}</span>
     </li>
   );
@@ -1580,24 +1591,25 @@ function Fact({ icon, center = false, tall = false, children }: { icon: ReactNod
 function Choices<T extends string>({ label, options, value, onChange, top = 'mt-5' }: { label: string; options: { id: T; title: string; note?: string; disabled?: boolean; icon?: { path: string; color: string } }[]; value: T; onChange: (v: T) => void; top?: string }) {
   const three = options.length > 2;
   return (
-    <div role="radiogroup" aria-label={label} className={`${top} grid gap-2 ${three ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2'}`}>
+    <div role="radiogroup" aria-label={label} className={`${top} grid gap-1 rounded-[10px] bg-well p-1 hairline ${three ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2'}`}>
       {options.map((o) => {
         const on = value === o.id;
         return (
           <label
             key={o.id}
-            className={`flex flex-col justify-center rounded-2xl p-3.5 transition-[background-color,box-shadow,transform] duration-150 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-lilac ${o.disabled ? 'cursor-not-allowed opacity-40' : 'cursor-pointer active:scale-[0.98]'} ${on ? 'bg-white/[0.07] shadow-[inset_0_0_0_1.5px_rgb(184_156_255/0.75)]' : 'bg-white/[0.025] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)] hover:bg-white/[0.05]'}`}
+            className={`relative flex flex-col justify-start rounded-[7px] py-2.5 pl-3 pr-7 transition-colors duration-150 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-action/30 has-[:focus-visible]:outline-hidden ${o.disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} ${on ? 'bg-panel shadow-[inset_0_0_0_1px_var(--color-edge-strong)]' : o.disabled ? '' : 'hover:bg-hover'}`}
           >
             <input type="radio" name={label} className="sr-only" checked={on} disabled={o.disabled} onChange={() => onChange(o.id)} />
+            {on && <Check className="absolute right-2.5 top-3 size-3.5 text-ink-2" />}
             <span className={`flex items-center gap-2.5 ${three ? 'sm:flex-col sm:items-start sm:gap-2' : ''}`}>
               {o.icon && (
-                <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 shrink-0" fill={o.icon.color} fillRule="evenodd">
+                <svg data-logo viewBox="0 0 24 24" aria-hidden="true" className="size-5 shrink-0" fill={o.icon.color} fillRule="evenodd">
                   <path d={o.icon.path} />
                 </svg>
               )}
-              <span className="block text-[14.5px] font-medium text-fg">{o.title}</span>
+              <span className={`block text-[14px] font-medium ${on ? 'text-ink' : 'text-ink-2'}`}>{o.title}</span>
             </span>
-            {o.note && <span className="mt-1 block text-[12.5px] leading-snug text-muted [text-wrap:pretty]">{o.note}</span>}
+            {o.note && <span className="mt-1 block text-[12.5px] leading-snug text-ink-3 [text-wrap:pretty]">{o.note}</span>}
           </label>
         );
       })}
@@ -1608,13 +1620,13 @@ function Choices<T extends string>({ label, options, value, onChange, top = 'mt-
 /** One thing or the other, with a pill that slides between them. Real radio buttons, for the same reason as above. */
 function Segment<T extends string>({ label, options, value, onChange }: { label: string; options: { id: T; title: string }[]; value: T; onChange: (v: T) => void }) {
   return (
-    <div role="radiogroup" aria-label={label} className="mt-5 flex rounded-xl bg-black/25 p-1 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
+    <div role="radiogroup" aria-label={label} className="mt-5 flex rounded-[10px] bg-well p-1 hairline">
       {options.map((o) => {
         const on = value === o.id;
         return (
-          <label key={o.id} className={`relative flex h-9 flex-1 cursor-pointer items-center justify-center rounded-lg text-[14px] font-medium transition-colors duration-150 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-lilac ${on ? 'text-fg' : 'text-muted hover:text-fg'}`}>
+          <label key={o.id} className={`relative flex h-8 flex-1 cursor-pointer items-center justify-center rounded-[7px] text-[14px] transition-colors duration-150 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-action/30 has-[:focus-visible]:outline-hidden ${on ? 'text-ink' : 'text-ink-3 hover:text-ink-2'}`}>
             <input type="radio" name={label} className="sr-only" checked={on} onChange={() => onChange(o.id)} />
-            {on && <motion.span layoutId={`${label} pill`} transition={{ type: 'spring', bounce: 0, duration: 0.28 }} className="absolute inset-0 rounded-lg bg-white/[0.1] shadow-[0_0_0_1px_rgb(255_255_255/0.06)]" />}
+            {on && <motion.span layoutId={`${label} pill`} transition={{ type: 'spring', bounce: 0, duration: 0.28 }} className="absolute inset-0 rounded-[7px] bg-panel hairline" />}
             <span className="relative">{o.title}</span>
           </label>
         );
@@ -1676,7 +1688,7 @@ function AddStep(props: {
       <div>
         <BackButton onClick={onBack} />
         <Heading title={`Update Mergelight on ${name}`} sub={`It's pinned to ${details.installed?.version ?? 'an older version'}, and ${update.tag} is out.`} />
-        <ul className="mt-3 divide-y divide-white/[0.06]">
+        <ul className={`${INSET} mt-5 divide-y divide-line`}>
           <Fact icon={<Check className="size-4" />}>Moves the pin to the exact commit of {update.tag}</Fact>
           <Fact icon={<Check className="size-4" />}>
             {comments === 'adds'
@@ -1689,7 +1701,7 @@ function AddStep(props: {
             <Fact icon={<InfoIcon className="size-4" />}>
               <span className="[text-wrap:pretty]">
                 Your workflow was changed by hand, so answering the findings in a comment needs its trigger added by hand too.{' '}
-                <a href={EXAMPLE_WORKFLOW} target="_blank" rel="noreferrer" className="text-lilac underline-offset-4 hover:underline">
+                <a href={EXAMPLE_WORKFLOW} target="_blank" rel="noreferrer" className={INLINE_LINK}>
                   See the lines
                 </a>
               </span>
@@ -1702,7 +1714,7 @@ function AddStep(props: {
                 type="button"
                 aria-expanded={fileOpen}
                 onClick={onToggleFile}
-                className={`h-8 shrink-0 rounded-lg px-2.5 text-[13px] font-medium text-fg outline-none transition-[background-color,transform] duration-100 hover:bg-white/[0.11] focus-visible:ring-2 focus-visible:ring-lilac active:scale-[0.97] ${fileOpen ? 'bg-white/[0.11]' : 'bg-white/[0.07]'}`}
+                className={SMALL}
               >
                 {fileOpen ? (fileCount > 1 ? 'Hide files' : 'Hide file') : fileCount > 1 ? 'View files' : 'View file'}
               </button>
@@ -1714,19 +1726,19 @@ function AddStep(props: {
           {adding && <Spinner />}
           {adding ? 'Opening your PR...' : `Update to ${update.tag}`}
         </button>
-        <a href={`https://github.com/mergelightai/mergelight/releases/tag/${update.tag}`} target="_blank" rel="noreferrer" className="mt-4 flex items-center justify-center gap-1 text-[13px] text-muted transition-colors hover:text-fg">
+        <a href={`https://github.com/mergelightai/mergelight/releases/tag/${update.tag}`} target="_blank" rel="noreferrer" className="mt-4 flex items-center justify-center gap-1 text-[13px] text-ink-3 transition-colors hover:text-ink">
           What's new in {update.tag} <External />
         </a>
         {failed && (
-          <div role="alert" className="mt-4 text-center text-[13px] leading-relaxed text-muted">
+          <div role="alert" className="mt-4 text-center text-[13px] leading-relaxed text-ink-3">
             <p>{failed === 'open' && blockedBy ? `PR #${blockedBy.number} changes your Mergelight workflow already. Merge or close it first, then update.` : failed === 'scan' ? SCAN_NOTE : failed === 'no-step' ? 'The workflow on your open PR has no Mergelight step, so nothing was changed.' : failed === 'refused' ? "GitHub didn't let us open the PR. Your install may need to approve the access." : "That didn't work. Please try again."}</p>
             {failed === 'open' && blockedBy && (
-              <a href={blockedBy.url} target="_blank" rel="noreferrer" className="mx-auto mt-1.5 flex w-fit items-center gap-1 text-lilac transition-colors hover:text-fg">
+              <a href={blockedBy.url} target="_blank" rel="noreferrer" className={`${LINK} mx-auto mt-1.5`}>
                 Open PR #{blockedBy.number} <External />
               </a>
             )}
             {failed === 'refused' && (
-              <a href={repo.accessUrl} target="_blank" rel="noreferrer" className="mx-auto mt-1.5 flex w-fit items-center gap-1 text-lilac transition-colors hover:text-fg">
+              <a href={repo.accessUrl} target="_blank" rel="noreferrer" className={`${LINK} mx-auto mt-1.5`}>
                 Approve on GitHub <External />
               </a>
             )}
@@ -1751,9 +1763,11 @@ function AddStep(props: {
       <Heading title={`Add Mergelight to ${name}`} sub={sub} />
 
       {!details ? (
-        <div className="mt-5 space-y-3" aria-hidden="true">
+        <div className={`${INSET} mt-5 divide-y divide-line`} aria-hidden="true">
           {[0, 1, 2].map((i) => (
-            <span key={i} className="block h-5 animate-pulse rounded bg-white/[0.05]" style={{ width: `${86 - i * 14}%`, animationDelay: `${i * 90}ms` }} />
+            <span key={i} className="flex h-12 items-center px-4">
+              <span className="block h-4 animate-pulse rounded-[5px] bg-track" style={{ width: `${86 - i * 14}%`, animationDelay: `${i * 90}ms` }} />
+            </span>
           ))}
         </div>
       ) : (
@@ -1769,11 +1783,11 @@ function AddStep(props: {
               ]}
             />
           )}
-          <ul className="mt-3 divide-y divide-white/[0.06]">
+          <ul className={`${INSET} mt-3 divide-y divide-line`}>
             {!already && scope === 'new' && (
               <>
                 <Fact center icon={<Check className="size-4" />}>
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">Reviews PRs into {picker}</span>
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">Reviews PRs into {picker}</span>
                 </Fact>
                 {mergedInto && (
                   <Fact icon={<Check className="size-4" />}>
@@ -1793,9 +1807,9 @@ function AddStep(props: {
             )}
             {!already && (
               <Fact center={!pickFileBranch} tall={pickFileBranch} icon={<LockIcon className="size-4" />}>
-                <span className="flex items-center justify-between gap-3">
+                <span className={`flex items-center justify-between gap-3 ${pickFileBranch ? 'flex-wrap gap-y-2' : ''}`}>
                   {pickFileBranch ? (
-                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">Opens a PR into {picker}</span>
+                    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">Opens a PR into {picker}</span>
                   ) : (
                     <span className="[text-wrap:pretty]">{fileCount > 1 ? `Needs ${countWord(fileCount)} small files to run. We open a PR with them, and you decide whether to merge.` : 'Needs one small file to run. We open a PR with it, and you decide whether to merge.'}</span>
                   )}
@@ -1803,7 +1817,7 @@ function AddStep(props: {
                     type="button"
                     aria-expanded={fileOpen}
                     onClick={onToggleFile}
-                    className={`h-8 shrink-0 rounded-lg px-2.5 text-[13px] font-medium text-fg outline-none transition-[background-color,transform] duration-100 hover:bg-white/[0.11] focus-visible:ring-2 focus-visible:ring-lilac active:scale-[0.97] ${fileOpen ? 'bg-white/[0.11]' : 'bg-white/[0.07]'}`}
+                    className={SMALL}
                   >
                     {fileOpen ? (fileCount > 1 ? 'Hide files' : 'Hide file') : fileCount > 1 ? 'View files' : 'View file'}
                   </button>
@@ -1833,15 +1847,15 @@ function AddStep(props: {
             {adding ? 'Opening your PR...' : `Add to ${name}`}
           </button>
           {failed && (
-            <div role="alert" className="mt-4 text-center text-[13px] leading-relaxed text-muted">
+            <div role="alert" className="mt-4 text-center text-[13px] leading-relaxed text-ink-3">
               <p>{failed === 'scan' ? SCAN_NOTE : failed === 'refused' ? "GitHub didn't let us open the PR. Your install may need to approve the access." : "That didn't work. Please try again."}</p>
               <p className="mt-1.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
                 {failed === 'refused' && (
-                  <a href={repo.accessUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-lilac transition-colors hover:text-fg">
+                  <a href={repo.accessUrl} target="_blank" rel="noreferrer" className={LINK}>
                     Approve on GitHub <External />
                   </a>
                 )}
-                <a href={fileUrl} target="_blank" rel="noreferrer" onClick={onByHand} className="flex items-center gap-1 text-lilac transition-colors hover:text-fg">
+                <a href={fileUrl} target="_blank" rel="noreferrer" onClick={onByHand} className={LINK}>
                   Add the file yourself <External />
                 </a>
               </p>
@@ -1856,26 +1870,26 @@ function AddStep(props: {
 function BranchPicker({ branches, value, suggested, onChange }: { branches: string[]; value: string; suggested: string; onChange: (v: string) => void }) {
   return (
     <Select.Root value={value} onValueChange={onChange}>
-      <Select.Trigger aria-label="Branch to review" className="inline-flex h-8 max-w-full items-center gap-1 rounded-lg bg-white/[0.07] pl-2.5 pr-1.5 text-[14px] font-medium text-fg outline-none transition-colors hover:bg-white/[0.11] focus-visible:ring-2 focus-visible:ring-lilac data-[state=open]:bg-white/[0.11]">
+      <Select.Trigger aria-label="Branch to review" className="inline-flex h-8 max-w-full items-center gap-1 rounded-[8px] bg-panel pl-2.5 pr-1.5 font-mono text-[13px] text-ink shadow-[inset_0_0_0_1px_var(--color-edge-strong)] outline-hidden transition-colors hover:bg-strip focus-visible:ring-3 focus-visible:ring-action/30 data-[state=open]:bg-strip">
         <span className="truncate">
           <Select.Value />
         </span>
         <Select.Icon asChild>
-          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="size-4 shrink-0 text-muted">
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="size-4 shrink-0 text-ink-4">
             <path d="m4.5 6.5 3.5 3.5 3.5-3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </Select.Icon>
       </Select.Trigger>
       <Select.Portal>
-        <Select.Content position="popper" sideOffset={6} align="start" className="setup-pop z-50 max-h-[280px] min-w-[220px] overflow-hidden rounded-2xl bg-[#1b1923]/90 p-1 shadow-[0_0_0_1px_rgb(255_255_255/0.1),0_18px_50px_-12px_rgb(0_0_0/0.8)] backdrop-blur-xl">
+        <Select.Content position="popper" sideOffset={6} align="start" className="setup-pop menu-rim z-50 max-h-[280px] min-w-[220px] overflow-hidden rounded-[12px] p-1">
           <Select.Viewport>
             {branches.map((b) => (
-              <Select.Item key={b} value={b} className="flex h-9 cursor-pointer select-none items-center justify-between gap-4 rounded-xl px-3 text-[14px] text-muted outline-none data-[highlighted]:bg-white/[0.08] data-[highlighted]:text-fg data-[state=checked]:text-fg">
+              <Select.Item key={b} value={b} className="flex h-9 cursor-pointer select-none items-center justify-between gap-4 rounded-[7px] px-2.5 font-mono text-[13px] text-ink-2 outline-hidden data-[highlighted]:bg-hover data-[highlighted]:text-ink data-[state=checked]:text-ink">
                 <Select.ItemText>{b}</Select.ItemText>
                 <span className="flex items-center gap-2">
-                  {b === suggested && <span className="text-[12px] text-faint">Most PRs</span>}
+                  {b === suggested && <span className="font-sans text-[12px] text-ink-4">Most PRs</span>}
                   <Select.ItemIndicator>
-                    <Check className="size-3.5 text-mint" />
+                    <Check className="size-3.5 text-ink-3" />
                   </Select.ItemIndicator>
                 </span>
               </Select.Item>
@@ -1890,22 +1904,22 @@ function BranchPicker({ branches, value, suggested, onChange }: { branches: stri
 /** Colors one line of the workflow file. The file is small and regular, so a parser would be overkill. */
 function YamlLine({ text }: { text: string }) {
   const [, indent, rest] = text.match(/^(\s*)(.*)$/)!;
-  if (rest!.startsWith('#')) return <>{indent}<span className="text-faint">{rest}</span></>;
+  if (rest!.startsWith('#')) return <>{indent}<span className="text-ink-4">{rest}</span></>;
   const [, code, comment] = rest!.match(/^(.*?)(\s#\s.*)?$/)!;
   const [, dash, key, value] = code!.match(/^(- )?([\w-]+:)(\s.*)?$/) ?? [];
   const parts = (value ?? (key ? '' : code!)).split(/(\$\{\{.*?\}\})/);
   return (
     <>
       {indent}
-      {dash && <span className="text-faint">{dash}</span>}
-      {key && <span className="text-lilac">{key}</span>}
+      {dash && <span className="text-ink-4">{dash}</span>}
+      {key && <span className="text-ink-3">{key}</span>}
       {parts.map((part, i) => (
-        <span key={i} className={i % 2 ? 'text-mint' : key ? 'text-fg' : 'text-muted'}>
+        <span key={i} className={i % 2 ? 'text-action' : key ? 'text-ink' : 'text-ink-2'}>
           {/* Long expressions wrap at their dots on a phone, not mid-word. <wbr> stays out of copied text. */}
           {part.split(/(?<=\.)/).map((piece, j) => [j > 0 && <wbr key={j} />, piece])}
         </span>
       ))}
-      {comment && <span className="text-faint">{comment}</span>}
+      {comment && <span className="text-ink-4">{comment}</span>}
     </>
   );
 }
@@ -1928,39 +1942,39 @@ function FileView({ files, version, onClose }: { files: WorkflowFile[]; version?
   });
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-12 shrink-0 items-center justify-between gap-3 pl-5 pr-2.5 shadow-[inset_0_-1px_0_rgb(255_255_255/0.06)]">
+      <div className="flex h-12 shrink-0 items-center justify-between gap-3 pl-5 pr-2.5 shadow-[inset_0_-1px_0_var(--color-line)]">
         <p className="min-w-0 truncate font-mono text-[12.5px]">
-          <span className="text-faint">.github/workflows/</span>
-          {files.length === 1 && <span className="text-fg">{files[0]!.name}</span>}
+          <span className="text-ink-4">.github/workflows/</span>
+          {files.length === 1 && <span className="text-ink">{files[0]!.name}</span>}
         </p>
-        <button type="button" onClick={onClose} aria-label="Close" className="grid size-8 shrink-0 place-items-center rounded-lg text-faint outline-none transition-[background-color,color,transform] duration-100 hover:bg-white/[0.06] hover:text-fg focus-visible:ring-2 focus-visible:ring-lilac active:scale-[0.94]">
+        <button type="button" onClick={onClose} aria-label="Close" className="grid size-8 shrink-0 place-items-center rounded-[8px] text-ink-3 outline-hidden transition-colors duration-100 hover:bg-hover hover:text-ink focus-visible:ring-3 focus-visible:ring-action/30">
           <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="size-4">
             <path d="m4.5 4.5 7 7m0-7-7 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
           </svg>
         </button>
       </div>
       <div className="shrink-0 px-5 py-4">
-        <p className="text-[14.5px] font-medium text-fg [text-wrap:balance]">{files.length > 1 ? 'These files are' : 'This file is'} why your code and AI login never touch Mergelight</p>
-        <p className="mt-1 text-[13.5px] leading-relaxed text-muted [text-wrap:pretty]">Most review tools run on their own servers. Mergelight runs in your GitHub Actions instead, and GitHub needs {files.length > 1 ? 'these files' : 'this file'} in your repo to do that.</p>
-        <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-[13px] text-muted">
-          <li className="flex items-center gap-1.5"><Check className="size-3.5 text-lilac" /> Reads your code</li>
-          <li className="flex items-center gap-1.5"><Check className="size-3.5 text-lilac" /> Posts reviews</li>
-          <li className="flex items-center gap-1.5"><LockIcon className="size-3.5 text-lilac" /> Reviews can't push code</li>
-          {version ? <li className="flex items-center gap-1.5"><LockIcon className="size-3.5 text-lilac" /> Pinned to {version}</li> : <li className="flex items-center gap-1.5"><Check className="size-3.5 text-lilac" /> Updates by itself</li>}
+        <p className="text-[14px] font-medium text-ink [text-wrap:balance]">{files.length > 1 ? 'These files are' : 'This file is'} why your code and AI login never touch Mergelight</p>
+        <p className="mt-1 text-[13.5px] leading-relaxed text-ink-3 [text-wrap:pretty]">Most review tools run on their own servers. Mergelight runs in your GitHub Actions instead, and GitHub needs {files.length > 1 ? 'these files' : 'this file'} in your repo to do that.</p>
+        <ul className="mt-3 flex flex-wrap gap-1.5 text-[12.5px] text-ink-2">
+          <li className="inline-flex h-6 items-center gap-1.5 rounded-[6px] bg-panel px-2 hairline"><Check className="size-3.5 text-ink-4" /> Reads your code</li>
+          <li className="inline-flex h-6 items-center gap-1.5 rounded-[6px] bg-panel px-2 hairline"><Check className="size-3.5 text-ink-4" /> Posts reviews</li>
+          <li className="inline-flex h-6 items-center gap-1.5 rounded-[6px] bg-panel px-2 hairline"><LockIcon className="size-3.5 text-ink-4" /> Reviews can't push code</li>
+          {version ? <li className="inline-flex h-6 items-center gap-1.5 rounded-[6px] bg-panel px-2 hairline"><LockIcon className="size-3.5 text-ink-4" /> Pinned to {version}</li> : <li className="inline-flex h-6 items-center gap-1.5 rounded-[6px] bg-panel px-2 hairline"><Check className="size-3.5 text-ink-4" /> Updates by itself</li>}
         </ul>
       </div>
-      <div tabIndex={0} aria-label="The files' contents" className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-black/25 pb-7 font-mono text-[12px] leading-[20px] outline-none shadow-[inset_0_1px_0_rgb(255_255_255/0.06)] [mask-image:linear-gradient(to_bottom,black_calc(100%-28px),transparent)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-lilac">
+      <div tabIndex={0} aria-label="The files' contents" className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-panel pb-7 font-mono text-[12px] leading-[20px] outline-hidden shadow-[inset_0_1px_0_var(--color-line)] [mask-image:linear-gradient(to_bottom,black_calc(100%-28px),transparent)] focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-action/30">
         {files.map((file) => (
           <section key={file.name} className="pt-3">
             <div className="mb-2 px-5 font-sans">
-              <p className="font-mono text-[12.5px] text-fg">{file.name}</p>
-              <p className="mt-0.5 text-[12.5px] leading-snug text-muted [text-wrap:pretty]">{FILE_PURPOSE[file.name]}</p>
+              <p className="font-mono text-[12.5px] text-ink">{file.name}</p>
+              <p className="mt-0.5 text-[12.5px] leading-snug text-ink-3 [text-wrap:pretty]">{FILE_PURPOSE[file.name]}</p>
             </div>
             {file.content.trimEnd().split('\n').map((line, i) => {
               const hang = line.match(/^\s*/)![0].length + 2;
               return (
                 <div key={`${i}:${line}`} className={`flex pr-4 ${seen.current.has(line) ? '' : 'setup-fresh'}`}>
-                  <span aria-hidden="true" className="w-10 shrink-0 select-none pr-3 text-right tabular-nums text-faint/50">{i + 1}</span>
+                  <span aria-hidden="true" className="w-10 shrink-0 select-none pr-3 text-right tabular-nums text-ink-4/60">{i + 1}</span>
                   <code className="min-w-0 flex-1 whitespace-pre-wrap break-words" style={{ paddingLeft: `${hang}ch`, textIndent: `-${hang}ch` }}>
                     <YamlLine text={line} />
                   </code>
@@ -1985,7 +1999,7 @@ function FileSide({ files, version, onClose, ref }: { files: WorkflowFile[]; ver
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: reduce ? 0 : -28 }}
       transition={{ ...SPRING, opacity: { duration: 0.2 } }}
-      className={`${SURFACE} ml-5 h-[min(720px,calc(100dvh-64px-9vh-40px))] w-[600px] shrink-0 overflow-hidden`}
+      className="ml-5 h-[min(720px,calc(100dvh-68px-8vh-40px))] w-[600px] shrink-0 overflow-hidden rounded-[16px] bg-shell hairline"
     >
       <FileView files={files} version={version} onClose={onClose} />
     </motion.aside>
@@ -2002,7 +2016,7 @@ function FileSheet({ open, files, version, onClose }: { open: boolean; files: Wo
         {open && (
           <Dialog.Portal forceMount>
             <Dialog.Overlay asChild forceMount>
-              <motion.div className="fixed inset-0 z-40 bg-black/60" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} />
+              <motion.div className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[2px]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} />
             </Dialog.Overlay>
             <Dialog.Content asChild forceMount aria-describedby={undefined}>
               <motion.div
@@ -2010,7 +2024,7 @@ function FileSheet({ open, files, version, onClose }: { open: boolean; files: Wo
                 animate={reduce ? { opacity: 1 } : { y: 0 }}
                 exit={hidden}
                 transition={SPRING}
-                className="fixed inset-x-0 bottom-0 z-50 h-[88dvh] overflow-hidden rounded-t-[22px] bg-[linear-gradient(180deg,#1a1820_0%,#121116_100%)] pb-[env(safe-area-inset-bottom)] shadow-[inset_0_1px_0_rgb(255_255_255/0.08)] outline-none"
+                className="fixed inset-x-0 bottom-0 z-50 h-[88dvh] overflow-hidden rounded-t-[16px] bg-shell pb-[env(safe-area-inset-bottom)] shadow-[inset_0_1px_0_var(--color-edge-strong)] outline-hidden"
               >
                 <Dialog.Title className="sr-only">The workflow file</Dialog.Title>
                 <FileView files={files} version={version} onClose={onClose} />
@@ -2025,14 +2039,14 @@ function FileSheet({ open, files, version, onClose }: { open: boolean; files: Wo
 
 function Numbered({ n, children }: { n: number; children: ReactNode }) {
   return (
-    <li className="flex items-start gap-3 text-[14.5px] leading-[1.45] text-muted">
-      <span className="grid size-[22px] shrink-0 place-items-center rounded-full bg-white/[0.07] text-[12px] font-medium tabular-nums text-fg">{n}</span>
+    <li className="flex items-start gap-3 text-[14px] leading-[1.5] text-ink-2">
+      <span className="grid size-[22px] shrink-0 place-items-center rounded-full bg-panel font-mono text-[11.5px] tabular-nums text-ink-3 hairline">{n}</span>
       <span className="min-w-0 flex-1 pt-px">{children}</span>
     </li>
   );
 }
 
-const Strong = ({ children }: { children: ReactNode }) => <span className="font-medium text-fg">{children}</span>;
+const Strong = ({ children }: { children: ReactNode }) => <span className="font-medium text-ink">{children}</span>;
 
 /** Two apps, so that the key on our server can't commit anything. This one posts the reviews. */
 function ReviewAppStep({ repo, onCheck, onBack }: { repo: Repo; onCheck: () => void; onBack: () => void }) {
@@ -2040,13 +2054,13 @@ function ReviewAppStep({ repo, onCheck, onBack }: { repo: Repo; onCheck: () => v
     <div>
       <BackButton onClick={onBack} />
       <Heading title="One more install" sub={`Mergelight AI posts the reviews. We've selected ${repo.fullName.split('/')[1]} for you, so just approve it on GitHub.`} />
-      <p className="mt-4 text-[13px] leading-relaxed text-muted">
+      <p className="mt-4 text-[13px] leading-relaxed text-ink-3">
         Mergelight uses two apps. Mergelight AI can't change your code or workflows. Mergelight Setup can, but only while you're signed in here.
       </p>
       <a href={reviewAppUrl(repo)} onClick={() => rememberRepo(repo.fullName)} className={`${PRIMARY} mt-6`}>
         <GitHubIcon className="size-[18px]" /> Install Mergelight AI
       </a>
-      <button type="button" onClick={onCheck} className="mx-auto mt-3 flex items-center justify-center text-[13px] text-muted transition-colors hover:text-fg">
+      <button type="button" onClick={onCheck} className="mx-auto mt-3 flex items-center justify-center text-[13px] text-ink-3 transition-colors hover:text-ink">
         I've installed it, check again
       </button>
     </div>
@@ -2070,10 +2084,10 @@ function FinishStep({ repo, branch, fileUrl, pr, capped, onBack }: { repo: Repo;
           Click <Strong>Create pull request</Strong>
         </Numbered>
       </ol>
-      <div className={`${WELL} mt-6 px-4 py-3.5`}>
-        {pr ? <Pulse tone="mint" still>Found pull request #{pr.number}</Pulse> : capped ? <Pulse>This repo has more open PRs than we look through, so we'll see yours once it's merged into {branch}</Pulse> : <Pulse>Waiting for your pull request on {repo.fullName.split('/')[1]}</Pulse>}
+      <div className={`${INSET} mt-6 px-4 py-3.5`}>
+        {pr ? <Pulse tone="safe" still>Found pull request #{pr.number}</Pulse> : capped ? <Pulse>This repo has more open PRs than we look through, so we'll see yours once it's merged into {branch}</Pulse> : <Pulse>Waiting for your pull request on {repo.fullName.split('/')[1]}</Pulse>}
       </div>
-      <a href={fileUrl} target="_blank" rel="noreferrer" className="mt-4 flex items-center justify-center gap-1 text-[13px] text-muted transition-colors hover:text-fg">
+      <a href={fileUrl} target="_blank" rel="noreferrer" className="mt-4 flex items-center justify-center gap-1 text-[13px] text-ink-3 transition-colors hover:text-ink">
         Open it on GitHub again <External />
       </a>
       <span className="sr-only">Adding to {branch}</span>
@@ -2152,7 +2166,7 @@ function ConnectStep({ repo, pr, status, code: found, ask = null, commandWhy = n
   const [copied, setCopied] = useState<string | null>(null);
   const prUrl = pr?.url ?? `https://github.com/${repo.fullName}/pulls`;
   const prLink = (
-    <a href={prUrl} target="_blank" rel="noreferrer" className="mt-1 flex w-fit items-center gap-1 text-[13.5px] text-lilac transition-colors hover:text-fg">
+    <a href={prUrl} target="_blank" rel="noreferrer" className={`${LINK} mt-1`}>
       Open {pr ? `pull request #${pr.number}` : 'your pull requests'} <External />
     </a>
   );
@@ -2219,7 +2233,7 @@ function ConnectStep({ repo, pr, status, code: found, ask = null, commandWhy = n
           </Numbered>
           <Numbered n={2}>Connect {aiName(only)} here. The steps show up once it's merged.</Numbered>
         </ol>
-        <div className={`${WELL} mt-6 px-4 py-3.5`}>
+        <div className={`${INSET} mt-6 px-4 py-3.5`}>
           <div role="status">
             <Pulse>Waiting for you to merge PR #{pr.number}</Pulse>
           </div>
@@ -2238,34 +2252,34 @@ function ConnectStep({ repo, pr, status, code: found, ask = null, commandWhy = n
 
       {billings.length > 1 && <Segment label="How to pay" options={[{ id: 'plan' as const, title: 'Your plan' }, { id: 'key' as const, title: 'API key' }]} value={billing} onChange={setBilling} />}
       {!one && !noWay && <Choices label="Which AI" options={providers.filter((p) => takes(billing, p.id))} value={provider} onChange={setProvider} top={billings.length > 1 ? 'mt-3' : 'mt-5'} />}
-      {acceptsUnknown && <p className="mt-3 text-[13px] leading-snug text-muted [text-wrap:pretty]">We couldn't read the workflow on this PR, so we can't tell which logins it takes.</p>}
-      {mode === 'claude' && !checking && <p className="mt-3 text-[13px] leading-snug text-muted [text-wrap:pretty]">Reviews run on Opus, which uses a lot of a Claude plan. On a small plan, a few reviews can use up the week.</p>}
+      {acceptsUnknown && <p className="mt-3 text-[13px] leading-snug text-ink-3 [text-wrap:pretty]">We couldn't read the workflow on this PR, so we can't tell which logins it takes.</p>}
+      {mode === 'claude' && !checking && <p className="mt-3 text-[13px] leading-snug text-ink-3 [text-wrap:pretty]">Reviews run on Opus, which uses a lot of a Claude plan. On a small plan, a few reviews can use up the week.</p>}
 
       {noWay ? (
         // No login the workflow takes can be connected, so the line it needs comes first.
-        <p className="mt-6 text-[14.5px] leading-relaxed text-muted [text-wrap:pretty]">
+        <p className="mt-6 text-[14.5px] leading-relaxed text-ink-3 [text-wrap:pretty]">
           Your workflow doesn't pass {one ? aAi(one) : 'an AI'} login to Mergelight. Add{' '}
           {(one ? [one] : (['codex', 'claude'] as const)).map((ai, i) => (
             <span key={ai}>
               {i > 0 && ' or '}
-              <span className="break-all font-mono text-[12.5px] text-fg">{`${LOGIN_INPUTS[ai][0]}: \${{ secrets.${LOGIN_SECRET[LOGIN_INPUTS[ai][0]]} }}`}</span>
+              <span className={`${CODE} break-all`}>{`${LOGIN_INPUTS[ai][0]}: \${{ secrets.${LOGIN_SECRET[LOGIN_INPUTS[ai][0]]} }}`}</span>
             </span>
           ))}{' '}
-          under <span className="font-mono text-[12.5px] text-fg">with:</span> in it first.
+          under <span className={CODE}>with:</span> in it first.
         </p>
       ) : mode === 'antigravity' ? (
         <ol className="mt-6 space-y-4">
           <Numbered n={1}>
             On your computer, run
-            <span className={`${WELL} mt-2 flex items-center justify-between gap-3 py-2 pl-4 pr-2`}>
-              <code className="min-w-0 select-all break-words font-mono text-[13px] text-fg">{command2}</code>
-              <button type="button" onClick={() => copy(command2)} className="shrink-0 rounded-lg px-2.5 py-1.5 text-[13px] text-muted transition-[background-color,color,transform] duration-100 hover:bg-white/[0.06] hover:text-fg active:scale-[0.97]">
+            <span className={`${INSET} mt-2 flex items-center justify-between gap-3 py-2 pl-4 pr-2`}>
+              <code className="min-w-0 select-all break-words font-mono text-[12.5px] text-ink">{command2}</code>
+              <button type="button" onClick={() => copy(command2)} className={GHOST}>
                 {copied === command2 ? 'Copied' : 'Copy'}
               </button>
             </span>
-            <span className="mt-1 block text-[13.5px] text-muted [text-wrap:pretty]">
+            <span className="mt-1 block text-[13.5px] text-ink-3 [text-wrap:pretty]">
               It signs in to Google with a login of its own and saves it in {repo.fullName.split('/')[1]}, so your own Antigravity stays signed in. It needs{' '}
-              <a href={AGY_INSTALL} target="_blank" rel="noreferrer" className="text-lilac transition-colors hover:text-fg">
+              <a href={AGY_INSTALL} target="_blank" rel="noreferrer" className={INLINE_LINK}>
                 Antigravity's agy
               </a>{' '}
               and the GitHub CLI on your computer.
@@ -2277,20 +2291,20 @@ function ConnectStep({ repo, pr, status, code: found, ask = null, commandWhy = n
         <ol className="mt-6 space-y-4">
           <Numbered n={1}>
             On your computer, run
-            <span className={`${WELL} mt-2 flex items-center justify-between gap-3 py-2 pl-4 pr-2`}>
-              <code className="min-w-0 select-all break-words font-mono text-[13px] text-fg">{command}</code>
-              <button type="button" onClick={() => copy(command)} className="shrink-0 rounded-lg px-2.5 py-1.5 text-[13px] text-muted transition-[background-color,color,transform] duration-100 hover:bg-white/[0.06] hover:text-fg active:scale-[0.97]">
+            <span className={`${INSET} mt-2 flex items-center justify-between gap-3 py-2 pl-4 pr-2`}>
+              <code className="min-w-0 select-all break-words font-mono text-[12.5px] text-ink">{command}</code>
+              <button type="button" onClick={() => copy(command)} className={GHOST}>
                 {copied === command ? 'Copied' : 'Copy'}
               </button>
             </span>
-            <span className="mt-1 block text-[13.5px] text-muted [text-wrap:pretty]">It signs in to ChatGPT with a login of its own and saves it in {repo.fullName.split('/')[1]}, so your own Codex stays signed in. It needs Codex and the GitHub CLI on your computer.</span>
+            <span className="mt-1 block text-[13.5px] text-ink-3 [text-wrap:pretty]">It signs in to ChatGPT with a login of its own and saves it in {repo.fullName.split('/')[1]}, so your own Codex stays signed in. It needs Codex and the GitHub CLI on your computer.</span>
           </Numbered>
         </ol>
       ) : mode === 'chatgpt' ? (
         <ol className="mt-6 space-y-4">
           <Numbered n={1}>
             Turn on <Strong>Enable device code sign-in</Strong>
-            <a href={CHATGPT_SECURITY} target="_blank" rel="noreferrer" className="mt-1 flex w-fit items-center gap-1 text-[13.5px] text-lilac transition-colors hover:text-fg">
+            <a href={CHATGPT_SECURITY} target="_blank" rel="noreferrer" className={`${LINK} mt-1`}>
               Open ChatGPT settings <External />
             </a>
           </Numbered>
@@ -2298,14 +2312,14 @@ function ConnectStep({ repo, pr, status, code: found, ask = null, commandWhy = n
             {code ? (
               <>
                 Enter this code at OpenAI
-                <motion.span key={code.code} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }} className={`${WELL} mt-2 flex items-center justify-between gap-3 py-2.5 pl-4 pr-2`}>
-                  <span className="select-all font-mono text-[20px] font-medium tracking-[0.06em] text-fg">{code.code}</span>
-                  <button type="button" onClick={() => copy(code.code)} className="shrink-0 rounded-lg px-2.5 py-1.5 text-[13px] text-muted transition-[background-color,color,transform] duration-100 hover:bg-white/[0.06] hover:text-fg active:scale-[0.97]">
+                <motion.span key={code.code} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }} className={`${INSET} mt-2 flex items-center justify-between gap-3 py-2.5 pl-4 pr-2`}>
+                  <span className="select-all font-mono text-[20px] font-medium tracking-[0.06em] text-ink">{code.code}</span>
+                  <button type="button" onClick={() => copy(code.code)} className={GHOST}>
                     {copied === code.code ? 'Copied' : 'Copy'}
                   </button>
                 </motion.span>
                 {/* Copies as it opens, so all that's left at OpenAI is pasting. */}
-                <a href={code.url} target="_blank" rel="noreferrer" onClick={() => copy(code.code)} className="mt-2 flex w-fit items-center gap-1 text-[13.5px] text-lilac transition-colors hover:text-fg">
+                <a href={code.url} target="_blank" rel="noreferrer" onClick={() => copy(code.code)} className={`${LINK} mt-2`}>
                   Open OpenAI <External />
                 </a>
               </>
@@ -2351,24 +2365,24 @@ function ConnectStep({ repo, pr, status, code: found, ask = null, commandWhy = n
           <Numbered n={1}>
             Confirm on Claude's page
             {claudeUrl ? (
-              <a href={claudeUrl} target="_blank" rel="noreferrer" className="mt-1 flex w-fit items-center gap-1 text-[13.5px] text-lilac transition-colors hover:text-fg">
+              <a href={claudeUrl} target="_blank" rel="noreferrer" className={`${LINK} mt-1`}>
                 Open Claude <External />
               </a>
             ) : (
-              <span className="mt-1 block text-[13.5px] text-muted">The link shows up here in a moment.</span>
+              <span className="mt-1 block text-[13.5px] text-ink-3">The link shows up here in a moment.</span>
             )}
           </Numbered>
           <Numbered n={2}>
             Paste the code Claude shows you
-            <span className={`${WELL} mt-2 flex items-center gap-2 py-1.5 pl-4 pr-1.5`}>
-              <input aria-label="Code from Claude" value={pasted} disabled={!claudeUrl || sending === 'sent'} onChange={(e) => setPasted(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && sendCode()} placeholder="Paste here" autoComplete="off" spellCheck={false} className="min-w-0 flex-1 bg-transparent font-mono text-[14px] text-fg outline-none placeholder:text-faint" />
-              <button type="button" onClick={sendCode} disabled={!pasted.trim() || sending === 'sending' || sending === 'sent'} className="shrink-0 rounded-lg bg-white/[0.08] px-3 py-1.5 text-[13px] text-fg transition-colors hover:bg-white/[0.13] disabled:opacity-40">
+            <span className={`${INSET} mt-2 flex items-center gap-2 py-1.5 pl-4 pr-1.5`}>
+              <input aria-label="Code from Claude" value={pasted} disabled={!claudeUrl || sending === 'sent'} onChange={(e) => setPasted(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && sendCode()} placeholder="Paste here" autoComplete="off" spellCheck={false} className="min-w-0 flex-1 bg-transparent font-mono text-[16px] text-ink outline-hidden placeholder:text-ink-4 md:text-[13px]" />
+              <button type="button" onClick={sendCode} disabled={!pasted.trim() || sending === 'sending' || sending === 'sent'} className={SMALL}>
                 Connect
               </button>
             </span>
-            {sending === 'failed' && <span className="mt-1 block text-[13px] text-risk">GitHub didn't take that. Please try again.</span>}
-            {sending === 'incomplete' && <span className="mt-1 block text-[13px] text-risk">That isn't the whole code. Copy it again from Claude's page.</span>}
-            {sending !== 'failed' && sending !== 'incomplete' && <span className="mt-1 block text-[13px] text-muted">It works once, and goes straight to your repository.</span>}
+            {sending === 'failed' && <span className="mt-1 block text-[13px] text-human-ink">GitHub didn't take that. Please try again.</span>}
+            {sending === 'incomplete' && <span className="mt-1 block text-[13px] text-human-ink">That isn't the whole code. Copy it again from Claude's page.</span>}
+            {sending !== 'failed' && sending !== 'incomplete' && <span className="mt-1 block text-[13px] text-ink-3">It works once, and goes straight to your repository.</span>}
           </Numbered>
         </ol>
       ) : (
@@ -2376,26 +2390,26 @@ function ConnectStep({ repo, pr, status, code: found, ask = null, commandWhy = n
           {mode === 'claude' && (
             <Numbered n={1}>
               On your computer, run{' '}
-              <button type="button" onClick={() => copy('claude setup-token')} title="Copy" className="rounded-md bg-white/[0.08] px-1.5 py-0.5 font-mono text-[12.5px] text-fg transition-colors hover:bg-white/[0.13]">
+              <button type="button" onClick={() => copy('claude setup-token')} title="Copy" className={CHIP}>
                 {copied === 'claude setup-token' ? 'Copied' : 'claude setup-token'}
               </button>
-              <span className="mt-1 block text-[13.5px] text-muted">It signs in to your Claude plan and shows a token that lasts a year.</span>
+              <span className="mt-1 block text-[13.5px] text-ink-3">It signs in to your Claude plan and shows a token that lasts a year.</span>
             </Numbered>
           )}
           {mode === 'gemini' && (
             <Numbered n={1}>
               Make a Gemini API key
-              <a href={GEMINI_KEYS} target="_blank" rel="noreferrer" className="mt-1 flex w-fit items-center gap-1 text-[13.5px] text-lilac transition-colors hover:text-fg">
+              <a href={GEMINI_KEYS} target="_blank" rel="noreferrer" className={`${LINK} mt-1`}>
                 Open Google AI Studio <External />
               </a>
             </Numbered>
           )}
           <Numbered n={mode === 'claude' || mode === 'gemini' ? 2 : 1}>
             Add {mode === 'claude' ? 'that token as' : mode === 'gemini' ? 'it as' : ''} a secret named{' '}
-            <button type="button" onClick={() => copy(secretName)} title="Copy" className="rounded-md bg-white/[0.08] px-1.5 py-0.5 font-mono text-[12.5px] text-fg transition-colors hover:bg-white/[0.13]">
+            <button type="button" onClick={() => copy(secretName)} title="Copy" className={CHIP}>
               {copied === secretName ? 'Copied' : secretName}
             </button>
-            <a href={`https://github.com/${repo.fullName}/settings/secrets/actions/new`} target="_blank" rel="noreferrer" className="mt-1 flex w-fit items-center gap-1 text-[13.5px] text-lilac transition-colors hover:text-fg">
+            <a href={`https://github.com/${repo.fullName}/settings/secrets/actions/new`} target="_blank" rel="noreferrer" className={`${LINK} mt-1`}>
               Open GitHub secrets <External />
             </a>
           </Numbered>
@@ -2403,27 +2417,27 @@ function ConnectStep({ repo, pr, status, code: found, ask = null, commandWhy = n
         </ol>
       )}
 
-      <div className={`${WELL} mt-6 px-4 py-3.5`}>
+      <div className={`${INSET} mt-6 px-4 py-3.5`}>
         <div role="status">
           {slow ? (
             <span className="block">
-              <Pulse tone="risk">{slowNote}</Pulse>
-              <a href={pr ? `${pr.url}/checks` : prUrl} target="_blank" rel="noreferrer" className="mt-2 flex w-fit items-center gap-1 text-[13.5px] text-lilac transition-colors hover:text-fg">
+              <Pulse tone="human">{slowNote}</Pulse>
+              <a href={pr ? `${pr.url}/checks` : prUrl} target="_blank" rel="noreferrer" className={`${LINK} mt-2`}>
                 Open the run on GitHub <External />
               </a>
             </span>
           ) : gettingClaude || (mode === 'claude' && sending === 'sent' && !failed) ? (
-            <span className="flex items-center gap-2.5">
-              <Spinner className="size-4 shrink-0 text-lilac" />
-              <span className="min-w-0 text-[14px] text-muted">{sending === 'sent' ? 'Connecting to Claude. Almost ready, hang tight.' : 'Getting your Claude link. Almost ready, hang tight.'}</span>
+            <span className="flex items-start gap-2.5">
+              <Spinner className="mt-[3px] size-4 shrink-0 text-ink-3" />
+              <span className="min-w-0 text-[14px] leading-relaxed text-ink-2">{sending === 'sent' ? 'Connecting to Claude. Almost ready, hang tight.' : 'Getting your Claude link. Almost ready, hang tight.'}</span>
             </span>
           ) : gettingCode ? (
-            <span className="flex items-center gap-2.5">
-              <Spinner className="size-4 shrink-0 text-lilac" />
-              <span className="min-w-0 text-[14px] text-muted">Getting your code. Almost ready, hang tight.</span>
+            <span className="flex items-start gap-2.5">
+              <Spinner className="mt-[3px] size-4 shrink-0 text-ink-3" />
+              <span className="min-w-0 text-[14px] leading-relaxed text-ink-2">Getting your code. Almost ready, hang tight.</span>
             </span>
           ) : (
-            <Pulse tone={claudeEnded || (mode === 'chatgpt' && !byCommand && (code || failed || waiting)) ? 'risk' : 'lilac'}>{claudeEnded ? noteEnded : note}</Pulse>
+            <Pulse tone={claudeEnded || (mode === 'chatgpt' && !byCommand && (code || failed || waiting)) ? 'human' : 'now'}>{claudeEnded ? noteEnded : note}</Pulse>
           )}
         </div>
       </div>
@@ -2432,7 +2446,7 @@ function ConnectStep({ repo, pr, status, code: found, ask = null, commandWhy = n
           Continue
         </button>
       ) : (
-        <button type="button" onClick={onSkip} className="mx-auto mt-4 block text-[13px] text-faint transition-colors hover:text-muted">
+        <button type="button" onClick={onSkip} className="mx-auto mt-4 block text-[13px] text-ink-3 transition-colors hover:text-ink">
           I've done this
         </button>
       )}
@@ -2444,24 +2458,24 @@ function ConnectStep({ repo, pr, status, code: found, ask = null, commandWhy = n
 function Milestone({ state, title, last = false, children }: { state: 'done' | 'now' | 'next'; title: ReactNode; last?: boolean; children: ReactNode }) {
   return (
     <li aria-current={state === 'now' ? 'step' : undefined} className={`relative flex gap-3.5 ${last ? '' : 'pb-5'}`}>
-      {!last && <span aria-hidden="true" className={`absolute bottom-0 left-[10.5px] top-[26px] w-px ${state === 'done' ? 'bg-lilac/50' : 'bg-white/10'}`} />}
+      {!last && <span aria-hidden="true" className={`absolute bottom-0 left-[10.5px] top-[26px] w-px ${state === 'done' ? 'bg-track-strong' : 'bg-track'}`} />}
       <span className="grid size-[22px] shrink-0 place-items-center">
         {state === 'done' && (
-          <span className="grid size-[22px] place-items-center rounded-full bg-lilac/15 text-lilac">
+          <span className="grid size-[22px] place-items-center rounded-full bg-panel text-ink-3 hairline">
             <Check className="size-3.5" />
           </span>
         )}
         {state === 'now' && (
           <span className="relative flex size-2.5">
-            <span className="absolute inset-0 animate-ping rounded-full bg-lilac opacity-60 motion-reduce:hidden" />
-            <span className="relative size-2.5 rounded-full bg-lilac" />
+            <span className="absolute inset-0 animate-ping rounded-full bg-action opacity-50 motion-reduce:hidden" />
+            <span className="relative size-2.5 rounded-full bg-action" />
           </span>
         )}
-        {state === 'next' && <span className="size-2 rounded-full bg-white/20" />}
+        {state === 'next' && <span className="size-2 rounded-full bg-track-strong" />}
       </span>
       <div className="min-w-0 flex-1 pt-px">
-        <p className={`text-[14.5px] font-medium leading-[1.4] ${state === 'next' ? 'text-muted' : 'text-fg'}`}>{title}</p>
-        <p className="mt-0.5 text-[13.5px] leading-relaxed text-muted [text-wrap:pretty]">{children}</p>
+        <p className={`text-[14px] font-medium leading-[1.4] ${state === 'next' ? 'text-ink-3' : 'text-ink'}`}>{title}</p>
+        <p className="mt-0.5 text-[13.5px] leading-relaxed text-ink-3 [text-wrap:pretty]">{children}</p>
       </div>
     </li>
   );
@@ -2470,7 +2484,7 @@ function Milestone({ state, title, last = false, children }: { state: 'done' | '
 function LiveStep({ repo, pr, backTo, status, hasLogin, merged, updatedTo, ai, onAnother }: { repo: Repo; pr: SetupPr | null; backTo: SetupPr | null; status: CheckStatus | null; hasLogin: boolean; merged: boolean; updatedTo: string | null; ai: ReactNode; onAnother: () => void }) {
   const name = repo.fullName.split('/')[1]!;
   const another = (
-    <button type="button" onClick={onAnother} className={`${BUTTON} mt-3 text-fg shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)] hover:bg-white/[0.05]`}>
+    <button type="button" onClick={onAnother} className={`${SECONDARY} mt-3`}>
       Set up another repo
     </button>
   );
@@ -2482,8 +2496,8 @@ function LiveStep({ repo, pr, backTo, status, hasLogin, merged, updatedTo, ai, o
         <motion.div initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={SPRING} className="mx-auto w-fit">
           <img src="/logo-animated.svg" alt="" width={72} height={72} className="size-[72px] rounded-[18px] shadow-[0_0_0_1px_rgb(255_255_255/0.08),0_14px_40px_-12px_rgb(0_0_0/0.8)]" />
         </motion.div>
-        <h1 className="mt-4 text-[28px] font-semibold leading-[1.1] tracking-[-0.028em]">{updatedTo ? `You're on ${updatedTo}` : 'Mergelight is on'}</h1>
-        <p className="mx-auto mt-2 max-w-[340px] text-[15px] leading-relaxed text-muted [text-wrap:pretty]">
+        <h1 className="mt-5 text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink">{updatedTo ? `You're on ${updatedTo}` : 'Mergelight is on'}</h1>
+        <p className="mx-auto mt-2.5 max-w-[340px] text-[15px] leading-relaxed text-ink-3 [text-wrap:pretty]">
           {updatedTo ? `Reviews on ${name} now use the new version.` : `New PRs on ${name} get reviewed by themselves, and the results show up on the PR.`}{backTo ? '' : ' You can close this page.'}
         </p>
         {ai}
@@ -2527,7 +2541,7 @@ function LiveStep({ repo, pr, backTo, status, hasLogin, merged, updatedTo, ai, o
         Open PR #{pr.number} <External className="size-4" />
       </a>
       {another}
-      <p className="mt-4 text-center text-[13px] leading-relaxed text-faint [text-wrap:pretty]">{done || failed ? 'You can close this page. The PR stays open until you merge it.' : 'You can close this page. The review keeps running, and the result shows up on the PR.'}</p>
+      <p className="mt-4 text-center text-[13px] leading-relaxed text-ink-4 [text-wrap:pretty]">{done || failed ? 'You can close this page. The PR stays open until you merge it.' : 'You can close this page. The review keeps running, and the result shows up on the PR.'}</p>
     </div>
   );
 }
@@ -2555,11 +2569,11 @@ function YourAi({ roles, logins, locked, branchesNote, oldNote, onUpdate, pendin
   // With one AI connected, a second one is what's worth adding.
   const connected = AIS.filter((ai) => logins[ai]);
   const action = connected.length !== 1 ? 'Change' : connected[0] === 'claude' ? 'Add ChatGPT' : connected[0] === 'codex' ? 'Add Claude' : 'Add another AI';
-  const small = 'h-8 shrink-0 rounded-lg bg-white/[0.07] px-2.5 text-[13px] font-medium text-fg outline-none transition-[background-color,transform] duration-100 hover:bg-white/[0.11] focus-visible:ring-2 focus-visible:ring-lilac active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40';
+  const small = SMALL;
   return (
-    <section aria-label="Your AI" className={`${WELL} mt-6 px-4 py-3.5 text-left`}>
+    <section aria-label="Your AI" className={`${INSET} mt-6 px-4 py-3.5 text-left`}>
       <div className="flex min-h-8 items-center justify-between gap-3">
-        <p className="text-[13px] font-medium text-faint">Your AI</p>
+        <p className="text-[13px] text-ink-3">Your AI</p>
         {roles && !locked && (
           <button type="button" onClick={onChange} disabled={busy} className={small}>
             {action}
@@ -2572,7 +2586,7 @@ function YourAi({ roles, logins, locked, branchesNote, oldNote, onUpdate, pendin
         )}
       </div>
       {roles ? (
-        <p className="mt-1 flex items-center gap-2.5 text-[14.5px] leading-snug text-fg">
+        <p className="mt-1 flex items-center gap-2.5 text-[14px] font-medium leading-snug text-ink">
           <span className="flex shrink-0 items-center gap-1">
             <AiMark ai={roles.reviewer} />
             {roles.checker !== roles.reviewer && <AiMark ai={roles.checker} />}
@@ -2580,14 +2594,14 @@ function YourAi({ roles, logins, locked, branchesNote, oldNote, onUpdate, pendin
           <span className="min-w-0 [text-wrap:pretty]">{rolesLine(roles)}</span>
         </p>
       ) : locked === 'none' ? (
-        <p className="mt-1 text-[14.5px] leading-snug text-fg">No AI is connected yet.</p>
+        <p className="mt-1 text-[14px] font-medium leading-snug text-ink">No AI is connected yet.</p>
       ) : locked ? (
-        <p className="mt-1 text-[14.5px] leading-snug text-fg">Who reviews and who checks: unknown</p>
+        <p className="mt-1 text-[14px] font-medium leading-snug text-ink">Who reviews and who checks: unknown</p>
       ) : (
-        <p className="mt-1 text-[13.5px] leading-relaxed text-muted [text-wrap:pretty]">We couldn't find the Mergelight step in your workflow file, so we can't tell which AI reviews.</p>
+        <p className="mt-1 text-[13.5px] leading-relaxed text-ink-3 [text-wrap:pretty]">We couldn't find the Mergelight step in your workflow file, so we can't tell which AI reviews.</p>
       )}
       {locked === 'old' && (
-        <div className="mt-2.5 flex items-start justify-between gap-3 text-[13.5px] leading-relaxed text-muted [text-wrap:pretty]">
+        <div className="mt-2.5 flex items-start justify-between gap-3 text-[13.5px] leading-relaxed text-ink-3 [text-wrap:pretty]">
           <span>{oldNote}</span>
           {onUpdate && (
             <button type="button" onClick={onUpdate.go} className={small}>
@@ -2597,24 +2611,24 @@ function YourAi({ roles, logins, locked, branchesNote, oldNote, onUpdate, pendin
         </div>
       )}
       {(locked === 'custom' || locked === 'branches' || locked === 'unchecked' || locked === 'secrets') && (
-        <div className="mt-2.5 text-[13.5px] leading-relaxed text-muted [text-wrap:pretty]">
+        <div className="mt-2.5 text-[13.5px] leading-relaxed text-ink-3 [text-wrap:pretty]">
           {locked === 'custom' ? 'Your workflow is customized, so you set provider and verify-with in it by hand.' : locked === 'branches' ? branchesNote : locked === 'unchecked' ? "We couldn't check every branch your PRs go into, so you set provider and verify-with in your workflow by hand." : "We can't read all of this repo's secrets, so we can't tell which AIs are connected. You set provider and verify-with in your workflow by hand."}
-          <a href={ROLES_DOCS} target="_blank" rel="noreferrer" className="mt-1 flex w-fit items-center gap-1 text-lilac transition-colors hover:text-fg">
+          <a href={ROLES_DOCS} target="_blank" rel="noreferrer" className={`${LINK} mt-1`}>
             How to set them <External />
           </a>
         </div>
       )}
       {pending && (
-        <div className="mt-2.5 text-[13.5px] leading-relaxed text-muted [text-wrap:pretty]">
+        <div className="mt-2.5 text-[13.5px] leading-relaxed text-ink-3 [text-wrap:pretty]">
           Merge PR #{pending.pr.number} to {rolesGoal(pending.roles)}.
-          <a href={pending.pr.url} target="_blank" rel="noreferrer" className="mt-1 flex w-fit items-center gap-1 text-lilac transition-colors hover:text-fg">
+          <a href={pending.pr.url} target="_blank" rel="noreferrer" className={`${LINK} mt-1`}>
             Open PR #{pending.pr.number} <External />
           </a>
         </div>
       )}
       {resume && (
         <div className="mt-2.5 flex items-center justify-between gap-3">
-          <span className="text-[13.5px] leading-relaxed text-muted">{aiName(resume)} isn't connected yet.</span>
+          <span className="text-[13.5px] leading-relaxed text-ink-3">{aiName(resume)} isn't connected yet.</span>
           <button type="button" onClick={onConnect} className={small}>
             {resumeLabel}
           </button>
@@ -2683,7 +2697,7 @@ function RolesStep(props: { current: Roles; openPr: SetupPr | null | undefined; 
     <div>
       <BackButton onClick={onBack} />
       <Heading title="Choose your AI" sub="One AI reviews your PRs. Another one can check what it finds." />
-      <p className="mt-5 text-[13px] font-medium text-faint">Reviews your PRs</p>
+      <p className="mt-5 text-[13px] text-ink-3">Reviews your PRs</p>
       {/* A new reviewer gets the other AI as its checker, which is the pick we recommend. */}
       <Choices
         label="Reviews your PRs"
@@ -2695,23 +2709,23 @@ function RolesStep(props: { current: Roles; openPr: SetupPr | null | undefined; 
         }}
         top="mt-2"
       />
-      <p className="mt-4 text-[13px] font-medium text-faint">Checks what it finds</p>
+      <p className="mt-4 text-[13px] text-ink-3">Checks what it finds</p>
       <Choices label="Checks what it finds" options={options(checkerFixed ? null : suggest(reviewer), checkerFixed)} value={checker} onChange={setChecker} top="mt-2" />
-      <ul className="mt-3 divide-y divide-white/[0.06]">
+      <ul className={`${INSET} mt-3 divide-y divide-line`}>
         <Fact icon={<Check className="size-4" />}>Two AIs from different companies catch more than one.</Fact>
-        {!antigravityOk && <Fact icon={<span className="size-1.5 rounded-full bg-lilac" />}>Antigravity needs Mergelight {ANTIGRAVITY_VERSION} or newer, and your workflow runs an older version.</Fact>}
+        {!antigravityOk && <Fact icon={<span className="size-1.5 rounded-full bg-ink-4" />}>Antigravity needs Mergelight {ANTIGRAVITY_VERSION} or newer, and your workflow runs an older version.</Fact>}
         {fixedBy && (
-          <Fact icon={<span className="size-1.5 rounded-full bg-lilac" />}>
-            Your workflow sets <span className="font-mono text-[12.5px] text-fg">{fixedBy}:</span> for the AI that reviews now{checkerFixed ? ', and the checker gets it too' : ''}. Change or remove it first to choose another {checkerFixed ? 'AI' : 'reviewer'}.
+          <Fact icon={<span className="size-1.5 rounded-full bg-ink-4" />}>
+            Your workflow sets <span className={CODE}>{fixedBy}:</span> for the AI that reviews now{checkerFixed ? ', and the checker gets it too' : ''}. Change or remove it first to choose another {checkerFixed ? 'AI' : 'reviewer'}.
           </Fact>
         )}
         {unpassed ? (
-          <Fact icon={<span className="size-1.5 rounded-full bg-risk" />}>
-            Your workflow doesn't pass {aAi(unpassed)} login to Mergelight. Add <span className="break-all font-mono text-[12.5px] text-fg">{`${LOGIN_INPUTS[unpassed][0]}: \${{ secrets.${LOGIN_SECRET[LOGIN_INPUTS[unpassed][0]]} }}`}</span> under <span className="font-mono text-[12.5px] text-fg">with:</span> in it first.
+          <Fact icon={<span className="size-1.5 rounded-full bg-human" />}>
+            Your workflow doesn't pass {aAi(unpassed)} login to Mergelight. Add <span className={`${CODE} break-all`}>{`${LOGIN_INPUTS[unpassed][0]}: \${{ secrets.${LOGIN_SECRET[LOGIN_INPUTS[unpassed][0]]} }}`}</span> under <span className={CODE}>with:</span> in it first.
           </Fact>
         ) : (
           need.map((ai) => (
-            <Fact key={ai} icon={<span className="size-1.5 rounded-full bg-lilac" />}>
+            <Fact key={ai} icon={<span className="size-1.5 rounded-full bg-ink-4" />}>
               {aiName(ai)} isn't connected yet.{' '}
               {ai === 'antigravity' && !afterMerge(ai) && !onBase(ai)
                 ? `No PR can connect it, so next, you save its login from your own computer${ai === checker && ai !== reviewer ? ', and it checks from the next review on' : ''}.`
@@ -2744,23 +2758,23 @@ function RolesStep(props: { current: Roles; openPr: SetupPr | null | undefined; 
         {changing ? 'Opening your PR...' : connectsFirst ? 'Connect ChatGPT' : nothing ? (need.length ? `Connect ${aiName(need[0]!)}` : 'Already set like this') : 'Open PR'}
       </button>
       {problem && (
-        <div role="alert" className="mt-4 text-center text-[13px] leading-relaxed text-muted [text-wrap:pretty]">
+        <div role="alert" className="mt-4 text-center text-[13px] leading-relaxed text-ink-3 [text-wrap:pretty]">
           {problem === 'no-step' && (
             <p>
-              We couldn't find the Mergelight step in <span className="font-mono text-[12.5px] text-fg">.github/workflows/mergelight.yml</span>, so nothing was changed. You can set provider and verify-with in it yourself.
+              We couldn't find the Mergelight step in <span className={CODE}>.github/workflows/mergelight.yml</span>, so nothing was changed. You can set provider and verify-with in it yourself.
             </p>
           )}
           {problem === 'changed' && <p>Your workflow on {branch} changed since this page read it, so nothing was changed. Reload this page to see it.</p>}
           {problem === 'scan' && <p>{SCAN_NOTE} You can set provider and verify-with in it yourself.</p>}
           {problem === 'no-file' && (
             <p>
-              We couldn't find <span className="font-mono text-[12.5px] text-fg">.github/workflows/mergelight.yml</span> on {branch}, so nothing was changed.
+              We couldn't find <span className={CODE}>.github/workflows/mergelight.yml</span> on {branch}, so nothing was changed.
             </p>
           )}
           {problem === 'refused' && (
             <>
               <p>GitHub didn't let us open the PR. Your install may need to approve the access.</p>
-              <a href={accessUrl} target="_blank" rel="noreferrer" className="mx-auto mt-1.5 flex w-fit items-center gap-1 text-lilac transition-colors hover:text-fg">
+              <a href={accessUrl} target="_blank" rel="noreferrer" className={`${LINK} mx-auto mt-1.5`}>
                 Approve on GitHub <External />
               </a>
             </>

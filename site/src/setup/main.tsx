@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import '../index.css';
+import './setup.css';
 import Setup from './Setup';
 
 // GitHub sends every sign-in back to this page, the one address the app knows. A sign-in that the
