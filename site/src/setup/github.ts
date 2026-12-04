@@ -297,8 +297,8 @@ const APPROVE_NOTE = ' It also adds a small job that turns a "needs a human" che
 const COMMENTS_NOTE =
   ' The review workflow also gets the trigger that lets a pull request comment that mentions @mergelight-ai answer the findings, which reviews it again: one more event, its part of the condition, and a concurrency group per comment.';
 /** GitHub runs comment and scheduled workflows from the default branch only, so an update into another branch reaches them later. */
-const laterNote = (repo: Repo, branch: string, release: Release) =>
-  branch === repo.defaultBranch ? '' : ` Reviews that a comment starts, and scheduled jobs, run from ${repo.defaultBranch}, so they move to ${release.tag} once this change is there too.`;
+const laterNote = (repo: Repo, branch: string) =>
+  branch === repo.defaultBranch ? '' : ` Reviews that a comment starts, and scheduled jobs, run the workflow on ${repo.defaultBranch}, so they keep the Mergelight version pinned there until this change is there too.`;
 const updateBody = (release: Release, notes: { refresh: string; approve: string; comments: string; later: string }) =>
   `Moves the workflow to [${release.tag}](https://github.com/mergelightai/mergelight/releases/tag/${release.tag}), pinned to its exact commit. ${notes.comments ? 'Besides the Mergelight version lines, the review workflow changes in one way.' : 'Only the Mergelight version lines change.'}${notes.comments}${notes.refresh}${notes.approve} This pull request reviews itself with the new version.${notes.later}`;
 /** Says nothing about which AI, so it stays true when a second change lands on the same pull request. */
@@ -751,7 +751,7 @@ export function realClient(token: string): GitHubClient {
         const review = planned.find(({ file }) => file.name === 'mergelight.yml');
         // GitHub runs a comment's workflow from the default branch, so on another branch the trigger waits for that.
         const comments = review?.current && !hasCommentTrigger(review.current.content) && hasCommentTrigger(review.content) ? `${COMMENTS_NOTE}${branch === repo.defaultBranch ? '' : ` GitHub runs that trigger from ${repo.defaultBranch}, so it works once this change is there too.`}` : '';
-        const notes = { refresh, approve: adds(APPROVE_FILE) ? APPROVE_NOTE : '', comments, later: update ? laterNote(repo, branch, update) : '' };
+        const notes = { refresh, approve: adds(APPROVE_FILE) ? APPROVE_NOTE : '', comments, later: update ? laterNote(repo, branch) : '' };
         const body = update ? updateBody(update, notes) : change.kind === 'roles' ? rolesBody(refresh, change.roles) : change.kind === 'refresh' ? refreshBody(repo, branch) : SETUP_BODY;
         const pull = await call<{ number: number; html_url: string; head: { sha: string } }>('POST', `${r}/pulls`, { title, head, base: branch, body });
         return { number: pull.number, url: pull.html_url, headSha: pull.head.sha };
