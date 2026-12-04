@@ -1547,7 +1547,8 @@ function RepoStep({ repos, onChoose, failed, missing }: { repos: Repo[] | null; 
             aria-selected={i === active}
             onClick={() => onChoose(r)}
             onMouseEnter={() => setActive(i)}
-            className={`group flex h-14 w-full items-center gap-3 px-3 text-left outline-none transition-colors duration-100 ${i === active ? 'bg-hover' : ''}`}
+            onFocus={() => setActive(i)}
+            className={`group flex h-14 w-full items-center gap-3 px-3 text-left outline-none transition-colors duration-100 focus-visible:bg-hover focus-visible:shadow-[inset_0_0_0_2px_color-mix(in_oklab,var(--color-action)_45%,transparent)] ${i === active ? 'bg-hover' : ''}`}
           >
             <img src={r.avatarUrl} alt="" width={28} height={28} className="size-7 rounded-[7px] bg-strip hairline" />
             <span className="min-w-0 flex-1">
@@ -1596,7 +1597,7 @@ function Choices<T extends string>({ label, options, value, onChange, top = 'mt-
         return (
           <label
             key={o.id}
-            className={`flex flex-col justify-start rounded-[7px] px-3 py-2.5 transition-colors duration-150 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-action/30 ${o.disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} ${on ? 'bg-panel hairline' : o.disabled ? '' : 'hover:bg-hover'}`}
+            className={`flex flex-col justify-start rounded-[7px] px-3 py-2.5 transition-colors duration-150 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-action/30 ${o.disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} ${on ? 'bg-panel shadow-[inset_0_0_0_1px_var(--color-edge-strong)]' : o.disabled ? '' : 'hover:bg-hover'}`}
           >
             <input type="radio" name={label} className="sr-only" checked={on} disabled={o.disabled} onChange={() => onChange(o.id)} />
             <span className={`flex items-center gap-2.5 ${three ? 'sm:flex-col sm:items-start sm:gap-2' : ''}`}>
@@ -1607,7 +1608,7 @@ function Choices<T extends string>({ label, options, value, onChange, top = 'mt-
               )}
               <span className={`block text-[14px] font-medium ${on ? 'text-ink' : 'text-ink-2'}`}>{o.title}</span>
             </span>
-            {o.note && <span className={`mt-1 block text-[12.5px] leading-snug [text-wrap:pretty] ${on ? 'text-ink-3' : 'text-ink-4'}`}>{o.note}</span>}
+            {o.note && <span className="mt-1 block text-[12.5px] leading-snug text-ink-3 [text-wrap:pretty]">{o.note}</span>}
           </label>
         );
       })}

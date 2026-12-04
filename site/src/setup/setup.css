@@ -44,8 +44,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .setup-pop,
-  .setup-fresh {
+  .setup-pop {
     animation: none;
   }
 }
