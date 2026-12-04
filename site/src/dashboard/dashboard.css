@@ -1,7 +1,7 @@
 /* The dashboard's own styles. shadcn's base (copied in as shadcn-tailwind.css), with the look of the
-   reference Tommy picked on Nov 12 2026: quiet neutral greys with a faint warm tint, hairline borders
-   and one soft blue for actions. Kept apart from ../index.css,
-   so the landing page and the setup page keep their own look. */
+   reference picked on Nov 12 2026: quiet neutral greys with a faint warm tint, hairline borders
+   and one soft blue for actions: the Hairline look. The setup page uses it too, through
+   ../setup/setup.css. Kept apart from ../index.css, so the landing page keeps its own look. */
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "./shadcn-tailwind.css";
