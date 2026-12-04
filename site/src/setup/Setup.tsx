@@ -1597,9 +1597,10 @@ function Choices<T extends string>({ label, options, value, onChange, top = 'mt-
         return (
           <label
             key={o.id}
-            className={`flex flex-col justify-start rounded-[7px] px-3 py-2.5 transition-colors duration-150 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-action/30 ${o.disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} ${on ? 'bg-panel shadow-[inset_0_0_0_1px_var(--color-edge-strong)]' : o.disabled ? '' : 'hover:bg-hover'}`}
+            className={`relative flex flex-col justify-start rounded-[7px] py-2.5 pl-3 pr-7 transition-colors duration-150 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-action/30 ${o.disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} ${on ? 'bg-panel shadow-[inset_0_0_0_1px_var(--color-edge-strong)]' : o.disabled ? '' : 'hover:bg-hover'}`}
           >
             <input type="radio" name={label} className="sr-only" checked={on} disabled={o.disabled} onChange={() => onChange(o.id)} />
+            {on && <Check className="absolute right-2.5 top-3 size-3.5 text-ink-2" />}
             <span className={`flex items-center gap-2.5 ${three ? 'sm:flex-col sm:items-start sm:gap-2' : ''}`}>
               {o.icon && (
                 <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 shrink-0" fill={o.icon.color} fillRule="evenodd">
@@ -1786,7 +1787,7 @@ function AddStep(props: {
             {!already && scope === 'new' && (
               <>
                 <Fact center icon={<Check className="size-4" />}>
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">Reviews PRs into {picker}</span>
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">Reviews PRs into {picker}</span>
                 </Fact>
                 {mergedInto && (
                   <Fact icon={<Check className="size-4" />}>
@@ -1808,7 +1809,7 @@ function AddStep(props: {
               <Fact center={!pickFileBranch} tall={pickFileBranch} icon={<LockIcon className="size-4" />}>
                 <span className="flex items-center justify-between gap-3">
                   {pickFileBranch ? (
-                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">Opens a PR into {picker}</span>
+                    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">Opens a PR into {picker}</span>
                   ) : (
                     <span className="[text-wrap:pretty]">{fileCount > 1 ? `Needs ${countWord(fileCount)} small files to run. We open a PR with them, and you decide whether to merge.` : 'Needs one small file to run. We open a PR with it, and you decide whether to merge.'}</span>
                   )}
