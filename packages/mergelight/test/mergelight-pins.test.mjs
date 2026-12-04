@@ -79,3 +79,16 @@ test("the facts don't say fork pull requests never get secrets: a repository can
   assert.match(prompt, /By default GitHub gives pull requests from forks no secrets, but a repository can change that/);
   assert.doesNotMatch(prompt, /pull requests from forks get no secrets/);
 });
+
+test("an update into another branch than the default one tells every reviewer and the checker that comments and schedules get it later", () => {
+  const other = { ...input, pr: { ...input.pr, baseRef: "release/1.1.4", defaultBranch: "main" } };
+  for (const prompt of everyPrompt(other)) {
+    assert.ok(prompt.includes("This pull request goes into release/1.1.4, not into main, the repository's default branch."));
+    assert.match(prompt, /a workflow that a comment or a schedule starts always from the version on main/);
+    assert.match(prompt, /They run as they did before this pull request, so nothing gets worse\./);
+    assert.match(prompt, /don't ask for the same change on main/);
+  }
+  assert.doesNotMatch(buildHunterPrompt({ ...other, pr: { ...other.pr, baseRef: "main" } }, "behavior"), /not into main/, "an update into the default branch has no lag to explain");
+  assert.doesNotMatch(buildHunterPrompt({ ...other, pr: { ...other.pr, defaultBranch: undefined } }, "behavior"), /the repository's default branch\./, "nor does one whose default branch isn't known");
+  assert.doesNotMatch(buildHunterPrompt({ ...other, mergelightAction: false }, "behavior"), /not into main/, "and a pull request that doesn't touch Mergelight's workflow says nothing");
+});

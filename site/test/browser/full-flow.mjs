@@ -374,6 +374,8 @@ await run('pinned-behind', { onBase: customized(`${OLD_SHA} # v0.1.0`), login: t
   expect(!/First review/.test(after) && !/see what a review looks like/.test(after), "doesn't call it the first review");
   expect(/Changes only the Mergelight version lines in your file/.test(before) && /Adds the small job/.test(before), 'one existing file, and says it adds the job');
   expect(/Only the Mergelight version lines change/.test(pull?.body.body) && /also adds a small job that keeps/.test(pull?.body.body), 'the PR says the same');
+  // The update goes into staging, and GitHub runs comment and scheduled workflows from main, the default branch.
+  expect(/This pull request reviews itself with the new version\. Reviews that a comment starts, and scheduled jobs, run from main, so they move to v0\.2\.0 once this change is there too\.$/.test(pull?.body.body), 'the PR says when comments and schedules get the update');
   // A workflow changed by hand doesn't get the comment trigger, and the card says how to add it.
   expect(/Your workflow was changed by hand, so answering the findings in a comment needs its trigger added by hand too\./.test(before) && !/issue_comment/.test(file ?? ''), 'a workflow changed by hand is pointed to the trigger, not changed');
   // The approval job goes in where it's missing, on the same release.
