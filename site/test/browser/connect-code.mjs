@@ -396,7 +396,7 @@ await scenario('link-from-the-pull-request', { comments: [CLAUDE_COMMENT()], che
   await click('label', 'API key');
   const keyed = await until((x) => /OPENAI_API_KEY/.test(x), 'the API key steps');
   expect(/OpenAI/.test(keyed) && /Anthropic/.test(keyed) && !/Your plan.*ChatGPT/.test(keyed), 'the tiles name who bills for a key');
-  expect(await page.evaluate(() => document.querySelectorAll('[role=radiogroup] svg').length === 3), 'each AI has its logo, Gemini for Antigravity');
+  expect(await page.evaluate(() => document.querySelectorAll('[role=radiogroup] svg[data-logo]').length === 3), 'each AI has its logo, Gemini for Antigravity');
   await wait(700);
   await shot('key');
 });

@@ -1603,7 +1603,7 @@ function Choices<T extends string>({ label, options, value, onChange, top = 'mt-
             {on && <Check className="absolute right-2.5 top-3 size-3.5 text-ink-2" />}
             <span className={`flex items-center gap-2.5 ${three ? 'sm:flex-col sm:items-start sm:gap-2' : ''}`}>
               {o.icon && (
-                <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 shrink-0" fill={o.icon.color} fillRule="evenodd">
+                <svg data-logo viewBox="0 0 24 24" aria-hidden="true" className="size-5 shrink-0" fill={o.icon.color} fillRule="evenodd">
                   <path d={o.icon.path} />
                 </svg>
               )}
