@@ -1323,7 +1323,7 @@ function Heading({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
 
 function BackButton({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="-ml-2 mb-4 flex h-8 items-center gap-1 rounded-[8px] pl-1.5 pr-2.5 text-[13px] text-ink-3 outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:ring-3 focus-visible:ring-action/30">
+    <button type="button" onClick={onClick} className="-ml-2 mb-4 flex h-8 items-center gap-1 rounded-[8px] pl-1.5 pr-2.5 text-[13px] text-ink-3 outline-hidden transition-colors hover:bg-hover hover:text-ink focus-visible:ring-3 focus-visible:ring-action/30">
       <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="size-4">
         <path d="m10 4-4 4 4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
@@ -1337,15 +1337,15 @@ function BackButton({ onClick }: { onClick: () => void }) {
 // inset panel 10px, a button 8px, a segment 7px, a code chip 5px. The action colour is for the one main button of a
 // step and for focus rings, never for links or decoration.
 
-const BUTTON = 'flex h-11 w-full items-center justify-center gap-2.5 rounded-[8px] text-[15px] font-medium outline-none transition-colors duration-150 focus-visible:ring-3 focus-visible:ring-action/30';
+const BUTTON = 'flex h-11 w-full items-center justify-center gap-2.5 rounded-[8px] text-[15px] font-medium outline-hidden transition-colors duration-150 focus-visible:ring-3 focus-visible:ring-action/30';
 /** The one main action of a step, full width, as on the dashboard's sign-in card. */
 const PRIMARY = `${BUTTON} bg-action text-action-ink highlight hover:bg-action-hover`;
 /** A second action under the main one: an outline button. */
 const SECONDARY = `${BUTTON} bg-panel text-ink shadow-[inset_0_0_0_1px_var(--color-edge-strong)] hover:bg-strip`;
 /** A small outline button in a line: View files, Change, Connect. */
-const SMALL = 'h-8 shrink-0 rounded-[8px] bg-panel px-2.5 text-[13px] font-medium text-ink shadow-[inset_0_0_0_1px_var(--color-edge-strong)] outline-none transition-colors duration-100 hover:bg-strip focus-visible:ring-3 focus-visible:ring-action/30 aria-expanded:bg-strip disabled:pointer-events-none disabled:opacity-50';
+const SMALL = 'h-8 shrink-0 rounded-[8px] bg-panel px-2.5 text-[13px] font-medium text-ink shadow-[inset_0_0_0_1px_var(--color-edge-strong)] outline-hidden transition-colors duration-100 hover:bg-strip focus-visible:ring-3 focus-visible:ring-action/30 aria-expanded:bg-strip disabled:pointer-events-none disabled:opacity-50';
 /** A ghost button inside an inset panel, such as Copy. */
-const GHOST = 'shrink-0 rounded-[7px] px-2.5 py-1.5 text-[13px] text-ink-3 outline-none transition-colors duration-100 hover:bg-hover hover:text-ink focus-visible:ring-3 focus-visible:ring-action/30';
+const GHOST = 'shrink-0 rounded-[7px] px-2.5 py-1.5 text-[13px] text-ink-3 outline-hidden transition-colors duration-100 hover:bg-hover hover:text-ink focus-visible:ring-3 focus-visible:ring-action/30';
 /** A link to another page, on its own line, with the arrow: ink with a quiet underline. */
 const LINK = 'flex w-fit items-center gap-1 text-[13.5px] font-medium text-ink underline decoration-ink/25 underline-offset-4 transition-colors hover:decoration-ink';
 /** A link inside a sentence. */
@@ -1355,7 +1355,7 @@ const INSET = 'rounded-[10px] bg-panel hairline';
 /** A bit of code in a sentence. */
 const CODE = 'rounded-[5px] bg-strip px-1.5 py-0.5 font-mono text-[12px] text-ink-2';
 /** A bit of code in a sentence that copies itself. */
-const CHIP = `${CODE} outline-none transition-colors hover:text-ink focus-visible:ring-3 focus-visible:ring-action/30`;
+const CHIP = `${CODE} outline-hidden transition-colors hover:text-ink focus-visible:ring-3 focus-visible:ring-action/30`;
 
 function External({ className = 'size-3.5' }: { className?: string }) {
   return (
@@ -1526,7 +1526,7 @@ function RepoStep({ repos, onChoose, failed, missing }: { repos: Repo[] | null; 
             }}
             placeholder="Search repos"
             aria-label="Search repos"
-            className="h-10 w-full rounded-[8px] bg-panel pl-10 pr-3.5 text-[16px] text-ink shadow-[inset_0_0_0_1px_var(--color-edge-strong)] outline-none transition-shadow placeholder:text-ink-4 focus-visible:ring-3 focus-visible:ring-action/30 md:text-[14px]"
+            className="h-10 w-full rounded-[8px] bg-panel pl-10 pr-3.5 text-[16px] text-ink shadow-[inset_0_0_0_1px_var(--color-edge-strong)] outline-hidden transition-shadow placeholder:text-ink-4 focus-visible:ring-3 focus-visible:ring-action/30 md:text-[14px]"
           />
         </div>
       )}
@@ -1548,7 +1548,7 @@ function RepoStep({ repos, onChoose, failed, missing }: { repos: Repo[] | null; 
             onClick={() => onChoose(r)}
             onMouseEnter={() => setActive(i)}
             onFocus={() => setActive(i)}
-            className={`group flex h-14 w-full items-center gap-3 px-3 text-left outline-none transition-colors duration-100 focus-visible:bg-hover focus-visible:shadow-[inset_0_0_0_2px_color-mix(in_oklab,var(--color-action)_45%,transparent)] ${i === active ? 'bg-hover' : ''}`}
+            className={`group flex h-14 w-full items-center gap-3 px-3 text-left outline-hidden transition-colors duration-100 focus-visible:bg-hover focus-visible:shadow-[inset_0_0_0_2px_color-mix(in_oklab,var(--color-action)_45%,transparent)] ${i === active ? 'bg-hover' : ''}`}
           >
             <img src={r.avatarUrl} alt="" width={28} height={28} className="size-7 rounded-[7px] bg-strip hairline" />
             <span className="min-w-0 flex-1">
@@ -1597,7 +1597,7 @@ function Choices<T extends string>({ label, options, value, onChange, top = 'mt-
         return (
           <label
             key={o.id}
-            className={`relative flex flex-col justify-start rounded-[7px] py-2.5 pl-3 pr-7 transition-colors duration-150 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-action/30 ${o.disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} ${on ? 'bg-panel shadow-[inset_0_0_0_1px_var(--color-edge-strong)]' : o.disabled ? '' : 'hover:bg-hover'}`}
+            className={`relative flex flex-col justify-start rounded-[7px] py-2.5 pl-3 pr-7 transition-colors duration-150 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-action/30 has-[:focus-visible]:outline-hidden ${o.disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} ${on ? 'bg-panel shadow-[inset_0_0_0_1px_var(--color-edge-strong)]' : o.disabled ? '' : 'hover:bg-hover'}`}
           >
             <input type="radio" name={label} className="sr-only" checked={on} disabled={o.disabled} onChange={() => onChange(o.id)} />
             {on && <Check className="absolute right-2.5 top-3 size-3.5 text-ink-2" />}
@@ -1624,7 +1624,7 @@ function Segment<T extends string>({ label, options, value, onChange }: { label:
       {options.map((o) => {
         const on = value === o.id;
         return (
-          <label key={o.id} className={`relative flex h-8 flex-1 cursor-pointer items-center justify-center rounded-[7px] text-[14px] transition-colors duration-150 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-action/30 ${on ? 'text-ink' : 'text-ink-3 hover:text-ink-2'}`}>
+          <label key={o.id} className={`relative flex h-8 flex-1 cursor-pointer items-center justify-center rounded-[7px] text-[14px] transition-colors duration-150 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-action/30 has-[:focus-visible]:outline-hidden ${on ? 'text-ink' : 'text-ink-3 hover:text-ink-2'}`}>
             <input type="radio" name={label} className="sr-only" checked={on} onChange={() => onChange(o.id)} />
             {on && <motion.span layoutId={`${label} pill`} transition={{ type: 'spring', bounce: 0, duration: 0.28 }} className="absolute inset-0 rounded-[7px] bg-panel hairline" />}
             <span className="relative">{o.title}</span>
@@ -1807,7 +1807,7 @@ function AddStep(props: {
             )}
             {!already && (
               <Fact center={!pickFileBranch} tall={pickFileBranch} icon={<LockIcon className="size-4" />}>
-                <span className="flex items-center justify-between gap-3">
+                <span className={`flex items-center justify-between gap-3 ${pickFileBranch ? 'flex-wrap gap-y-2' : ''}`}>
                   {pickFileBranch ? (
                     <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">Opens a PR into {picker}</span>
                   ) : (
@@ -1870,7 +1870,7 @@ function AddStep(props: {
 function BranchPicker({ branches, value, suggested, onChange }: { branches: string[]; value: string; suggested: string; onChange: (v: string) => void }) {
   return (
     <Select.Root value={value} onValueChange={onChange}>
-      <Select.Trigger aria-label="Branch to review" className="inline-flex h-8 max-w-full items-center gap-1 rounded-[8px] bg-panel pl-2.5 pr-1.5 font-mono text-[13px] text-ink shadow-[inset_0_0_0_1px_var(--color-edge-strong)] outline-none transition-colors hover:bg-strip focus-visible:ring-3 focus-visible:ring-action/30 data-[state=open]:bg-strip">
+      <Select.Trigger aria-label="Branch to review" className="inline-flex h-8 max-w-full items-center gap-1 rounded-[8px] bg-panel pl-2.5 pr-1.5 font-mono text-[13px] text-ink shadow-[inset_0_0_0_1px_var(--color-edge-strong)] outline-hidden transition-colors hover:bg-strip focus-visible:ring-3 focus-visible:ring-action/30 data-[state=open]:bg-strip">
         <span className="truncate">
           <Select.Value />
         </span>
@@ -1884,7 +1884,7 @@ function BranchPicker({ branches, value, suggested, onChange }: { branches: stri
         <Select.Content position="popper" sideOffset={6} align="start" className="setup-pop menu-rim z-50 max-h-[280px] min-w-[220px] overflow-hidden rounded-[12px] p-1">
           <Select.Viewport>
             {branches.map((b) => (
-              <Select.Item key={b} value={b} className="flex h-9 cursor-pointer select-none items-center justify-between gap-4 rounded-[7px] px-2.5 font-mono text-[13px] text-ink-2 outline-none data-[highlighted]:bg-hover data-[highlighted]:text-ink data-[state=checked]:text-ink">
+              <Select.Item key={b} value={b} className="flex h-9 cursor-pointer select-none items-center justify-between gap-4 rounded-[7px] px-2.5 font-mono text-[13px] text-ink-2 outline-hidden data-[highlighted]:bg-hover data-[highlighted]:text-ink data-[state=checked]:text-ink">
                 <Select.ItemText>{b}</Select.ItemText>
                 <span className="flex items-center gap-2">
                   {b === suggested && <span className="font-sans text-[12px] text-ink-4">Most PRs</span>}
@@ -1947,7 +1947,7 @@ function FileView({ files, version, onClose }: { files: WorkflowFile[]; version?
           <span className="text-ink-4">.github/workflows/</span>
           {files.length === 1 && <span className="text-ink">{files[0]!.name}</span>}
         </p>
-        <button type="button" onClick={onClose} aria-label="Close" className="grid size-8 shrink-0 place-items-center rounded-[8px] text-ink-3 outline-none transition-colors duration-100 hover:bg-hover hover:text-ink focus-visible:ring-3 focus-visible:ring-action/30">
+        <button type="button" onClick={onClose} aria-label="Close" className="grid size-8 shrink-0 place-items-center rounded-[8px] text-ink-3 outline-hidden transition-colors duration-100 hover:bg-hover hover:text-ink focus-visible:ring-3 focus-visible:ring-action/30">
           <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="size-4">
             <path d="m4.5 4.5 7 7m0-7-7 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
           </svg>
@@ -1963,7 +1963,7 @@ function FileView({ files, version, onClose }: { files: WorkflowFile[]; version?
           {version ? <li className="inline-flex h-6 items-center gap-1.5 rounded-[6px] bg-panel px-2 hairline"><LockIcon className="size-3.5 text-ink-4" /> Pinned to {version}</li> : <li className="inline-flex h-6 items-center gap-1.5 rounded-[6px] bg-panel px-2 hairline"><Check className="size-3.5 text-ink-4" /> Updates by itself</li>}
         </ul>
       </div>
-      <div tabIndex={0} aria-label="The files' contents" className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-panel pb-7 font-mono text-[12px] leading-[20px] outline-none shadow-[inset_0_1px_0_var(--color-line)] [mask-image:linear-gradient(to_bottom,black_calc(100%-28px),transparent)] focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-action/30">
+      <div tabIndex={0} aria-label="The files' contents" className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-panel pb-7 font-mono text-[12px] leading-[20px] outline-hidden shadow-[inset_0_1px_0_var(--color-line)] [mask-image:linear-gradient(to_bottom,black_calc(100%-28px),transparent)] focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-action/30">
         {files.map((file) => (
           <section key={file.name} className="pt-3">
             <div className="mb-2 px-5 font-sans">
@@ -2024,7 +2024,7 @@ function FileSheet({ open, files, version, onClose }: { open: boolean; files: Wo
                 animate={reduce ? { opacity: 1 } : { y: 0 }}
                 exit={hidden}
                 transition={SPRING}
-                className="fixed inset-x-0 bottom-0 z-50 h-[88dvh] overflow-hidden rounded-t-[16px] bg-shell pb-[env(safe-area-inset-bottom)] shadow-[inset_0_1px_0_var(--color-edge-strong)] outline-none"
+                className="fixed inset-x-0 bottom-0 z-50 h-[88dvh] overflow-hidden rounded-t-[16px] bg-shell pb-[env(safe-area-inset-bottom)] shadow-[inset_0_1px_0_var(--color-edge-strong)] outline-hidden"
               >
                 <Dialog.Title className="sr-only">The workflow file</Dialog.Title>
                 <FileView files={files} version={version} onClose={onClose} />
@@ -2375,7 +2375,7 @@ function ConnectStep({ repo, pr, status, code: found, ask = null, commandWhy = n
           <Numbered n={2}>
             Paste the code Claude shows you
             <span className={`${INSET} mt-2 flex items-center gap-2 py-1.5 pl-4 pr-1.5`}>
-              <input aria-label="Code from Claude" value={pasted} disabled={!claudeUrl || sending === 'sent'} onChange={(e) => setPasted(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && sendCode()} placeholder="Paste here" autoComplete="off" spellCheck={false} className="min-w-0 flex-1 bg-transparent font-mono text-[16px] text-ink outline-none placeholder:text-ink-4 md:text-[13px]" />
+              <input aria-label="Code from Claude" value={pasted} disabled={!claudeUrl || sending === 'sent'} onChange={(e) => setPasted(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && sendCode()} placeholder="Paste here" autoComplete="off" spellCheck={false} className="min-w-0 flex-1 bg-transparent font-mono text-[16px] text-ink outline-hidden placeholder:text-ink-4 md:text-[13px]" />
               <button type="button" onClick={sendCode} disabled={!pasted.trim() || sending === 'sending' || sending === 'sent'} className={SMALL}>
                 Connect
               </button>
