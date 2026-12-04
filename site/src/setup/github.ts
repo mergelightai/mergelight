@@ -298,7 +298,7 @@ const COMMENTS_NOTE =
   ' The review workflow also gets the trigger that lets a pull request comment that mentions @mergelight-ai answer the findings, which reviews it again: one more event, its part of the condition, and a concurrency group per comment.';
 /** GitHub runs comment and scheduled workflows from the default branch only, so an update into another branch reaches them later. */
 const laterNote = (repo: Repo, branch: string) =>
-  branch === repo.defaultBranch ? '' : ` Reviews that a comment starts, and scheduled jobs, run the workflow on ${repo.defaultBranch}, so they keep the Mergelight version pinned there until this change is there too.`;
+  branch === repo.defaultBranch ? '' : ` Reviews that a comment starts, and scheduled jobs, use the workflow on ${repo.defaultBranch}, so they get this change once it is there too.`;
 const updateBody = (release: Release, notes: { refresh: string; approve: string; comments: string; later: string }) =>
   `Moves the workflow to [${release.tag}](https://github.com/mergelightai/mergelight/releases/tag/${release.tag}), pinned to its exact commit. ${notes.comments ? 'Besides the Mergelight version lines, the review workflow changes in one way.' : 'Only the Mergelight version lines change.'}${notes.comments}${notes.refresh}${notes.approve} This pull request reviews itself with the new version.${notes.later}`;
 /** Says nothing about which AI, so it stays true when a second change lands on the same pull request. */
