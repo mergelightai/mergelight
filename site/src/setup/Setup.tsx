@@ -10,7 +10,7 @@ import { hasCommentTrigger, withCommentTrigger } from './comment-trigger';
 import { OPENAI_PATH } from '../brandIcons';
 import { Check, GitHubIcon } from '../ui';
 import type { ConnectLink } from './github';
-import { compareVersions, cleanUrl, finishSignIn, GitHubError, INSTALL_URL, onlyAi, onRef, OpenPrError, ScanLimitError, readConnectLink, readInstalled, rememberConnect, rememberRepo, reviewAppUrl, takeRememberedConnect, takeRememberedRepo, isPinned, mockClient, pinned, realClient, APPROVE_FILE, REFRESH_FILE, signInUrl, wakeTokenServer, withReviewer, WorkflowEditError, type CheckStatus, type ConnectCode, type GitHubClient, type Release, type Repo, type RepoDetails, type SetupPr, type WorkflowFile } from './github';
+import { compareVersions, cleanUrl, finishSignIn, GitHubError, INSTALL_URL, onlyAi, onRef, OpenPrError, ScanLimitError, readConnectLink, readInstalled, rememberConnect, rememberRepo, reviewAppUrl, takeRememberedConnect, takeRememberedRepo, isPinned, mockClient, pinned, RateLimitError, realClient, APPROVE_FILE, REFRESH_FILE, signInUrl, wakeTokenServer, withReviewer, WorkflowEditError, type CheckStatus, type ConnectCode, type GitHubClient, type Release, type Repo, type RepoDetails, type SetupPr, type WorkflowFile } from './github';
 import { AIS, aiName, anyLogin, checkerFor, connectsAfterMerge, defaultPicksChecker, isStandard, readsPlanLogin, runsOnBase, waitsForBase, LOGIN_INPUTS, LOGIN_SECRET, loginInputs, loginsFrom, loginsIn, passesLogin, passingAntigravity, readRoles, reviewerFixedBy, rolesFor, withInputs, withoutInputs, withRoles, type Ai, type Logins, type Roles } from './roles';
 
 const CHATGPT_SECURITY = 'https://chatgpt.com/settings/security';
@@ -63,6 +63,45 @@ function refreshLike(review: string): string {
   return isPinned(live) ? pinned(refreshFile, { sha: live.ref, tag: live.version ?? live.ref.slice(0, 7) }) : onRef(refreshFile, live.ref);
 }
 
+/**
+ * The release a repo's update moves it to. Only a pinned repo has one, as a moving tag gets each release by itself, and
+ * only forward: a repo pinned to a release newer than @v0's, as this page did before it went by @v0, isn't offered an
+ * older one.
+ */
+function updateFor(details: RepoDetails | null): Release | null {
+  const installed = details?.installed;
+  const release = details?.release;
+  if (!installed || !release || !isPinned(installed) || installed.ref === release.sha) return null;
+  const version = installed.version ?? '';
+  return /^v\d+\.\d+\.\d+$/.test(version) && compareVersions(version, release.tag) >= 0 ? null : release;
+}
+
+/**
+ * What an update's pull request gets (`prFiles`), and which of it the page shows (`files`). The same for one repo and
+ * for every repo at once. It moves the version lines of what the pull request's branch holds, so a change of AI waiting
+ * there stays. One whose Mergelight step is gone has no version to move, so it stops the update rather than claiming it
+ * worked. The review also gets the trigger for answering the findings in a comment, where the workflow's shape is known.
+ */
+function updateFiles(details: RepoDetails, release: Release): { files: WorkflowFile[]; prFiles: WorkflowFile[] } {
+  const live = details.installed?.content ?? '';
+  const version = (content: string) => pinned(content, release);
+  const review: WorkflowFile = { name: 'mergelight.yml', content: version(withCommentTrigger(live) ?? live), edit: (current) => (readInstalled(current) ? version(withCommentTrigger(current) ?? current) : null) };
+  // The job that turns a "needs a human" check green when someone approves gets its version lines moved, and goes in
+  // where it's missing, so a repo this page set up before it added the job gets it.
+  const list: WorkflowFile[] = [review, { name: APPROVE_FILE, content: version(approveFile), edit: version, orAdd: true }];
+  // A refresh job an open PR has already, edited or not, only gets its version lines moved. Where the branch has one,
+  // a PR that took it out stops the change rather than getting it back.
+  if (details.refresh) {
+    const all = [...list, { name: REFRESH_FILE, content: version(details.refresh), edit: version }];
+    return { files: all, prFiles: all };
+  }
+  // Where the branch has none, it goes in only where the workflow the PR ends up with reads a ChatGPT plan's login: an
+  // open PR may have changed which one it reads. A repo with only keys or a Claude login doesn't get it.
+  const wanted = details.secretNames.includes(CHATGPT_SECRET) || !details.hasApiKey;
+  const job: WorkflowFile = { name: REFRESH_FILE, content: refreshJob(release), edit: version, orAdd: true, addIf: (review) => wanted && readsPlanLogin(review) };
+  return { files: wanted && readsChatgpt(live) ? [...list, job] : list, prFiles: [...list, job] };
+}
+
 /** GitHub's own editor, already filled in. Nothing is written until the person commits it there. */
 function newFileUrl(repo: string, branch: string, content: string): string {
   const path = branch.split('/').map(encodeURIComponent).join('/');
@@ -82,10 +121,13 @@ function useWide(): boolean {
   );
 }
 
-type View = 'welcome' | 'settling' | 'repo' | 'review-app' | 'add' | 'finish' | 'connect' | 'live' | 'roles';
-const ORDER: View[] = ['welcome', 'settling', 'repo', 'review-app', 'add', 'finish', 'connect', 'live', 'roles'];
-/** Where each view sits on the rail. Add and finish are the same step to the person. Choosing the AI is for a repo that's on. */
-const RAIL: Record<View, number> = { welcome: 0, settling: 1, repo: 1, 'review-app': 1, add: 2, finish: 2, connect: 3, live: 4, roles: 4 };
+type View = 'welcome' | 'settling' | 'repo' | 'updates' | 'review-app' | 'add' | 'finish' | 'connect' | 'live' | 'roles';
+const ORDER: View[] = ['welcome', 'settling', 'repo', 'updates', 'review-app', 'add', 'finish', 'connect', 'live', 'roles'];
+/**
+ * Where each view sits on the rail. Add and finish are the same step to the person, and so is updating every repo at
+ * once. Choosing the AI is for a repo that's on.
+ */
+const RAIL: Record<View, number> = { welcome: 0, settling: 1, repo: 1, updates: 2, 'review-app': 1, add: 2, finish: 2, connect: 3, live: 4, roles: 4 };
 
 /** Why a change of AI didn't open a pull request. */
 /** Why the roles can't be changed here: set up its own way, another branch reviews, not all branches or secrets seen, no login, or the version. */
@@ -315,11 +357,24 @@ export default function Setup() {
       .finally(cleanUrl);
   }, [params, start, backFromInstall]);
 
+  /**
+   * Whether a list of repos has loaded. A refresh that fails after that keeps it, as GitHub's limit may only be used up
+   * for now, unless GitHub says the sign-in itself ended: then only a new one helps.
+   */
+  const listed = useRef(false);
   const loadRepos = useCallback(() => {
-    client?.repos().then(setRepos, () => {
-      setSignInFailed(true);
-      setView((v) => (v === 'settling' ? 'repo' : v));
-    });
+    client?.repos().then(
+      (list) => {
+        listed.current = true;
+        setRepos(list);
+        setSignInFailed(false);
+      },
+      (err: unknown) => {
+        if (listed.current && !(err instanceof GitHubError && err.status === 401)) return;
+        setSignInFailed(true);
+        setView((v) => (v === 'settling' ? 'repo' : v));
+      },
+    );
   }, [client]);
   useEffect(loadRepos, [loadRepos]);
 
@@ -510,13 +565,8 @@ export default function Setup() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repos]);
 
-  /**
-   * A pinned repo only moves when someone asks, and anything else in its file stays theirs. Only forward: a repo pinned
-   * to a release newer than @v0's, as this page did before it went by @v0, isn't offered an older one as an update.
-   */
-  const pinnedVersion = details?.installed?.version ?? '';
-  const ahead = Boolean(details?.release && /^v\d+\.\d+\.\d+$/.test(pinnedVersion) && compareVersions(pinnedVersion, details.release.tag) >= 0);
-  const update = details?.installed && details.release && isPinned(details.installed) && details.installed.ref !== details.release.sha && !ahead ? details.release : null;
+  /** A pinned repo only moves when someone asks, and anything else in its file stays theirs. */
+  const update = updateFor(details);
   /**
    * New repos are pinned to the release @v0 is on, the newest whose canary passed, so a bad release can't reach them by itself. If the release can't be
    * read, they follow the moving tag instead, which still works.
@@ -541,19 +591,15 @@ export default function Setup() {
    * PR has gets its version moved whatever main's workflow reads.
    */
   const { files, prFiles } = useMemo<{ files: WorkflowFile[]; prFiles: WorkflowFile[] }>(() => {
-    // An update moves the version lines of what the pull request's branch holds, so a change of AI waiting there stays.
-    // One whose Mergelight step is gone has no version to move, so it stops the update rather than claiming it worked.
-    const moves = update ? { edit: (current: string) => (readInstalled(current) ? pinned(withCommentTrigger(current) ?? current, update) : null) } : {};
-    const list: WorkflowFile[] = [{ name: 'mergelight.yml', content: workflow, ...moves }];
+    if (details && update) return updateFiles(details, update);
+    const list: WorkflowFile[] = [{ name: 'mergelight.yml', content: workflow }];
     if (!details || !repo) return { files: list, prFiles: list };
     const version = (content: string) => (pinTo ? pinned(content, pinTo) : content);
-    // The job that turns a "needs a human" check green when someone approves. A setup adds it where it's missing and leaves
-    // one that's there as it is. An update moves its version lines too, and adds it where it's missing, so a repo this
-    // page set up before it added the job gets it.
-    list.push(update ? { name: APPROVE_FILE, content: version(approveFile), edit: version, orAdd: true } : { name: APPROVE_FILE, content: version(approveFile), keep: true });
-    // A refresh job an open PR has already, edited or not, only gets its version lines moved. Where the branch has one,
-    // a PR that took it out stops the change rather than getting it back. Where it has none, it goes in only where the
-    // PR has none either.
+    // The job that turns a "needs a human" check green when someone approves. A setup adds it where it's missing and
+    // leaves one that's there as it is.
+    list.push({ name: APPROVE_FILE, content: version(approveFile), keep: true });
+    // A refresh job the branch has already only gets its version lines moved. Where it has none, it goes in only where
+    // the PR has none either.
     if (details.refresh) {
       list.push({ name: REFRESH_FILE, content: version(details.refresh), edit: version });
       return { files: list, prFiles: list };
@@ -564,7 +610,7 @@ export default function Setup() {
     const wanted = details.secretNames.includes(CHATGPT_SECRET) || !details.hasApiKey;
     const job: WorkflowFile = { name: REFRESH_FILE, content: refreshJob(pinTo), edit: version, orAdd: true, addIf: (review) => wanted && readsPlanLogin(review) };
     const shown = wanted && readsChatgpt(details.installed?.content) ? [...list, job] : list;
-    return { files: shown, prFiles: update ? [...list, job] : shown };
+    return { files: shown, prFiles: shown };
   }, [workflow, details, repo, pinTo, update]);
   const fileUrl = repo ? newFileUrl(repo.fullName, branch, workflow) : '#';
   // A repo that's on, whose secrets couldn't all be read, may well have a login, so it isn't sent to connect one.
@@ -1176,7 +1222,8 @@ export default function Setup() {
             <Stage viewKey={view} direction={direction}>
               {view === 'welcome' && <Welcome failed={signInFailed} requested={requested} />}
               {view === 'settling' && <SettlingStep />}
-              {view === 'repo' && <RepoStep repos={repos} onChoose={choose} failed={signInFailed} missing={missing} />}
+              {view === 'repo' && <RepoStep repos={repos} onChoose={choose} failed={signInFailed} missing={missing} onUpdateAll={() => setView('updates')} />}
+              {view === 'updates' && client && repos && <UpdateAllStep client={client} repos={repos} onBack={() => setView('repo')} />}
               {view === 'review-app' && repo && <ReviewAppStep repo={repo} onCheck={() => choose(repo)} onBack={back['review-app']!} />}
               {view === 'add' && repo && (
                 <AddStep repo={repo} details={details} ai={yourAi} fileCount={files.length} addsRefresh={Boolean(details && !details.refresh && files.some((f) => f.name === REFRESH_FILE))} branch={branch} setBranch={setBranch} scope={scope} setScope={setScope} fileOpen={fileOpen} onToggleFile={() => setFileOpen((v) => !v)} adding={adding} failed={addFailed} blockedBy={addBlockedBy} detailsFailed={detailsFailed} onRetry={() => choose(repo)} update={update} onAdd={() => void addToRepo()} fileUrl={fileUrl} onBack={adding ? () => undefined : back.add!} onByHand={() => { setFileOpen(false); setView('finish'); }} onContinue={() => afterAdding()} />
@@ -1461,7 +1508,7 @@ function SettlingStep() {
   );
 }
 
-function RepoStep({ repos, onChoose, failed, missing }: { repos: Repo[] | null; onChoose: (r: Repo) => void; failed: boolean; missing: ConnectLink | null }) {
+function RepoStep({ repos, onChoose, failed, missing, onUpdateAll }: { repos: Repo[] | null; onChoose: (r: Repo) => void; failed: boolean; missing: ConnectLink | null; onUpdateAll: () => void }) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const list = useMemo(() => (repos ?? []).filter((r) => r.fullName.toLowerCase().includes(query.trim().toLowerCase())), [repos, query]);
@@ -1564,11 +1611,281 @@ function RepoStep({ repos, onChoose, failed, missing }: { repos: Repo[] | null; 
         {repos && list.length === 0 && <p className="px-4 py-8 text-center text-[13.5px] text-ink-3">No repos match that.</p>}
       </div>
 
+      {/* With one repo, that repo's own page offers its update. */}
+      {repos && repos.length > 1 && (
+        <button type="button" onClick={onUpdateAll} className={`${SECONDARY} mt-4`}>
+          <UpdateIcon className="size-4 text-ink-3" /> Update all repos
+        </button>
+      )}
+
       {/* Same tab: GitHub sends them back here after an install, and after a change because the app has "Redirect on update" on. */}
       {repos && (
         <a href={INSTALL_URL} className="mt-3 flex items-center justify-center gap-1 text-[13px] text-ink-3 transition-colors hover:text-ink">
           Don't see your repo? Add it on GitHub
         </a>
+      )}
+    </div>
+  );
+}
+
+/** What checking a repo found, for updating every repo at once. */
+type Found =
+  | { kind: 'checking' }
+  /** Its details couldn't be read, or the release on @v0 couldn't. */
+  | { kind: 'failed' }
+  | { kind: 'none' }
+  /** The person signed in can't push to it, so no PR of theirs can go there. It isn't read at all. */
+  | { kind: 'read-only' }
+  /** On a moving tag like v0, which gets each release by itself. */
+  | { kind: 'moving' }
+  | { kind: 'current' }
+  | { kind: 'behind'; details: RepoDetails; release: Release };
+type Behind = Extract<Found, { kind: 'behind' }>;
+
+/** What opening a repo's update PR did. */
+type Opened =
+  | { kind: 'opening' }
+  | { kind: 'opened'; pr: SetupPr }
+  /** Its branch holds these files already. */
+  | { kind: 'same' }
+  /** A PR that changes who reviews, or only the refresh job, is open, and an update never goes into one. */
+  | { kind: 'blocked'; pr: SetupPr }
+  | { kind: 'scan' }
+  | { kind: 'no-step' }
+  | { kind: 'refused' }
+  | { kind: 'failed' }
+  /** GitHub's limit ran out before its turn. */
+  | { kind: 'limit' };
+
+function foundIn(details: RepoDetails): Found {
+  if (!details.installed) return { kind: 'none' };
+  if (!isPinned(details.installed)) return { kind: 'moving' };
+  if (!details.release) return { kind: 'failed' };
+  const release = updateFor(details);
+  return release ? { kind: 'behind', details, release } : { kind: 'current' };
+}
+
+/** Why an update PR didn't open, as the one-repo page tells it. */
+function openFailure(err: unknown): Opened {
+  if (err instanceof OpenPrError) return { kind: 'blocked', pr: err.pr };
+  if (err instanceof ScanLimitError) return { kind: 'scan' };
+  if (err instanceof WorkflowEditError && err.reason === 'no-step') return { kind: 'no-step' };
+  if (err instanceof GitHubError && (err.status === 403 || err.status === 404)) return { kind: 'refused' };
+  return { kind: 'failed' };
+}
+
+/**
+ * GitHub asks for a pause between writes, and allows about 80 a minute. A repo's PR takes up to five (its branch, three
+ * files and the PR), so each one waits this long after the one before.
+ */
+const WRITE_PAUSE_MS = 4000;
+
+const untilText = (limit: RateLimitError) => (limit.until ? `until ${limit.until.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'for a few minutes');
+
+function UpdateIcon({ className = 'size-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className={className}>
+      <path d="M12.75 6.5A5 5 0 0 0 3.6 5.2M3.25 9.5a5 5 0 0 0 9.15 1.3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M3.25 2.75v2.75H6M12.75 13.25V10.5H10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/**
+ * Updates every repo that's pinned to an older release. It checks the repos one at a time and shows what it found. One
+ * press then opens each one's update PR, one at a time: the same PR that repo's own Update button opens. It uses only
+ * the person's own sign-in, and nothing merges by itself. One at a time, with a pause between PRs, stays within what
+ * GitHub allows a sign-in, and it stops once GitHub says that's used up.
+ */
+function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient; repos: Repo[]; onBack: () => void }) {
+  // The list as it was on arrival: a new one, read when the tab gets focus again, doesn't start the checks over.
+  const [repos] = useState(listed);
+  const [found, setFound] = useState<Record<string, Found>>({});
+  const [opened, setOpened] = useState<Record<string, Opened>>({});
+  const [phase, setPhase] = useState<'checking' | 'ready' | 'opening' | 'done'>('checking');
+  const [limit, setLimit] = useState<RateLimitError | null>(null);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let stopped = false;
+    void (async () => {
+      for (const repo of repos) {
+        if (stopped) return;
+        if (repo.canPush === false) {
+          setFound((f) => ({ ...f, [repo.fullName]: { kind: 'read-only' } }));
+          continue;
+        }
+        setFound((f) => ({ ...f, [repo.fullName]: { kind: 'checking' } }));
+        const next = await client.details(repo).then(foundIn, (err: unknown) => (err instanceof RateLimitError ? err : ({ kind: 'failed' } as const)));
+        if (stopped) return;
+        if (next instanceof RateLimitError) {
+          setLimit(next);
+          setFound((f) => {
+            const rest = { ...f };
+            delete rest[repo.fullName];
+            return rest;
+          });
+          break;
+        }
+        setFound((f) => ({ ...f, [repo.fullName]: next }));
+      }
+      if (!stopped) setPhase('ready');
+    })();
+    return () => {
+      stopped = true;
+    };
+  }, [client, repos]);
+
+  const behind = repos.filter((r) => found[r.fullName]?.kind === 'behind');
+  const tags = [...new Set(behind.map((r) => (found[r.fullName] as Behind).release.tag))];
+  // All of them move to the release on @v0, unless it moved while they were checked.
+  const tag = tags.length === 1 ? tags[0]! : null;
+  const prs = repos.flatMap((r) => {
+    const o = opened[r.fullName];
+    return o?.kind === 'opened' ? [o.pr] : [];
+  });
+  const checked = repos.filter((r) => found[r.fullName] && found[r.fullName]!.kind !== 'checking').length;
+  const now = repos.find((r) => found[r.fullName]?.kind === 'checking');
+  const openedCount = behind.filter((r) => opened[r.fullName] && opened[r.fullName]!.kind !== 'opening').length;
+  // Once the checks are done, the repos to update come first.
+  const rows = phase === 'checking' ? repos : [...behind, ...repos.filter((r) => !behind.includes(r))];
+  const has = (kind: Opened['kind']) => behind.some((r) => opened[r.fullName]?.kind === kind);
+  const checkFailed = repos.some((r) => found[r.fullName]?.kind === 'failed');
+  // Repos the person can't push to aren't read, so nothing is said about their versions.
+  const readOnly = repos.some((r) => found[r.fullName]?.kind === 'read-only');
+
+  const openAll = async () => {
+    setPhase('opening');
+    for (const [i, repo] of behind.entries()) {
+      if (gone.current) return;
+      const { details, release } = found[repo.fullName] as Behind;
+      if (i > 0) await new Promise((r) => setTimeout(r, WRITE_PAUSE_MS));
+      setOpened((o) => ({ ...o, [repo.fullName]: { kind: 'opening' } }));
+      const result = await client.proposeWorkflows(repo, details.base, updateFiles(details, release).prFiles, { kind: 'update', release }).then(
+        (pr): Opened => (pr ? { kind: 'opened', pr } : { kind: 'same' }),
+        (err: unknown) => (err instanceof RateLimitError ? err : openFailure(err)),
+      );
+      if (gone.current) return;
+      if (result instanceof RateLimitError) {
+        setLimit(result);
+        // This one and the ones after it weren't tried.
+        setOpened((o) => ({ ...o, ...Object.fromEntries(behind.slice(i).map((r) => [r.fullName, { kind: 'limit' } satisfies Opened])) }));
+        break;
+      }
+      setOpened((o) => ({ ...o, [repo.fullName]: result }));
+    }
+    setPhase('done');
+  };
+
+  const status = (repo: Repo): ReactNode => {
+    const o = opened[repo.fullName];
+    const f = found[repo.fullName];
+    if (o?.kind === 'opening' || f?.kind === 'checking') {
+      return (
+        <>
+          <Spinner className="size-3.5" /> {o ? 'Opening PR' : 'Checking'}
+        </>
+      );
+    }
+    if (o?.kind === 'opened' || o?.kind === 'blocked' || o?.kind === 'refused') {
+      const href = o.kind === 'refused' ? repo.accessUrl : o.pr.url;
+      return (
+        <a href={href} target="_blank" rel="noreferrer" className={`${LINK} text-[13px]`}>
+          {o.kind === 'opened' ? `PR #${o.pr.number}` : o.kind === 'blocked' ? `Waits for PR #${o.pr.number}` : 'Approve access'} <External />
+        </a>
+      );
+    }
+    if (o) return { same: 'Already updated', scan: 'Too many open PRs', 'no-step': 'No Mergelight step', failed: "Didn't work", limit: 'Not tried' }[o.kind];
+    if (!f) return <span className="text-ink-4">{phase === 'checking' ? 'Waiting' : 'Not checked'}</span>;
+    if (f.kind === 'behind') {
+      return (
+        <span className="font-mono text-[12px] text-ink-2">
+          {f.details.installed?.version ?? 'older'} → {f.release.tag}
+        </span>
+      );
+    }
+    return { failed: "Couldn't check", none: 'Not set up', 'read-only': 'No write access', moving: 'Updates by itself', current: 'Up to date' }[f.kind];
+  };
+
+  const n = behind.length;
+  const heading =
+    phase === 'checking'
+      ? { title: 'Checking your repos', sub: 'We look for repos pinned to an older Mergelight version. Nothing changes yet.' }
+      : phase === 'opening'
+        ? { title: 'Opening your PRs', sub: 'One repo at a time. Please keep this page open.' }
+        : phase === 'done'
+          ? prs.length
+            ? { title: prs.length === 1 ? 'Your PR is open' : `${countWord(prs.length)[0]!.toUpperCase()}${countWord(prs.length).slice(1)} PRs are open`, sub: `Each one reviews itself with the new version. Merge each one to move that repo${tag ? ` to ${tag}` : ''}.` }
+            : { title: 'No PRs were opened', sub: 'Nothing was changed.' }
+          : limit
+            ? { title: "GitHub's limit is used up", sub: `GitHub allows your sign-in a set number of requests an hour, and they're used up ${untilText(limit)}. Nothing was changed, so please try again then.` }
+            : n
+              ? { title: `Update ${n === 1 ? 'one repo' : `${countWord(n)} repos`}${tag ? ` to ${tag}` : ''}`, sub: 'Each repo gets its own PR, the same one its own Update button opens. The PR reviews itself with the new version, and the repo moves to it only once you merge.' }
+              : { title: 'Nothing to update', sub: `No repo ${readOnly ? 'you can push to ' : ''}is pinned to an older Mergelight version.${checkFailed ? " We couldn't check some of them, so open those one by one." : ''}` };
+
+  return (
+    <div>
+      <BackButton onClick={phase === 'opening' ? () => undefined : onBack} />
+      <Heading title={heading.title} sub={heading.sub} />
+      <ul aria-label="Your repos" className={`${INSET} mt-5 max-h-[336px] divide-y divide-line overflow-y-auto overscroll-contain`}>
+        {rows.map((r) => (
+          <li key={r.fullName} data-repo={r.fullName} className="flex min-h-14 items-center gap-3 px-3 py-2.5">
+            <img src={r.avatarUrl} alt="" width={28} height={28} className="size-7 shrink-0 rounded-[7px] bg-strip hairline" />
+            {/* The owner under the name, as on the repo list: two orgs can each have a repo of the same name, and a long owner never hides it. */}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[14px] font-medium leading-tight text-ink">{r.fullName.split('/')[1]}</span>
+              <span className="mt-1 block truncate text-[13px] leading-tight text-ink-4">{r.fullName.split('/')[0]}</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1.5 text-[13px] text-ink-3">{status(r)}</span>
+          </li>
+        ))}
+      </ul>
+
+      {phase === 'checking' && (
+        <div role="status" className="mt-4 px-1">
+          <Pulse>{now ? `Checking ${now.fullName.split('/')[1]}, ${checked} of ${repos.length} done` : `${checked} of ${repos.length} done`}</Pulse>
+        </div>
+      )}
+
+      {phase === 'done' && (has('refused') || has('blocked') || has('scan') || has('no-step') || has('failed') || limit || checkFailed) && (
+        <div role="alert" className="mt-4 grid gap-1.5 px-1 text-[13px] leading-relaxed text-ink-3 [text-wrap:pretty]">
+          {limit && <p>GitHub's limit for your sign-in is used up {untilText(limit)}, so the rest weren't tried.</p>}
+          {has('refused') && <p>GitHub didn't let us open some PRs. Your install may need to approve the access.</p>}
+          {has('blocked') && <p>Some repos have a PR open that changes their Mergelight workflow. Merge or close it, then update that repo.</p>}
+          {has('scan') && <p>Some repos have more open PRs than we look through, so nothing was changed there.</p>}
+          {has('no-step') && <p>The workflow on an open PR has no Mergelight step, so nothing was changed there.</p>}
+          {has('failed') && <p>Some PRs didn't open. Open those repos one by one to try again.</p>}
+          {checkFailed && <p>We couldn't check some repos. Open them one by one from your list.</p>}
+        </div>
+      )}
+
+      {phase === 'ready' && n > 0 && !limit && (
+        <>
+          <button type="button" onClick={() => void openAll()} className={`${PRIMARY} mt-5`}>
+            {n === 1 ? 'Open the PR' : `Open ${countWord(n)} PRs`}
+          </button>
+          {tag && (
+            <a href={`https://github.com/mergelightai/mergelight/releases/tag/${tag}`} target="_blank" rel="noreferrer" className="mt-4 flex items-center justify-center gap-1 text-[13px] text-ink-3 transition-colors hover:text-ink">
+              What's new in {tag} <External />
+            </a>
+          )}
+        </>
+      )}
+      {phase === 'opening' && (
+        <button type="button" disabled className={`${PRIMARY} pointer-events-none mt-5 opacity-70`}>
+          <Spinner /> Opening PR {Math.min(openedCount + 1, n)} of {n}...
+        </button>
+      )}
+      {(phase === 'done' || (phase === 'ready' && (!n || limit))) && (
+        <button type="button" onClick={onBack} className={`${SECONDARY} mt-5`}>
+          Back to your repos
+        </button>
       )}
     </div>
   );
