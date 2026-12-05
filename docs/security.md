@@ -96,7 +96,7 @@ There are two apps so that a leak on Mergelight's server can't change your code 
 
 ### Versions
 
-The setup page and `mergelight setup` pin your workflow to the commit of a release. The Mergelight step can read your AI login, so new Mergelight code runs in your repository only after you merge an update. The review says when a newer release is out.
+The setup page and `mergelight setup` pin your workflow to the commit of a release. The Mergelight step can read your AI login, so new Mergelight code runs in your repository only after you merge an update. The review says when a newer release is out. **Update all repos** on the setup page opens that same update pull request in each repository that's behind, from your browser with your own sign-in. Nothing merges by itself.
 
 The files in [`examples/`](../examples) use the `@v0` tag instead, which moves to each new release by itself. Then you trust each release as it comes. The Action also pins the actions it uses to a commit, and installs set versions of Codex, Claude Code and Antigravity.
 

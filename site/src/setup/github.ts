@@ -233,6 +233,18 @@ export class GitHubError extends Error {
   }
 }
 
+/**
+ * GitHub's limit for this sign-in: the requests it allows an hour are used up, or it asked to slow down for a while.
+ * `until` is when the hourly count starts again, if GitHub said. It's still a 403 or 429 to code that only asks that.
+ */
+export class RateLimitError extends GitHubError {
+  until: Date | null;
+  constructor(status: number, until: Date | null) {
+    super(status);
+    this.until = until;
+  }
+}
+
 export interface GitHubClient {
   repos(): Promise<Repo[]>;
   details(repo: Repo): Promise<RepoDetails>;
@@ -457,7 +469,12 @@ export function realClient(token: string): GitHubClient {
       headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    if (!res.ok) throw new GitHubError(res.status);
+    if (!res.ok) {
+      const limited = (res.status === 403 || res.status === 429) && (res.headers.get('x-ratelimit-remaining') === '0' || res.headers.has('retry-after'));
+      const reset = Number(res.headers.get('x-ratelimit-reset'));
+      if (limited) throw new RateLimitError(res.status, res.headers.get('x-ratelimit-remaining') === '0' && reset > 0 ? new Date(reset * 1000) : null);
+      throw new GitHubError(res.status);
+    }
     return (res.status === 204 ? undefined : await res.json()) as T;
   };
   const get = <T,>(path: string) => call<T>('GET', path);
@@ -816,12 +833,14 @@ export function mockClient(): GitHubClient {
           ? readInstalled(workflowWith('v0', '          provider: claude\n'))
           : name === 'acme/behind'
             ? readInstalled(workflowWith('0123456789012345678901234567890123456789 # v0.1.0'))
-            : null;
+            : name === 'acme/legacy'
+              ? readInstalled(workflowWith('9876543210987654321098765432109876543210 # v0.1.12'))
+              : null;
   // acme/claude is live with only a Claude login, and acme/both is live with both.
-  const loginsOf = (name: string): Logins => ({ claude: name === 'acme/claude' || name === 'acme/both', codex: ['acme/platform', 'acme/old', 'acme/behind', 'acme/both'].includes(name), antigravity: false });
+  const loginsOf = (name: string): Logins => ({ claude: name === 'acme/claude' || name === 'acme/both', codex: ['acme/platform', 'acme/old', 'acme/behind', 'acme/legacy', 'acme/both'].includes(name), antigravity: false });
   const namesOf = (name: string, more: string[] = []) => [...(loginsOf(name).claude ? ['CLAUDE_CODE_OAUTH_TOKEN'] : []), ...(loginsOf(name).codex ? ['CODEX_AUTH_JSON'] : []), ...more];
   return {
-    repos: () => later([repo('api'), repo('app'), repo('behind'), repo('both'), repo('claude'), repo('docs', false), repo('old'), repo('platform'), repo('site')]),
+    repos: () => later([repo('api'), repo('app'), repo('behind'), repo('both'), repo('claude'), repo('docs', false), repo('legacy'), repo('old'), repo('platform'), repo('site')]),
     // acme/docs plays a repo that has only the setup app so far.
     details: (r) =>
       later<RepoDetails>({ reviewApp: r.fullName !== 'acme/docs', ...(
@@ -848,7 +867,7 @@ export function mockClient(): GitHubClient {
     // acme/site plays an install that hasn't approved the access, to show the way around it.
     proposeWorkflows: (r, branch) => {
       prBase = branch;
-      return r.fullName === 'acme/site' ? Promise.reject(new GitHubError(403)) : new Promise((done) => setTimeout(() => done({ number: 128, url: 'https://github.com/acme/api/pull/128', headSha: 'abc' }), 900));
+      return r.fullName === 'acme/site' ? Promise.reject(new GitHubError(403)) : new Promise((done) => setTimeout(() => done({ number: 128, url: `https://github.com/${r.fullName}/pull/128`, headSha: 'abc' }), 900));
     },
     findSetupPr: (_, base) => later(!base && ++finds > 1 ? { number: 128, url: 'https://github.com/acme/api/pull/128', headSha: 'abc' } : null),
     hasWorkflow: () => later(false),

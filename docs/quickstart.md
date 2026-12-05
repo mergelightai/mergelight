@@ -57,7 +57,7 @@ Mergelight uses two apps, so that a leak of the key on Mergelight's server can't
 - Each new pull request gets a review, and each new push reviews it again. With **New work**, that's pull requests into the branch you chose.
 - Draft pull requests wait until they're marked ready for review.
 - Pull requests from forks and from Dependabot aren't reviewed, because GitHub gives their runs no secrets.
-- The workflows are pinned to the commit of a release. When a newer one is out, the review says so, and the setup page's **Update to** button opens a pull request that updates it.
+- The workflows are pinned to the commit of a release. When a newer one is out, the review says so, and the setup page's **Update to** button opens a pull request that updates it. With more than one repository, **Update all repos** under the list opens one in each repository that's behind.
 - To add a second AI, open the setup page again and pick the repository. The **Your AI** box offers **Add Claude**, **Add ChatGPT** or **Add another AI**. Then one AI reviews and another checks its findings. To choose Antigravity in a repository set up before the page offered it, the pull request also adds the lines that pass its login to the workflow.
 
 ## Set it up from a terminal
