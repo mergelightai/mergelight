@@ -44,7 +44,7 @@ async function scenario(name, repos, body) {
   const writes = [];
   const reads = {};
   // `listLimited` makes GitHub's limit run out for the repo list too, as it would after a bulk check used it up.
-  const world = { listLimited: false };
+  const world = { listLimited: false, signedOut: false };
   const json = (req, data, status = 200, headers = {}) => req.respond({ status, contentType: 'application/json', headers: { ...cors, ...headers }, body: JSON.stringify(data) });
   const limited = (req) => json(req, { message: 'API rate limit exceeded' }, 403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 1800) });
   await page.setRequestInterception(true);
@@ -62,6 +62,7 @@ async function scenario(name, repos, body) {
       if (u.pathname === '/repos/mergelightai/mergelight/commits/v0') return json(req, { sha: RELEASE.sha });
       if (u.pathname === '/repos/mergelightai/mergelight/tags') return json(req, [{ name: RELEASE.tag, commit: { sha: RELEASE.sha } }, { name: 'v0', commit: { sha: RELEASE.sha } }, { name: 'v0.1.0', commit: { sha: OLD_SHA } }]);
       if (u.pathname === '/user/installations' && world.listLimited) return limited(req);
+      if (u.pathname === '/user/installations' && world.signedOut) return json(req, { message: 'Bad credentials' }, 401);
       if (u.pathname === '/user/installations') return json(req, { installations: [{ id: 1, html_url: 'https://github.com/settings/installations/1', account: { id: 1, login: 'acme', avatar_url: `${base}/logo.png` } }] });
       // A hundred a page, as GitHub gives them.
       const from = (Number(u.searchParams.get('page') ?? 1) - 1) * 100;
@@ -167,7 +168,7 @@ await scenario(
     expect(/The PR reviews itself with the new version, and the repo moves to it only once you merge/.test(await text()), 'says the PR runs the new version on itself, and the repo moves only on a merge');
 
     expect(await click('Open four PRs'), 'one button opens them all');
-    await until((t) => /Two PRs are open/.test(t), 'two PRs open, as two repos could not take one', 30000);
+    await until((t) => /Two PRs are open/.test(t), 'two PRs open, as two repos could not take one', 60000);
 
     const pull = (repo) => of(repo).find((w) => w.m === 'POST' && w.p === '/pulls');
     const review = (repo) => of(repo).find((w) => w.m === 'PUT' && w.p.endsWith('/mergelight.yml'));
@@ -203,6 +204,10 @@ await scenario(
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await wait(800);
     expect(/Which repo should we review\?/.test(await text()) && !/Couldn't reach GitHub/.test(await text()), 'a list that fails to refresh keeps the one on screen, with no call to sign in again');
+    world.listLimited = false;
+    world.signedOut = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await until((t) => /Couldn't reach GitHub/.test(t), 'but a sign-in that ended asks for a new one');
   },
 );
 

@@ -357,7 +357,10 @@ export default function Setup() {
       .finally(cleanUrl);
   }, [params, start, backFromInstall]);
 
-  /** Whether a list of repos has loaded. A refresh that fails after that keeps it: the sign-in worked, and GitHub's limit may only be used up for now. */
+  /**
+   * Whether a list of repos has loaded. A refresh that fails after that keeps it, as GitHub's limit may only be used up
+   * for now, unless GitHub says the sign-in itself ended: then only a new one helps.
+   */
   const listed = useRef(false);
   const loadRepos = useCallback(() => {
     client?.repos().then(
@@ -366,8 +369,8 @@ export default function Setup() {
         setRepos(list);
         setSignInFailed(false);
       },
-      () => {
-        if (listed.current) return;
+      (err: unknown) => {
+        if (listed.current && !(err instanceof GitHubError && err.status === 401)) return;
         setSignInFailed(true);
         setView((v) => (v === 'settling' ? 'repo' : v));
       },
@@ -1671,8 +1674,11 @@ function openFailure(err: unknown): Opened {
   return { kind: 'failed' };
 }
 
-/** GitHub asks for a pause between writes, so each repo's PR waits this long after the one before. */
-const WRITE_PAUSE_MS = 1000;
+/**
+ * GitHub asks for a pause between writes, and allows about 80 a minute. A repo's PR takes up to five (its branch, three
+ * files and the PR), so each one waits this long after the one before.
+ */
+const WRITE_PAUSE_MS = 4000;
 
 const untilText = (limit: RateLimitError) => (limit.until ? `until ${limit.until.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'for a few minutes');
 
