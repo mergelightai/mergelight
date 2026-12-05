@@ -31,7 +31,8 @@ const only = process.env.ONLY?.split(',');
 /**
  * `repos` maps each repo's name in acme to how it is: `file` is its review workflow, or null; `base` the branch most
  * PRs go into; `openPr` the title of an open PR that changes the workflow; `refuse` makes GitHub refuse its writes;
- * `limit` makes GitHub's limit run out at its first request ('check') or its first write ('write').
+ * `limit` makes GitHub's limit run out at its first request ('check') or its first write ('write'); `readOnly` means the
+ * person can't push to it.
  */
 async function scenario(name, repos, body) {
   if (only && !only.includes(name)) return;
@@ -59,7 +60,9 @@ async function scenario(name, repos, body) {
       if (u.pathname === '/repos/mergelightai/mergelight/commits/v0') return json(req, { sha: RELEASE.sha });
       if (u.pathname === '/repos/mergelightai/mergelight/tags') return json(req, [{ name: RELEASE.tag, commit: { sha: RELEASE.sha } }, { name: 'v0', commit: { sha: RELEASE.sha } }, { name: 'v0.1.0', commit: { sha: OLD_SHA } }]);
       if (u.pathname === '/user/installations') return json(req, { installations: [{ id: 1, html_url: 'https://github.com/settings/installations/1', account: { id: 1, login: 'acme', avatar_url: `${base}/logo.png` } }] });
-      if (u.pathname === '/user/installations/1/repositories') return json(req, { repositories: Object.keys(repos).map((n, i) => ({ id: i + 1, full_name: `acme/${n}`, private: true, default_branch: 'main', archived: false })) });
+      // A hundred a page, as GitHub gives them.
+      const from = (Number(u.searchParams.get('page') ?? 1) - 1) * 100;
+      if (u.pathname === '/user/installations/1/repositories') return json(req, { repositories: Object.keys(repos).slice(from, from + 100).map((n) => ({ id: Object.keys(repos).indexOf(n) + 1, full_name: `acme/${n}`, private: true, default_branch: 'main', archived: false, permissions: { pull: true, push: !repos[n].readOnly } })) });
       const hit = u.pathname.match(/^\/repos\/acme\/([\w-]+)(\/.*)$/);
       if (!hit || !repos[hit[1]]) return json(req, {}, 404);
       const [, repo, p] = hit;
@@ -118,8 +121,8 @@ async function scenario(name, repos, body) {
       el?.click();
       return Boolean(el);
     }, label);
-  const row = (repo) => page.evaluate((n) => [...document.querySelectorAll('ul[aria-label="Your repos"] li')].find((li) => li.textContent.startsWith(n))?.innerText.replace(/\s+/g, ' ') ?? '', repo);
-  const link = (repo) => page.evaluate((n) => [...document.querySelectorAll('ul[aria-label="Your repos"] li')].find((li) => li.textContent.startsWith(n))?.querySelector('a')?.href ?? null, repo);
+  const row = (repo) => page.evaluate((n) => [...document.querySelectorAll('ul[aria-label="Your repos"] li')].find((li) => li.textContent.startsWith(`acme/${n}`))?.innerText.replace(/\s+/g, ' ') ?? '', repo);
+  const link = (repo) => page.evaluate((n) => [...document.querySelectorAll('ul[aria-label="Your repos"] li')].find((li) => li.textContent.startsWith(`acme/${n}`))?.querySelector('a')?.href ?? null, repo);
 
   await page.goto(`${base}/setup/`, { waitUntil: 'networkidle2' });
   await page.evaluate(() => sessionStorage.setItem('mergelight.setup.state', 's'));
@@ -144,9 +147,10 @@ await scenario(
     fresh: { file: null },
     roles: { file: OLD, openPr: ROLES_TITLE },
     tagged: { file: workflow('v0') },
+    viewer: { file: OLD, readOnly: true },
     web: { file: OLD },
   },
-  async ({ text, until, click, row, link, writes, of }) => {
+  async ({ text, until, click, row, link, writes, reads, of }) => {
     await until((t) => /Which repo should we review\?/.test(t), 'shows the list');
     expect(await click('Update all repos'), 'the list has the button');
     await until((t) => /Update four repos to v0\.2\.0/.test(t), 'finds the four pinned repos that are behind');
@@ -155,7 +159,9 @@ await scenario(
     expect((await row('current')).includes('Up to date'), 'a repo on the release is up to date');
     expect((await row('tagged')).includes('Updates by itself'), 'a repo on @v0 gets releases by itself');
     expect((await row('fresh')).includes('Not set up'), 'a repo without the workflow is not set up');
-    expect(/Nothing changes in a repo until you merge its PR/.test(await text()), 'says nothing changes until a merge');
+    expect((await row('viewer')).includes('No write access') && !reads.viewer, "a repo the person can't push to is left out, without reading it");
+    expect((await row('api')).startsWith('acme/api'), 'each row names the owner, as two orgs can have a repo of the same name');
+    expect(/The PR reviews itself with the new version, and the repo moves to it only once you merge/.test(await text()), 'says the PR runs the new version on itself, and the repo moves only on a merge');
 
     expect(await click('Open four PRs'), 'one button opens them all');
     await until((t) => /Two PRs are open/.test(t), 'two PRs open, as two repos could not take one', 30000);
@@ -167,7 +173,7 @@ await scenario(
     expect(pull('api')?.body.base === 'staging' && pull('web')?.body.base === 'main', 'each goes into the branch most of its PRs go into');
     expect(/reviews itself with the new version/.test(pull('api')?.body.body ?? ''), 'the PR says it reviews itself with the new version');
     expect(/use the workflow on main/.test(pull('api')?.body.body ?? '') && !/use the workflow on main/.test(pull('web')?.body.body ?? ''), 'only the PR into another branch says comment reviews get it later');
-    expect(['current', 'fresh', 'tagged', 'roles'].every((r) => of(r).length === 0), 'writes nothing to a repo that is up to date, on @v0, not set up, or has a roles PR open');
+    expect(['current', 'fresh', 'tagged', 'roles', 'viewer'].every((r) => of(r).length === 0), 'writes nothing to a repo that is up to date, on @v0, not set up, read-only, or has a roles PR open');
     expect(of('deny').length === 1, 'stops at the first write GitHub refuses');
 
     expect((await link('api')) === 'https://github.com/acme/api/pull/7', 'links each new PR');
@@ -204,6 +210,21 @@ await scenario(
     expect((await row('busy')).includes('Not tried') && (await row('web')).includes('Not tried'), 'the rest are not tried');
     expect(of('busy').length === 1 && of('web').length === 0, 'and get no more writes');
     expect(/so the rest weren't tried/.test(await text()), 'says why');
+  },
+);
+
+// A hundred repos the person can only read fill GitHub's first page, so the one to update is on the second.
+await scenario(
+  'checks-repos-past-githubs-first-page',
+  { ...Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`read-${String(i).padStart(3, '0')}`, { file: OLD, readOnly: true }])), 'zz-last': { file: OLD } },
+  async ({ until, click, row, of }) => {
+    await until((t) => /Which repo should we review\?/.test(t), 'shows the list');
+    await click('Update all repos');
+    await until((t) => /Update one repo to v0\.2\.0/.test(t), 'finds the one on the second page');
+    expect((await row('zz-last')).includes('v0.1.0 → v0.2.0'), 'and lists it');
+    await click('Open the PR');
+    await until((t) => /Your PR is open/.test(t), 'opens its PR', 30000);
+    expect(of('zz-last').some((w) => w.m === 'POST' && w.p === '/pulls'), 'in that repo');
   },
 );
 

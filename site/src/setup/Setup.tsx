@@ -1621,6 +1621,8 @@ type Found =
   /** Its details couldn't be read, or the release on @v0 couldn't. */
   | { kind: 'failed' }
   | { kind: 'none' }
+  /** The person signed in can't push to it, so no PR of theirs can go there. It isn't read at all. */
+  | { kind: 'read-only' }
   /** On a moving tag like v0, which gets each release by itself. */
   | { kind: 'moving' }
   | { kind: 'current' }
@@ -1699,6 +1701,10 @@ function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient
     void (async () => {
       for (const repo of repos) {
         if (stopped) return;
+        if (repo.canPush === false) {
+          setFound((f) => ({ ...f, [repo.fullName]: { kind: 'read-only' } }));
+          continue;
+        }
         setFound((f) => ({ ...f, [repo.fullName]: { kind: 'checking' } }));
         const next = await client.details(repo).then(foundIn, (err: unknown) => (err instanceof RateLimitError ? err : ({ kind: 'failed' } as const)));
         if (stopped) return;
@@ -1786,7 +1792,7 @@ function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient
         </span>
       );
     }
-    return { failed: "Couldn't check", none: 'Not set up', moving: 'Updates by itself', current: 'Up to date' }[f.kind];
+    return { failed: "Couldn't check", none: 'Not set up', 'read-only': 'No write access', moving: 'Updates by itself', current: 'Up to date' }[f.kind];
   };
 
   const n = behind.length;
@@ -1802,7 +1808,7 @@ function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient
           : limit
             ? { title: "GitHub's limit is used up", sub: `GitHub allows your sign-in a set number of requests an hour, and they're used up ${untilText(limit)}. Nothing was changed, so please try again then.` }
             : n
-              ? { title: `Update ${n === 1 ? 'one repo' : `${countWord(n)} repos`}${tag ? ` to ${tag}` : ''}`, sub: 'Each repo gets its own PR, the same one its own Update button opens. Nothing changes in a repo until you merge its PR.' }
+              ? { title: `Update ${n === 1 ? 'one repo' : `${countWord(n)} repos`}${tag ? ` to ${tag}` : ''}`, sub: 'Each repo gets its own PR, the same one its own Update button opens. The PR reviews itself with the new version, and the repo moves to it only once you merge.' }
               : { title: 'Nothing to update', sub: `No repo is pinned to an older Mergelight version.${checkFailed ? " We couldn't check some of them, so open those one by one." : ''}` };
 
   return (
@@ -1813,7 +1819,11 @@ function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient
         {rows.map((r) => (
           <li key={r.fullName} className="flex min-h-12 items-center gap-3 px-3 py-2.5">
             <img src={r.avatarUrl} alt="" width={24} height={24} className="size-6 shrink-0 rounded-[6px] bg-strip hairline" />
-            <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-ink">{r.fullName.split('/')[1]}</span>
+            {/* The owner too: two orgs can each have a repo of the same name. */}
+            <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-ink">
+              <span className="font-normal text-ink-4">{r.fullName.split('/')[0]}/</span>
+              {r.fullName.split('/')[1]}
+            </span>
             <span className="flex shrink-0 items-center gap-1.5 text-[13px] text-ink-3">{status(r)}</span>
           </li>
         ))}

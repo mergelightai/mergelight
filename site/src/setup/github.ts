@@ -43,6 +43,8 @@ export interface Repo {
   defaultBranch: string;
   /** Where to change which repos this install can reach. */
   accessUrl: string;
+  /** Whether the person signed in can push to it. Missing when GitHub didn't say. */
+  canPush?: boolean;
 }
 
 /** A release of the Action. Pinning uses the commit, because a tag can be moved. */
@@ -460,6 +462,16 @@ export function pickBase(pulls: { base: string; head: string }[], defaultBranch:
 
 export const pickSkip = (branches: string[]) => branches.filter((b) => LONG_LIVED.test(b));
 
+/** Every page of a list GitHub gives a hundred at a time, until a page has fewer. */
+async function allPages<T>(read: (page: number) => Promise<T[]>): Promise<T[]> {
+  const all: T[] = [];
+  for (let page = 1; ; page++) {
+    const items = await read(page);
+    all.push(...items);
+    if (items.length < 100) return all;
+  }
+}
+
 export function realClient(token: string): GitHubClient {
   const call = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
     const res = await fetch(`${API}${path}`, {
@@ -651,13 +663,14 @@ export function realClient(token: string): GitHubClient {
 
   return {
     repos: async () => {
-      const { installations } = await get<{ installations: { id: number; html_url: string; account: { id: number; login: string; avatar_url: string } }[] }>('/user/installations?per_page=100');
+      // Every page, so an org with more than a hundred repos has them all on the list, and updating every repo misses none.
+      const installations = await allPages((page) => get<{ installations: { id: number; html_url: string; account: { id: number; login: string; avatar_url: string } }[] }>(`/user/installations?per_page=100&page=${page}`).then((b) => b.installations));
       const lists = await Promise.all(
         installations.map(async (install) => {
-          const { repositories } = await get<{ repositories: { id: number; full_name: string; private: boolean; visibility?: string; default_branch: string; archived: boolean }[] }>(`/user/installations/${install.id}/repositories?per_page=100`);
+          const repositories = await allPages((page) => get<{ repositories: { id: number; full_name: string; private: boolean; visibility?: string; default_branch: string; archived: boolean; permissions?: { push?: boolean } }[] }>(`/user/installations/${install.id}/repositories?per_page=100&page=${page}`).then((b) => b.repositories));
           return repositories
             .filter((r) => !r.archived)
-            .map((r): Repo => ({ id: r.id, fullName: r.full_name, account: install.account.login, accountId: install.account.id, avatarUrl: install.account.avatar_url, isPrivate: r.private, visibility: r.visibility === 'internal' || r.visibility === 'public' || r.visibility === 'private' ? r.visibility : r.private ? 'private' : 'public', defaultBranch: r.default_branch, accessUrl: install.html_url }));
+            .map((r): Repo => ({ id: r.id, fullName: r.full_name, account: install.account.login, accountId: install.account.id, avatarUrl: install.account.avatar_url, isPrivate: r.private, visibility: r.visibility === 'internal' || r.visibility === 'public' || r.visibility === 'private' ? r.visibility : r.private ? 'private' : 'public', defaultBranch: r.default_branch, accessUrl: install.html_url, canPush: r.permissions?.push }));
         }),
       );
       return lists.flat().sort((a, b) => a.fullName.localeCompare(b.fullName));
