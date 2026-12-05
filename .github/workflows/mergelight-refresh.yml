@@ -19,6 +19,6 @@ jobs:
     steps:
       # Pinned to a release, so new code only runs here once you merge an update.
       # Mergelight says on your pull requests when a new version is out.
-      - uses: mergelightai/mergelight@07c87e3ddb1c748f1675f1f07feba5c61b83cc5a # v0.1.27
+      - uses: mergelightai/mergelight@7ba7e17069d170c442492b465fffd3ae42e07fc0 # v0.1.28
         with:
           codex-auth-json: ${{ secrets.CODEX_AUTH_JSON }}
