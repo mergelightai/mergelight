@@ -43,6 +43,8 @@ async function scenario(name, repos, body) {
   page.on('pageerror', (e) => errors.push(e.message));
   const writes = [];
   const reads = {};
+  // `listLimited` makes GitHub's limit run out for the repo list too, as it would after a bulk check used it up.
+  const world = { listLimited: false };
   const json = (req, data, status = 200, headers = {}) => req.respond({ status, contentType: 'application/json', headers: { ...cors, ...headers }, body: JSON.stringify(data) });
   const limited = (req) => json(req, { message: 'API rate limit exceeded' }, 403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 1800) });
   await page.setRequestInterception(true);
@@ -59,6 +61,7 @@ async function scenario(name, repos, body) {
       if (m === 'OPTIONS') return req.respond({ status: 204, headers: cors });
       if (u.pathname === '/repos/mergelightai/mergelight/commits/v0') return json(req, { sha: RELEASE.sha });
       if (u.pathname === '/repos/mergelightai/mergelight/tags') return json(req, [{ name: RELEASE.tag, commit: { sha: RELEASE.sha } }, { name: 'v0', commit: { sha: RELEASE.sha } }, { name: 'v0.1.0', commit: { sha: OLD_SHA } }]);
+      if (u.pathname === '/user/installations' && world.listLimited) return limited(req);
       if (u.pathname === '/user/installations') return json(req, { installations: [{ id: 1, html_url: 'https://github.com/settings/installations/1', account: { id: 1, login: 'acme', avatar_url: `${base}/logo.png` } }] });
       // A hundred a page, as GitHub gives them.
       const from = (Number(u.searchParams.get('page') ?? 1) - 1) * 100;
@@ -121,14 +124,14 @@ async function scenario(name, repos, body) {
       el?.click();
       return Boolean(el);
     }, label);
-  const row = (repo) => page.evaluate((n) => [...document.querySelectorAll('ul[aria-label="Your repos"] li')].find((li) => li.textContent.startsWith(`acme/${n}`))?.innerText.replace(/\s+/g, ' ') ?? '', repo);
-  const link = (repo) => page.evaluate((n) => [...document.querySelectorAll('ul[aria-label="Your repos"] li')].find((li) => li.textContent.startsWith(`acme/${n}`))?.querySelector('a')?.href ?? null, repo);
+  const row = (repo) => page.evaluate((n) => document.querySelector(`ul[aria-label="Your repos"] li[data-repo="acme/${n}"]`)?.innerText.replace(/\s+/g, ' ') ?? '', repo);
+  const link = (repo) => page.evaluate((n) => document.querySelector(`ul[aria-label="Your repos"] li[data-repo="acme/${n}"]`)?.querySelector('a')?.href ?? null, repo);
 
   await page.goto(`${base}/setup/`, { waitUntil: 'networkidle2' });
   await page.evaluate(() => sessionStorage.setItem('mergelight.setup.state', 's'));
   await page.goto(`${base}/setup/?code=c&state=s`, { waitUntil: 'networkidle2' });
   await wait(600);
-  await body({ page, text, until, click, row, link, writes, reads, of: (repo) => writes.filter((w) => w.repo === repo) });
+  await body({ page, text, until, click, row, link, writes, reads, world, of: (repo) => writes.filter((w) => w.repo === repo) });
   if (errors.length) {
     console.log('  page errors', errors.slice(0, 3));
     failures++;
@@ -160,7 +163,7 @@ await scenario(
     expect((await row('tagged')).includes('Updates by itself'), 'a repo on @v0 gets releases by itself');
     expect((await row('fresh')).includes('Not set up'), 'a repo without the workflow is not set up');
     expect((await row('viewer')).includes('No write access') && !reads.viewer, "a repo the person can't push to is left out, without reading it");
-    expect((await row('api')).startsWith('acme/api'), 'each row names the owner, as two orgs can have a repo of the same name');
+    expect((await row('api')).startsWith('api acme'), 'each row names the owner, as two orgs can have a repo of the same name');
     expect(/The PR reviews itself with the new version, and the repo moves to it only once you merge/.test(await text()), 'says the PR runs the new version on itself, and the repo moves only on a merge');
 
     expect(await click('Open four PRs'), 'one button opens them all');
@@ -187,7 +190,7 @@ await scenario(
 await scenario(
   'stops-checking-once-githubs-limit-is-used-up',
   { api: { file: OLD }, busy: { file: OLD, limit: 'check' }, web: { file: OLD } },
-  async ({ text, until, click, row, writes, reads }) => {
+  async ({ page, text, until, click, row, writes, reads, world }) => {
     await until((t) => /Which repo should we review\?/.test(t), 'shows the list');
     await click('Update all repos');
     await until((t) => /GitHub's limit is used up/.test(t), 'says the limit is used up');
@@ -195,6 +198,11 @@ await scenario(
     expect(!(await click('Open')), 'offers no PRs to open');
     expect((await row('web')).includes('Not checked') && !reads.web, 'checks no further repo');
     expect(writes.length === 0, 'and writes nothing');
+    world.listLimited = true;
+    await click('Back to your repos');
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await wait(800);
+    expect(/Which repo should we review\?/.test(await text()) && !/Couldn't reach GitHub/.test(await text()), 'a list that fails to refresh keeps the one on screen, with no call to sign in again');
   },
 );
 
@@ -227,6 +235,13 @@ await scenario(
     expect(of('zz-last').some((w) => w.m === 'POST' && w.p === '/pulls'), 'in that repo');
   },
 );
+
+await scenario('nothing-to-update-says-what-it-looked-at', { current: { file: workflow(`${RELEASE.sha} # ${RELEASE.tag}`) }, viewer: { file: OLD, readOnly: true } }, async ({ until, click, text }) => {
+  await until((t) => /Which repo should we review\?/.test(t), 'shows the list');
+  await click('Update all repos');
+  await until((t) => /Nothing to update/.test(t), 'finds nothing to update');
+  expect(/No repo you can push to is pinned to an older Mergelight version/.test(await text()), "says only repos it could push to were looked at");
+});
 
 await scenario('one-repo-goes-straight-to-it', { api: { file: OLD } }, async ({ until, text }) => {
   await until((t) => /Update Mergelight on api/.test(t), 'opens the only repo');

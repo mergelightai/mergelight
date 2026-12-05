@@ -357,11 +357,21 @@ export default function Setup() {
       .finally(cleanUrl);
   }, [params, start, backFromInstall]);
 
+  /** Whether a list of repos has loaded. A refresh that fails after that keeps it: the sign-in worked, and GitHub's limit may only be used up for now. */
+  const listed = useRef(false);
   const loadRepos = useCallback(() => {
-    client?.repos().then(setRepos, () => {
-      setSignInFailed(true);
-      setView((v) => (v === 'settling' ? 'repo' : v));
-    });
+    client?.repos().then(
+      (list) => {
+        listed.current = true;
+        setRepos(list);
+        setSignInFailed(false);
+      },
+      () => {
+        if (listed.current) return;
+        setSignInFailed(true);
+        setView((v) => (v === 'settling' ? 'repo' : v));
+      },
+    );
   }, [client]);
   useEffect(loadRepos, [loadRepos]);
 
@@ -1741,6 +1751,8 @@ function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient
   const rows = phase === 'checking' ? repos : [...behind, ...repos.filter((r) => !behind.includes(r))];
   const has = (kind: Opened['kind']) => behind.some((r) => opened[r.fullName]?.kind === kind);
   const checkFailed = repos.some((r) => found[r.fullName]?.kind === 'failed');
+  // Repos the person can't push to aren't read, so nothing is said about their versions.
+  const readOnly = repos.some((r) => found[r.fullName]?.kind === 'read-only');
 
   const openAll = async () => {
     setPhase('opening');
@@ -1809,7 +1821,7 @@ function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient
             ? { title: "GitHub's limit is used up", sub: `GitHub allows your sign-in a set number of requests an hour, and they're used up ${untilText(limit)}. Nothing was changed, so please try again then.` }
             : n
               ? { title: `Update ${n === 1 ? 'one repo' : `${countWord(n)} repos`}${tag ? ` to ${tag}` : ''}`, sub: 'Each repo gets its own PR, the same one its own Update button opens. The PR reviews itself with the new version, and the repo moves to it only once you merge.' }
-              : { title: 'Nothing to update', sub: `No repo is pinned to an older Mergelight version.${checkFailed ? " We couldn't check some of them, so open those one by one." : ''}` };
+              : { title: 'Nothing to update', sub: `No repo ${readOnly ? 'you can push to ' : ''}is pinned to an older Mergelight version.${checkFailed ? " We couldn't check some of them, so open those one by one." : ''}` };
 
   return (
     <div>
@@ -1817,12 +1829,12 @@ function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient
       <Heading title={heading.title} sub={heading.sub} />
       <ul aria-label="Your repos" className={`${INSET} mt-5 max-h-[336px] divide-y divide-line overflow-y-auto overscroll-contain`}>
         {rows.map((r) => (
-          <li key={r.fullName} className="flex min-h-12 items-center gap-3 px-3 py-2.5">
-            <img src={r.avatarUrl} alt="" width={24} height={24} className="size-6 shrink-0 rounded-[6px] bg-strip hairline" />
-            {/* The owner too: two orgs can each have a repo of the same name. */}
-            <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-ink">
-              <span className="font-normal text-ink-4">{r.fullName.split('/')[0]}/</span>
-              {r.fullName.split('/')[1]}
+          <li key={r.fullName} data-repo={r.fullName} className="flex min-h-14 items-center gap-3 px-3 py-2.5">
+            <img src={r.avatarUrl} alt="" width={28} height={28} className="size-7 shrink-0 rounded-[7px] bg-strip hairline" />
+            {/* The owner under the name, as on the repo list: two orgs can each have a repo of the same name, and a long owner never hides it. */}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[14px] font-medium leading-tight text-ink">{r.fullName.split('/')[1]}</span>
+              <span className="mt-1 block truncate text-[13px] leading-tight text-ink-4">{r.fullName.split('/')[0]}</span>
             </span>
             <span className="flex shrink-0 items-center gap-1.5 text-[13px] text-ink-3">{status(r)}</span>
           </li>
