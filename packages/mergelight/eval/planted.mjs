@@ -317,8 +317,9 @@ async function plant(owner, name, number) {
       schema: values.combo ? comboSchema : plantSchema,
       model: values["plant-model"],
       effort: "high",
-      // A combo bug needs every caller of a function read, which can take longer than a review's 25 minutes.
-      timeoutMs: 60 * 60_000,
+      // A combo bug needs every caller of a function read and both parts thought through: one plant took
+      // 54 minutes and another more than 60, far longer than a review's 25.
+      timeoutMs: 90 * 60_000,
       logFile: join(out, `plant-${owner}-${name}-${number}.log`),
     });
 
