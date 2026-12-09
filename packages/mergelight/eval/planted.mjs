@@ -9,7 +9,7 @@
 //   node eval/planted.mjs plant owner/repo --prs 578,575 [--bugs 5] [--tag t]   # write the bugs and the answer key
 //   node eval/planted.mjs plant owner/repo --prs 555 --harder [--tag t]          # half the bugs only show with a second file read
 //   node eval/planted.mjs plant owner/repo --prs 555 --combo [--bugs 3] [--tag t] # two-part bugs, plus one local bug as a control
-//   node eval/planted.mjs run owner/repo [--runs 3] [--concurrency 2] [--tag t] [--provider ..] [--verify-with ..]
+//   node eval/planted.mjs run owner/repo [--runs 3] [--concurrency 2] [--tag t] [--provider ..] [--verify-with ..] [--reconcile]
 //   node eval/planted.mjs score [owner/repo ...] [--tag t]                       # judge and print the result
 //   node eval/planted.mjs replay-checker --from v2 --tag v2-replay-x [--rule edits.json] [--concurrency 6]
 //
@@ -22,6 +22,9 @@
 // and only both together break what a user or caller gets. It tests whether a review connects two
 // places of the pull request, which its hunters see one area at a time. --bugs sets how many combo
 // bugs (3 by default); one ordinary local bug is always added as a control in the same reviews.
+//
+// --reconcile turns on the review's reconcile step, which is off by default: one more run after the hunters
+// that reads the changes together. Its first test (tag combo-reconcile-v1) found no bug the hunters missed.
 //
 // The planted commit is kept only in the local mirror, under refs/mergelight/planted/. Nothing is
 // pushed or posted. Results go to ~/.cache/mergelight/eval/planted-<tag>/, never to this repository.
@@ -69,6 +72,7 @@ const { values, positionals } = parseArgs({
     again: { type: "boolean", default: false },
     harder: { type: "boolean", default: false },
     combo: { type: "boolean", default: false },
+    reconcile: { type: "boolean", default: false },
   },
 });
 const [command, ...repoArgs] = positionals;
@@ -475,6 +479,7 @@ async function runAll(repos) {
             verifyWith: values["verify-with"],
             verifyModel: values["verify-model"],
             effort: values.effort,
+            reconcile: values.reconcile,
             onProgress: (m, transient) => transient || appendFileSync(log, `${new Date().toISOString()} ${m}\n`),
           },
         );

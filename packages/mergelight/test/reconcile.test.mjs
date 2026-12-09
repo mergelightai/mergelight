@@ -131,7 +131,8 @@ function fakeAi({ reconcile = () => ({ candidates: [joined] }) } = {}) {
   return { calls, runModel };
 }
 
-const review = (ai, opts = {}) => reviewPullRequest({ owner: "acme", repo: "widgets", number: 7 }, { pullRequest, verifyWith: "codex", runModel: ai.runModel, ...opts });
+// The step is off by default, so these tests ask for it unless they test the default.
+const review = (ai, opts = {}) => reviewPullRequest({ owner: "acme", repo: "widgets", number: 7 }, { pullRequest, verifyWith: "codex", runModel: ai.runModel, reconcile: true, ...opts });
 
 test("reconcile runs after the hunters and the sweep, before the checker, and the checker gets what it found", async () => {
   const ai = fakeAi();
@@ -171,14 +172,19 @@ test("a failed reconcile doesn't fail the review: the checker still runs, and th
   assert.ok(progress.some((m) => m.startsWith("Couldn't check how the changes work together") && m.includes("Codex exited with code 1.")), progress.join("\n"));
 });
 
-test("reconcile is skipped when the flag is off", async () => {
-  const ai = fakeAi();
-  const result = await review(ai, { reconcile: false });
-  assert.ok(!ai.calls.some((c) => c.step === "reconcile"));
-  assert.ok(ai.calls.some((c) => c.step.startsWith("hunt-")));
-  assert.equal(ai.calls.at(-1).step, "verify");
-  assert.deepEqual(result.trace.candidates.map((c) => c.focus), ["behavior"]);
-});
+for (const [label, reconcile] of [
+  ["by default", undefined],
+  ["when the flag is off", false],
+]) {
+  test(`reconcile is skipped ${label}`, async () => {
+    const ai = fakeAi();
+    const result = await review(ai, { reconcile });
+    assert.ok(!ai.calls.some((c) => c.step === "reconcile"));
+    assert.ok(ai.calls.some((c) => c.step.startsWith("hunt-")));
+    assert.equal(ai.calls.at(-1).step, "verify");
+    assert.deepEqual(result.trace.candidates.map((c) => c.focus), ["behavior"]);
+  });
+}
 
 test("reconcile is skipped when no hunter ran: a later round where nothing changed since the latest review", async () => {
   const ai = fakeAi();

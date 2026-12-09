@@ -85,8 +85,9 @@ export interface ReviewOptions {
   onTeamChecks?: (results: TeamCheckResult[]) => void;
   /**
    * Whether one more AI run reads the changes together, after the hunters and before the checker, for
-   * problems that only show when two changes of the pull request meet. On by default. Evals turn it off
-   * to compare.
+   * problems that only show when two changes of the pull request meet. Off by default: in the planted-bug
+   * eval it found no bug the hunters and the sweep missed, and each review cost about a quarter more tokens.
+   * Evals turn it on to test a better version.
    */
   reconcile?: boolean;
   /** Tests only: runs each AI call in place of the real AI. */
@@ -733,7 +734,11 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
     // the planted-bug eval, bugs made of two changes held the merge in 69% of reviews against 92% for bugs
     // in one place, and almost every miss was never reported, so the checker never saw it. What it finds
     // goes to the checker like any other candidate. With no hunter run there is nothing to put together.
-    if (opts.reconcile !== false && focuses.length) {
+    // Off unless asked for: over 20 reviews of the same planted bugs, it reported only bugs a hunter or the
+    // sweep had also reported (0 of 80 found by it alone), and two-part bugs held the merge in 71% of
+    // reviews against 69% without it, for about 24% more tokens. Nearly every miss was never reported by
+    // anyone, so the gap is finding the bug, not joining two reported halves.
+    if (opts.reconcile === true && focuses.length) {
       progress("Checking how the changes work together");
       try {
         const result = await runModel(provider, {
