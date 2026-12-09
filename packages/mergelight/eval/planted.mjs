@@ -566,18 +566,23 @@ async function judge(key, r) {
   }
   const dir = mkdtempSync(join(tmpdir(), "planted-judge-"));
   try {
-    const result = await runModel("claude", {
-      cwd: dir,
-      prompt: judgePrompt(key, review),
-      schema: judgeSchema,
-      model: values["judge-model"],
-      effort: "medium",
-      logFile: join(out, `judge-${key.owner}-${key.repo}-${key.number}-r${r}.log`),
-    });
-    const gap = leftOut(result.output);
-    if (gap.length) throw new Error(`the judge left out ${gap.join(", ")}`);
-    writeFileSync(file, JSON.stringify({ ...result.output, review_created_at: review.created_at }, null, 2));
-    return result.output;
+    // Up to 3 tries, so one short answer doesn't leave the whole review out of this run's score.
+    let gap = [];
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const result = await runModel("claude", {
+        cwd: dir,
+        prompt: judgePrompt(key, review),
+        schema: judgeSchema,
+        model: values["judge-model"],
+        effort: "medium",
+        logFile: join(out, `judge-${key.owner}-${key.repo}-${key.number}-r${r}.log`),
+      });
+      gap = leftOut(result.output);
+      if (gap.length) continue;
+      writeFileSync(file, JSON.stringify({ ...result.output, review_created_at: review.created_at }, null, 2));
+      return result.output;
+    }
+    throw new Error(`the judge left out ${gap.join(", ")} in 3 tries`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
