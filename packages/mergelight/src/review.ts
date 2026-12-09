@@ -6,6 +6,7 @@ import { fetchPullRequest, type PrRef } from "./github.js";
 import {
   buildCheckPrompt,
   buildHunterPrompt,
+  buildReconcilePrompt,
   buildSweepPrompt,
   buildVerifierPrompt,
   focusesFor,
@@ -82,6 +83,14 @@ export interface ReviewOptions {
    * a failed review already has are then still worth posting.
    */
   onTeamChecks?: (results: TeamCheckResult[]) => void;
+  /**
+   * Whether one more AI run reads the changes together, after the hunters and before the checker, for
+   * problems that only show when two changes of the pull request meet. On by default. Evals turn it off
+   * to compare.
+   */
+  reconcile?: boolean;
+  /** Tests only: runs each AI call in place of the real AI. */
+  runModel?: (provider: ProviderName, opts: ModelOptions) => Promise<ModelResult>;
   /** Keep the temporary checkout for inspection. */
   keep?: boolean;
   /** Progress messages. transient ones (the command the agent is running) are only worth showing live. */
@@ -211,6 +220,8 @@ export interface VerifyOptions {
   onCommand?: (command: string) => void;
   /** Eval only: changes the checker's prompt before it is sent, so a changed rating rule can be replayed on saved candidates. */
   editPrompt?: (prompt: string) => string;
+  /** Tests only: runs the AI call in place of the real AI. */
+  runModel?: (provider: ProviderName, opts: ModelOptions) => Promise<ModelResult>;
 }
 
 /** Every token a review's model calls used: hunters, sweeps, the team's checks and the verifier. */
@@ -220,9 +231,9 @@ export interface TokenTally {
   output: number;
 }
 
-function counting(tally: TokenTally) {
+function counting(tally: TokenTally, runner: typeof runOneModel = runOneModel) {
   return (provider: ProviderName, opts: ModelOptions): Promise<ModelResult> =>
-    runOneModel(provider, opts).then((r) => {
+    runner(provider, opts).then((r) => {
       tally.input += r.usage?.input_tokens ?? 0;
       tally.cached += r.usage?.cached_input_tokens ?? 0;
       tally.output += r.usage?.output_tokens ?? 0;
@@ -271,7 +282,7 @@ async function checkDiff(dir: string, base: string, head: string, files: string[
  */
 export async function verifyCandidates(dir: string, input: PromptInput, found: Candidate[], opts: VerifyOptions): Promise<Verified> {
   const prompt = buildVerifierPrompt(forProvider(dir, input, opts.provider), found);
-  const result = await runOneModel(opts.provider, {
+  const result = await (opts.runModel ?? runOneModel)(opts.provider, {
     cwd: dir,
     prompt: opts.editPrompt ? opts.editPrompt(prompt) : prompt,
     // Only a verifier that was given the team's earlier decisions is asked which one it used, and only one
@@ -507,7 +518,7 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
   const started = Date.now();
   const progress = opts.onProgress ?? (() => {});
   const tokens: TokenTally = { input: 0, cached: 0, output: 0 };
-  const runModel = counting(tokens);
+  const runModel = counting(tokens, opts.runModel);
   const effort = opts.effort ?? DEFAULT_EFFORT;
   const provider = opts.provider ?? "codex";
   const hunterModel = provider === "claude" ? (opts.model ?? "opus") : opts.model;
@@ -717,6 +728,31 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
       : null;
     checksRun = teamChecks;
 
+    // Step 1c: one more run reads the changes together, for problems that only show when two of them meet.
+    // Each hunter reads one area and the sweep a few files, so such a problem slipped past all of them: in
+    // the planted-bug eval, bugs made of two changes held the merge in 69% of reviews against 92% for bugs
+    // in one place, and almost every miss was never reported, so the checker never saw it. What it finds
+    // goes to the checker like any other candidate. With no hunter run there is nothing to put together.
+    if (opts.reconcile !== false && focuses.length) {
+      progress("Checking how the changes work together");
+      try {
+        const result = await runModel(provider, {
+          cwd: ws.dir,
+          prompt: buildReconcilePrompt(forProvider(ws.dir, input, provider), found),
+          schema: candidateSchema,
+          model: hunterModel,
+          effort,
+          logFile: log("reconcile"),
+        });
+        for (const c of (result.output as { candidates: Candidate[] }).candidates) found.push({ ...c, focus: "reconcile" });
+      } catch (err) {
+        // Like a failed hunter: the review goes on without it, and the next round reads the whole pull
+        // request again. A login or usage limit that also stops the checker ends the review there.
+        failed.push("reconcile");
+        progress(`Couldn't check how the changes work together, so the review goes on without it: ${(err instanceof Error ? err.message : String(err)).slice(0, 300)}`);
+      }
+    }
+
     // Step 2: the verifier tries to disprove each candidate and sorts the rest.
     // Opus checks better than Codex: in the eval it posted a third less and kept the same finds.
     if (!opts.verifyWith && verifyWith === "codex") progress("Claude Code isn't installed, so Codex checks the findings");
@@ -732,6 +768,7 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
         model,
         effort,
         logFile: log(ai === verifyWith ? "verify" : "verify-fallback"),
+        ...(opts.runModel ? { runModel: opts.runModel } : {}),
         onCommand: (cmd) => progress(`Checking ${found.length} candidates: ${cmd.replace(/\s+/g, " ").slice(0, 80)}`, true),
       });
     // The other AI checking is extra: when its login doesn't work or its plan is used up, the reviewer's
