@@ -557,10 +557,12 @@ Answer with one entry per planted bug, in order: its id, the matching C ids, the
 async function judge(key, r) {
   const file = judgeFile(key.owner, key.repo, key.number, r);
   const review = JSON.parse(readFileSync(reviewFile(key.owner, key.repo, key.number, r), "utf8"));
+  // A verdict that leaves a bug out would count that bug as missed without a word, so it is redone.
+  const leftOut = (verdict) => key.bugs.map((b) => b.id).filter((id) => !verdict.bugs.some((v) => v.id === id));
   // A verdict is only good for the review it judged: one made before the review was run again is redone.
   if (existsSync(file) && !values.again) {
     const old = JSON.parse(readFileSync(file, "utf8"));
-    if (!old.review_created_at || old.review_created_at === review.created_at) return old;
+    if ((!old.review_created_at || old.review_created_at === review.created_at) && !leftOut(old).length) return old;
   }
   const dir = mkdtempSync(join(tmpdir(), "planted-judge-"));
   try {
@@ -572,6 +574,8 @@ async function judge(key, r) {
       effort: "medium",
       logFile: join(out, `judge-${key.owner}-${key.repo}-${key.number}-r${r}.log`),
     });
+    const gap = leftOut(result.output);
+    if (gap.length) throw new Error(`the judge left out ${gap.join(", ")}`);
     writeFileSync(file, JSON.stringify({ ...result.output, review_created_at: review.created_at }, null, 2));
     return result.output;
   } finally {
