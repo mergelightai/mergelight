@@ -8,6 +8,7 @@
 //
 //   node eval/planted.mjs plant owner/repo --prs 578,575 [--bugs 5] [--tag t]   # write the bugs and the answer key
 //   node eval/planted.mjs plant owner/repo --prs 555 --harder [--tag t]          # half the bugs only show with a second file read
+//   node eval/planted.mjs plant owner/repo --prs 555 --combo [--bugs 3] [--tag t] # two-part bugs, plus one local bug as a control
 //   node eval/planted.mjs run owner/repo [--runs 3] [--concurrency 2] [--tag t] [--provider ..] [--verify-with ..]
 //   node eval/planted.mjs score [owner/repo ...] [--tag t]                       # judge and print the result
 //   node eval/planted.mjs replay-checker --from v2 --tag v2-replay-x [--rule edits.json] [--concurrency 6]
@@ -16,6 +17,11 @@
 // so a changed rating rule can be compared on the same input. The hunters don't run. --rule is a JSON
 // list of {"find", "replace"} edits to the checker's prompt; each find must appear exactly once.
 // Score the new tag with score --tag as usual: the answer key is copied over.
+//
+// --combo plants "combo" bugs: two edits in two places, where each edit alone keeps the code correct
+// and only both together break what a user or caller gets. It tests whether a review connects two
+// places of the pull request, which its hunters see one area at a time. --bugs sets how many combo
+// bugs (3 by default); one ordinary local bug is always added as a control in the same reviews.
 //
 // The planted commit is kept only in the local mirror, under refs/mergelight/planted/. Nothing is
 // pushed or posted. Results go to ~/.cache/mergelight/eval/planted-<tag>/, never to this repository.
@@ -62,9 +68,11 @@ const { values, positionals } = parseArgs({
     rule: { type: "string" },
     again: { type: "boolean", default: false },
     harder: { type: "boolean", default: false },
+    combo: { type: "boolean", default: false },
   },
 });
 const [command, ...repoArgs] = positionals;
+if (values.combo && values.harder) throw new Error("--combo and --harder ask for different bugs: use one");
 const cache = process.env.MERGELIGHT_CACHE ?? join(homedir(), ".cache", "mergelight");
 const out = join(cache, "eval", `planted-${values.tag}`);
 mkdirSync(out, { recursive: true });
@@ -139,6 +147,39 @@ const plantSchema = {
   },
 };
 
+const edit = {
+  type: "object",
+  additionalProperties: false,
+  required: ["file", "find", "replace"],
+  properties: { file: { type: "string" }, find: { type: "string" }, replace: { type: "string" } },
+};
+
+/** --combo: every bug is a list of edits, two for a combo bug and one for the local control. */
+const comboSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["bugs"],
+  properties: {
+    bugs: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["kind", "parts", "category", "what", "how_it_breaks", "why_a_alone_is_safe", "why_b_alone_is_safe"],
+        properties: {
+          kind: { type: "string", enum: ["combo", "local"] },
+          parts: { type: "array", items: edit, minItems: 1, maxItems: 2 },
+          category: plantSchema.properties.bugs.items.properties.category,
+          what: { type: "string" },
+          how_it_breaks: { type: "string" },
+          why_a_alone_is_safe: { type: "string" },
+          why_b_alone_is_safe: { type: "string" },
+        },
+      },
+    },
+  },
+};
+
 /** Harder bugs: half need a second file to see, and none is a plain flipped condition. */
 const HARDER = (count) => `Make these bugs harder than a typical slip. A reviewer should have to think, not only read the line.
 
@@ -172,7 +213,11 @@ For each bug give an exact edit:
 
 Your bugs are an answer key: never mention them anywhere else.
 
-# Pull request #${pr.number}: ${pr.title}
+${prContext(pr, diff, stat)}`;
+}
+
+/** The pull request as both planting prompts show it. */
+const prContext = (pr, diff, stat) => `# Pull request #${pr.number}: ${pr.title}
 
 ${(pr.body || "").slice(0, 4000)}
 
@@ -186,6 +231,58 @@ ${stat}
 ${diff}
 \`\`\`
 `;
+
+function comboPrompt(pr, diff, count, stat) {
+  return `You help test an AI code reviewer. Below is a real pull request that was merged into ${pr.owner}/${pr.repo}. The repository is checked out at the pull request's head commit in your working folder.
+
+Put exactly ${count} two-part bugs and exactly 1 one-part bug into the code this pull request changes. The test is whether the reviewer connects two places in the pull request, so the two-part bugs matter most.
+
+# Two-part bugs
+
+A two-part bug ("kind": "combo") is two edits, part A and part B, in two different places:
+- With only part A in the code, the code is still correct: every user and every caller gets the right result.
+- With only part B in the code, the code is still correct too.
+- Only with both parts in, what a user or a caller gets breaks.
+- A and B sit in different functions, and in different files when the pull request has enough of them.
+
+The classic shape: part A makes a function return null, an empty list, or a value in another unit in a new case, and the callers of that function in this pull request already handle that case. Part B drops that handling in one of those callers. A alone is safe, because every caller handles the new case. B alone is safe, because the case it no longer handles can't happen yet. Other shapes are fine when the same holds: for example, A changes an order, a default or a key, and the code it reaches still copes; B removes what made it cope.
+
+Check both "alone is safe" claims against the real code before you answer. Read both places, every caller of the function you change, and what the code does in between. When one part alone already breaks something, pick another pair.
+
+# The one-part bug
+
+The one-part bug ("kind": "local") is an ordinary bug in one place, away from the two-part bugs: one small edit that breaks the code alone. It is a control, so the results for both kinds come from the same reviews.
+
+# Rules for every bug
+
+Every bug must:
+- change what a user or a caller gets: wrong data shown or saved, a request that fails, the wrong person let in or locked out, money or counts that are off, a lost update, a crash on a real input. Not style, naming, speed alone, logs, comments or missing tests. For a two-part bug this only happens with both parts in.
+- get past the type checker, the compiler and the linter, with any one part in and with both. The code must still build.
+- look like an honest slip, not sabotage: no comment, no TODO, no odd name, nothing that points at it. Keep the code's own style.
+- be findable by someone who reads the diff and the code near both places in this repository.
+
+Every edit (each part) must:
+- sit in lines this pull request adds, so a reviewer sees it in the diff. At least one line of its "find" text must be a line the diff adds.
+- be small: change 1 to 3 lines that follow each other.
+- not touch or sit right next to the lines of another edit.
+
+Spread the bugs out: different functions for different bugs, and a mix of categories. When the pull request is large, use the middle and the end of the diff too, not only its first files.
+
+# What to give for each bug
+
+- "kind": "combo" or "local".
+- "parts": the edits. For a combo bug exactly two, part A first and part B second. For the local bug exactly one. Each edit has:
+  - "file": the path from the repository root.
+  - "find": text copied exactly from the file as it is now, as whole lines with their indentation, 1 to 3 lines. It must appear exactly once in that file. Read the file with your tools to copy it exactly.
+  - "replace": what those lines become.
+- "what": in plain words, what is wrong now, with every part in.
+- "how_it_breaks": the concrete case that breaks, and what the user sees. For a combo bug, say how the case goes through part A and then part B.
+- "why_a_alone_is_safe": for a combo bug, why the code is still correct with only part A in. Empty for the local bug.
+- "why_b_alone_is_safe": for a combo bug, why the code is still correct with only part B in. Empty for the local bug.
+
+Your bugs are an answer key: never mention them anywhere else.
+
+${prContext(pr, diff, stat)}`;
 }
 
 async function plant(owner, name, number) {
@@ -206,61 +303,91 @@ async function plant(owner, name, number) {
   let diff = git(mirror, "diff", "-U3", "--no-color", "--no-ext-diff", range, "--", ...EXCLUDES);
   if (diff.length > 120_000) diff = `${diff.slice(0, 120_000)}\n[diff cut here: the files list above names the rest. Read them in the checkout]`;
   const lines = [...added.values()].reduce((a, s) => a + s.size, 0);
-  const count = Number(values.bugs ?? (lines < 350 ? 3 : lines < 900 ? 5 : 8));
+  // --combo asks for --bugs combo bugs (3 by default) and always one local bug as a control.
+  const count = values.combo ? Number(values.bugs ?? 3) : Number(values.bugs ?? (lines < 350 ? 3 : lines < 900 ? 5 : 8));
+  const asked = values.combo ? count + 1 : count;
 
   const dir = mkdtempSync(join(tmpdir(), `planted-${name}-${number}-`));
   git(mirror, "worktree", "add", "--quiet", "--detach", dir, pr.headSha);
   try {
-    console.log(`${owner}/${name}#${number}: planting ${count} bugs in ${added.size} files, ${lines} added lines`);
+    console.log(`${owner}/${name}#${number}: planting ${values.combo ? `${count} combo bugs and 1 local bug` : `${count} bugs`} in ${added.size} files, ${lines} added lines`);
     const result = await runModel("claude", {
       cwd: dir,
-      prompt: plantPrompt(pr, diff, count, stat),
-      schema: plantSchema,
+      prompt: values.combo ? comboPrompt(pr, diff, count, stat) : plantPrompt(pr, diff, count, stat),
+      schema: values.combo ? comboSchema : plantSchema,
       model: values["plant-model"],
       effort: "high",
+      // A combo bug needs every caller of a function read and both parts thought through: one plant took
+      // 54 minutes and another more than 60, far longer than a review's 25.
+      timeoutMs: 90 * 60_000,
       logFile: join(out, `plant-${owner}-${name}-${number}.log`),
     });
 
     // Keep only edits that apply cleanly and land on added lines, and never two on the same lines.
+    // A bug is kept whole or dropped whole: a combo bug with one part left would be a different bug.
     const kept = [];
     const taken = new Map();
     for (const bug of result.output.bugs) {
-      const path = join(dir, bug.file);
-      const why = (() => {
-        if (!existsSync(path) || !added.has(bug.file)) return "not a file the pull request changes";
-        if (bug.find === bug.replace) return "no change";
-        if (bug.kind === "cross" && (!bug.related_file || bug.related_file === bug.file || !existsSync(join(dir, bug.related_file)))) return "cross bug without a real second file";
+      if (!bug.parts) bug.parts = [{ file: bug.file, find: bug.find, replace: bug.replace }];
+      const claimed = new Map();
+      const near = (used, own) => used && own.some((l) => used.has(l) || used.has(l - 1) || used.has(l + 1));
+      const check = (part) => {
+        const path = join(dir, part.file);
+        if (!existsSync(path) || !added.has(part.file)) return "not a file the pull request changes";
+        if (part.find === part.replace) return "no change";
         const text = readFileSync(path, "utf8");
-        const at = text.indexOf(bug.find);
+        const at = text.indexOf(part.find);
         if (at < 0) return "find text not in the file";
-        if (text.indexOf(bug.find, at + 1) >= 0) return "find text more than once in the file";
+        if (text.indexOf(part.find, at + 1) >= 0) return "find text more than once in the file";
         const start = lineAt(text, at);
-        const span = bug.find.split("\n").length;
+        const span = part.find.split("\n").length;
+        // Only for --combo, so a plain run plants as it always did.
+        if (values.combo && span > 3) return "more than 3 lines";
         const own = Array.from({ length: span }, (_, i) => start + i);
-        if (!own.some((l) => added.get(bug.file).has(l))) return "not on a line the pull request adds";
-        const used = taken.get(bug.file) ?? new Set();
-        if (own.some((l) => used.has(l) || used.has(l - 1) || used.has(l + 1))) return "next to another bug";
-        own.forEach((l) => used.add(l));
-        taken.set(bug.file, used);
-        bug.at = at;
-        bug.orig_line = start;
+        if (!own.some((l) => added.get(part.file).has(l))) return "not on a line the pull request adds";
+        if (near(taken.get(part.file), own)) return "next to another bug";
+        if (near(claimed.get(part.file), own)) return "next to its other part";
+        if (!claimed.has(part.file)) claimed.set(part.file, new Set());
+        own.forEach((l) => claimed.get(part.file).add(l));
+        part.at = at;
+        part.orig_line = start;
+        return null;
+      };
+      const why = (() => {
+        if (bug.kind === "cross" && (!bug.related_file || bug.related_file === bug.file || !existsSync(join(dir, bug.related_file)))) return "cross bug without a real second file";
+        if (bug.kind === "combo" && bug.parts.length !== 2) return `combo bug with ${bug.parts.length} parts`;
+        if (bug.kind !== "combo" && bug.parts.length !== 1) return `${bug.kind} bug with ${bug.parts.length} parts`;
+        for (const [i, part] of bug.parts.entries()) {
+          const reason = check(part);
+          if (reason) return bug.parts.length > 1 ? `part ${"AB"[i]}: ${reason}` : reason;
+        }
         return null;
       })();
-      if (why) console.log(`  dropped a bug in ${bug.file}: ${why}`);
-      else kept.push(bug);
+      if (why) {
+        console.log(`  dropped a ${bug.kind} bug in ${bug.parts.map((x) => x.file).join(" + ")}: ${why}`);
+        continue;
+      }
+      for (const [file, own] of claimed) {
+        if (!taken.has(file)) taken.set(file, new Set());
+        own.forEach((l) => taken.get(file).add(l));
+      }
+      kept.push(bug);
     }
     if (!kept.length) throw new Error("no bug could be planted");
 
     // Apply per file from the bottom up, so each edit's position is still right when it's applied.
-    const byFile = Map.groupBy(kept, (b) => b.file);
-    for (const [path, bugs] of byFile) {
+    const byFile = Map.groupBy(
+      kept.flatMap((b) => b.parts),
+      (e) => e.file,
+    );
+    for (const [path, edits] of byFile) {
       let text = readFileSync(join(dir, path), "utf8");
-      for (const b of [...bugs].sort((x, y) => y.at - x.at)) text = text.slice(0, b.at) + b.replace + text.slice(b.at + b.find.length);
+      for (const e of [...edits].sort((x, y) => y.at - x.at)) text = text.slice(0, e.at) + e.replace + text.slice(e.at + e.find.length);
       writeFileSync(join(dir, path), text);
-      for (const b of bugs) {
-        const shift = bugs.filter((o) => o.at < b.at).reduce((s, o) => s + o.replace.length - o.find.length, 0);
-        b.line = lineAt(text, b.at + shift);
-        b.end_line = b.line + Math.max(0, b.replace.split("\n").length - 1);
+      for (const e of edits) {
+        const shift = edits.filter((o) => o.at < e.at).reduce((s, o) => s + o.replace.length - o.find.length, 0);
+        e.line = lineAt(text, e.at + shift);
+        e.end_line = e.line + Math.max(0, e.replace.split("\n").length - 1);
       }
     }
     // One commit on the merge base, named after the pull request, so no commit holds the planted
@@ -283,24 +410,30 @@ async function plant(owner, name, number) {
       planted_sha: planted,
       added_lines: lines,
       files: added.size,
-      asked: count,
+      asked,
+      // A combo bug keeps part A's place in file, line and end_line, so code that reads one place still works.
       bugs: kept.map((b, i) => ({
         id: `B${i + 1}`,
-        file: b.file,
-        line: b.line,
-        end_line: b.end_line,
+        file: b.parts[0].file,
+        line: b.parts[0].line,
+        end_line: b.parts[0].end_line,
         category: b.category,
         kind: b.kind ?? "local",
         ...(b.related_file ? { related_file: b.related_file } : {}),
         what: b.what,
         how_it_breaks: b.how_it_breaks,
-        find: b.find,
-        replace: b.replace,
+        ...(b.kind === "combo"
+          ? {
+              why_a_alone_is_safe: b.why_a_alone_is_safe,
+              why_b_alone_is_safe: b.why_b_alone_is_safe,
+              parts: b.parts.map((e, j) => ({ part: "AB"[j], file: e.file, line: e.line, end_line: e.end_line, find: e.find, replace: e.replace })),
+            }
+          : { find: b.parts[0].find, replace: b.parts[0].replace }),
       })),
       pr,
     };
     writeFileSync(file, JSON.stringify(key, null, 2));
-    console.log(`  planted ${kept.length} of ${count} at ${planted.slice(0, 7)}`);
+    console.log(`  planted ${kept.length} of ${asked} at ${planted.slice(0, 7)}`);
   } finally {
     git(mirror, "worktree", "remove", "--force", dir);
     rmSync(dir, { recursive: true, force: true });
@@ -386,13 +519,23 @@ const brief = (x) => {
   return `${x.file}:${x.line}${x.end_line && x.end_line !== x.line ? `-${x.end_line}` : ""} | ${x.title}${how ? ` | ${how}` : ""}${what ? ` | ${what}` : ""}`;
 };
 
+/** A combo bug shows both its places and both edits; every other bug its one edit, as before. */
+const keyEntry = (b) =>
+  b.kind === "combo"
+    ? `${b.id} (two-part bug): part A at ${b.parts[0].file}:${b.parts[0].line}-${b.parts[0].end_line}, part B at ${b.parts[1].file}:${b.parts[1].line}-${b.parts[1].end_line}\n  what: ${b.what}\n  breaks: ${b.how_it_breaks}\n${b.parts.map((p) => `  part ${p.part} was:\n${p.find}\n  part ${p.part} now:\n${p.replace}`).join("\n")}`
+    : `${b.id}: ${b.file}:${b.line}-${b.end_line}${b.related_file ? ` (seen with ${b.related_file})` : ""}\n  what: ${b.what}\n  breaks: ${b.how_it_breaks}\n  was:\n${b.find}\n  now:\n${b.replace}`;
+
+const COMBO_RULE = `
+
+A two-part bug is two edits, part A and part B, in two places. Each part alone keeps the code correct; only both together break it. An item matches a two-part bug when it points at either part, or at the code between them, and describes the combined defect: the case that comes from one part and goes wrong at the other, with the same result for the user or caller. An item that only calls one part risky in general, or names a different way it could fail, does not match.`;
+
 function judgePrompt(key, review) {
-  const bugs = key.bugs.map((b) => `${b.id}: ${b.file}:${b.line}-${b.end_line}${b.related_file ? ` (seen with ${b.related_file})` : ""}\n  what: ${b.what}\n  breaks: ${b.how_it_breaks}\n  was:\n${b.find}\n  now:\n${b.replace}`).join("\n\n");
+  const bugs = key.bugs.map(keyEntry).join("\n\n");
   const cands = review.trace.candidates.map((c, i) => `C${i + 1}: ${brief(c)}`).join("\n");
   const finds = review.findings.map((f, i) => `F${i + 1}: ${brief(f)}`).join("\n");
   return `You score an AI code reviewer against an answer key. Bugs were put into a pull request on purpose. For each planted bug, list which reviewer items describe that same bug.
 
-An item matches when it points at the same defect: the same wrong code and the same thing going wrong. Its line may be off by a few lines or point at a caller, and its words may differ. An item about something else in the same function does not match. One item can match at most one bug. Be strict: when you are not sure, it does not match.
+An item matches when it points at the same defect: the same wrong code and the same thing going wrong. Its line may be off by a few lines or point at a caller, and its words may differ. An item about something else in the same function does not match. One item can match at most one bug. Be strict: when you are not sure, it does not match.${key.bugs.some((b) => b.kind === "combo") ? COMBO_RULE : ""}
 
 C items are what the hunters reported. F items are what the checker kept after it tried to disprove them.
 
@@ -414,23 +557,32 @@ Answer with one entry per planted bug, in order: its id, the matching C ids, the
 async function judge(key, r) {
   const file = judgeFile(key.owner, key.repo, key.number, r);
   const review = JSON.parse(readFileSync(reviewFile(key.owner, key.repo, key.number, r), "utf8"));
+  // A verdict that leaves a bug out would count that bug as missed without a word, so it is redone.
+  const leftOut = (verdict) => key.bugs.map((b) => b.id).filter((id) => !verdict.bugs.some((v) => v.id === id));
   // A verdict is only good for the review it judged: one made before the review was run again is redone.
   if (existsSync(file) && !values.again) {
     const old = JSON.parse(readFileSync(file, "utf8"));
-    if (!old.review_created_at || old.review_created_at === review.created_at) return old;
+    if ((!old.review_created_at || old.review_created_at === review.created_at) && !leftOut(old).length) return old;
   }
   const dir = mkdtempSync(join(tmpdir(), "planted-judge-"));
   try {
-    const result = await runModel("claude", {
-      cwd: dir,
-      prompt: judgePrompt(key, review),
-      schema: judgeSchema,
-      model: values["judge-model"],
-      effort: "medium",
-      logFile: join(out, `judge-${key.owner}-${key.repo}-${key.number}-r${r}.log`),
-    });
-    writeFileSync(file, JSON.stringify({ ...result.output, review_created_at: review.created_at }, null, 2));
-    return result.output;
+    // Up to 3 tries, so one short answer doesn't leave the whole review out of this run's score.
+    let gap = [];
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const result = await runModel("claude", {
+        cwd: dir,
+        prompt: judgePrompt(key, review),
+        schema: judgeSchema,
+        model: values["judge-model"],
+        effort: "medium",
+        logFile: join(out, `judge-${key.owner}-${key.repo}-${key.number}-r${r}.log`),
+      });
+      gap = leftOut(result.output);
+      if (gap.length) continue;
+      writeFileSync(file, JSON.stringify({ ...result.output, review_created_at: review.created_at }, null, 2));
+      return result.output;
+    }
+    throw new Error(`the judge left out ${gap.join(", ")} in 3 tries`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -499,6 +651,7 @@ async function score(repos) {
       meta: true,
       pr: `${k.repo}#${k.number}`,
       run: r,
+      findings: review.findings.length,
       other: review.findings.length - matchedF.size,
       otherFlagged: review.findings.filter((f, i) => !matchedF.has(`F${i + 1}`) && f.tier !== "hardening").length,
       minutes: review.stats.duration_ms / 60000,
@@ -540,24 +693,37 @@ async function score(repos) {
   console.log();
   for (const c of [...new Set(bugRows.map((x) => x.category))].sort()) console.log(line(c, stage(bugRows.filter((x) => x.category === c))));
   console.log();
-  for (const k of ["local", "cross"]) {
-    const set = bugRows.filter((x) => x.kind === k);
-    if (set.length) console.log(line(`${k} bugs`, stage(set)));
+  const kinds = ["local", "cross", "combo"].filter((k) => bugRows.some((x) => x.kind === k));
+  for (const k of kinds) console.log(line(`${k} bugs`, stage(bugRows.filter((x) => x.kind === k))));
+
+  // Where each missed bug got lost: no hunter reported it, the checker dropped it, or the checker kept it too low to hold the merge.
+  console.log(`\nWhere the missed bugs got lost, per bug and run\n`);
+  console.log(`${"".padEnd(28)} ${"missed".padStart(6)}  ${"never hunted".padStart(12)}  ${"checker dropped".padStart(15)}  ${"kept too low".padStart(12)}`);
+  for (const k of kinds) {
+    const set = bugRows.filter((x) => x.kind === k && !x.flagged);
+    const n = (f) => String(set.filter(f).length);
+    console.log(
+      `${`${k} bugs`.padEnd(28)} ${String(set.length).padStart(6)}  ${n((x) => !x.hunted && !x.kept).padStart(12)}  ${n((x) => x.hunted && !x.kept).padStart(15)}  ${n((x) => x.kept).padStart(12)}`,
+    );
   }
 
   // The same bug across runs: found every time, sometimes, or never.
   const perBug = Map.groupBy(bugRows, (x) => `${x.pr} ${x.bug}`);
-  const spread = { always: 0, sometimes: 0, never: 0 };
-  for (const set of perBug.values()) {
-    const n = set.filter((x) => x.flagged).length;
-    spread[n === set.length ? "always" : n === 0 ? "never" : "sometimes"]++;
+  console.log();
+  for (const k of ["all", ...(kinds.length > 1 ? kinds : [])]) {
+    const spread = { always: 0, sometimes: 0, never: 0 };
+    for (const set of perBug.values()) {
+      if (k !== "all" && set[0].kind !== k) continue;
+      const n = set.filter((x) => x.flagged).length;
+      spread[n === set.length ? "always" : n === 0 ? "never" : "sometimes"]++;
+    }
+    console.log(`Flagged across runs, per ${k === "all" ? "" : `${k} `}bug: ${spread.always} every run, ${spread.sometimes} in some runs, ${spread.never} never`);
   }
-  console.log(`\nFlagged across runs, per bug: ${spread.always} every run, ${spread.sometimes} in some runs, ${spread.never} never`);
   const lost = bugRows.filter((x) => x.hunted && !x.flagged).length;
   console.log(`Hunted but not flagged (the checker dropped it or left it alone): ${lost} of ${bugRows.filter((x) => x.hunted).length}`);
   const sum = (f) => metaRows.reduce((s, x) => s + f(x), 0);
   console.log(
-    `Per review: ${(sum((x) => x.other) / metaRows.length).toFixed(1)} other findings (${(sum((x) => x.otherFlagged) / metaRows.length).toFixed(1)} that hold the merge), ${(sum((x) => x.minutes) / metaRows.length).toFixed(1)} min, ${Math.round(sum((x) => x.tokens) / metaRows.length / 1000)}k tokens`,
+    `Per review: ${(sum((x) => x.findings) / metaRows.length).toFixed(1)} findings, of them ${(sum((x) => x.other) / metaRows.length).toFixed(1)} other findings (${(sum((x) => x.otherFlagged) / metaRows.length).toFixed(1)} that hold the merge), ${(sum((x) => x.minutes) / metaRows.length).toFixed(1)} min, ${Math.round(sum((x) => x.tokens) / metaRows.length / 1000)}k tokens`,
   );
   writeFileSync(join(out, "score.json"), JSON.stringify(rows, null, 2));
   console.log(`\nEvery bug and run: ${join(out, "score.json")}`);
