@@ -682,6 +682,13 @@ test("rankTop never lets a minor bug take a top slot ahead of an unpicked major 
   assert.deepEqual(rankTop(findings, [3]), [3], "leaves all-major picks untouched");
   assert.deepEqual(rankTop([mk({ severity: "minor" }), mk({ severity: "minor" })], [2, 1]), [2, 1], "keeps minor picks when no major fix exists");
   assert.deepEqual(rankTop([mk({ class: "risk", severity: "minor" }), mk({ severity: "major" })], [1, 2]), [2], "drops picks that placeFinding leaves in hardening");
+  // Major decision findings picked by the verifier stay in their slots and are not treated as minor.
+  const withDecide = [mk({ recommendation: "decide" }), mk({ severity: "major" })];
+  assert.deepEqual(rankTop(withDecide, [1]), [1], "keeps picked major decide finding instead of swapping it out");
+  // Earlier-round major findings (matched via same_as) aren't promoted into inline slots because follow-ups don't post inline comments for them.
+  const followUp = [mk({ severity: "minor" }), mk({ severity: "major", same_as: "old1234567" }), mk({ severity: "major" })];
+  assert.deepEqual(rankTop(followUp, [1], 2, new Set(["old1234567"])), [3], "skips earlier-round major finding and promotes new major fix instead");
+  assert.deepEqual(rankTop([mk({ severity: "minor" }), mk({ severity: "major", same_as: "old1234567" })], [1], 2, new Set(["old1234567"])), [1], "keeps new minor pick when the only unpicked major finding is from an earlier round");
 });
 
 test("the summary says when the loop breaker leaves the rest alone, and why each one is left", () => {

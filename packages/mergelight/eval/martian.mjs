@@ -333,7 +333,7 @@ function posted(p, review, mode = exportMode()) {
   }
 
   const allowedTiers = mode === "top" ? new Set(["post"]) : mode === "fix" ? new Set(["post", "list"]) : new Set(["post", "list", "decision"]);
-  const selected = review.findings.filter((f) => allowedTiers.has(f.tier));
+  const selected = review.findings.filter((f) => allowedTiers.has(f.tier) && (mode !== "fix" || f.recommendation === "fix"));
   const comments = [];
   const offDiff = [];
   for (const f of selected) {

@@ -515,6 +515,6 @@ test("the verifier rates a deterministically crashing code path as major even wh
 test("the verifier keeps minor polish out of fix/list and ranks major fixes ahead of minor bugs in top", () => {
   const prompt = buildVerifierPrompt(input, []);
   assert.match(prompt, /A rare major problem with a trivial fix is usually worth fixing/);
-  assert.match(prompt, /leave minor UI polish, accessibility attributes/);
+  assert.match(prompt, /leave minor UI polish that doesn't visibly break the flow/);
   assert.match(prompt, /never spend a top slot on a minor bug while a major bug or major risk to fix is left out/);
 });
