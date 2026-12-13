@@ -43,12 +43,13 @@ async function scenario(name, repos, body) {
   page.on('pageerror', (e) => errors.push(e.message));
   const writes = [];
   const reads = {};
+  const concurrency = { checkNow: 0, checkMax: 0, openNow: 0, openMax: 0 };
   // `listLimited` makes GitHub's limit run out for the repo list too, as it would after a bulk check used it up.
   const world = { listLimited: false, signedOut: false };
   const json = (req, data, status = 200, headers = {}) => req.respond({ status, contentType: 'application/json', headers: { ...cors, ...headers }, body: JSON.stringify(data) });
   const limited = (req) => json(req, { message: 'API rate limit exceeded' }, 403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 1800) });
   await page.setRequestInterception(true);
-  page.on('request', (req) => {
+  page.on('request', async (req) => {
     const u = new URL(req.url());
     const m = req.method();
     if (u.origin === 'https://api.mergelight.dev') {
@@ -79,11 +80,27 @@ async function scenario(name, repos, body) {
         writes.push({ repo, m, p, body: data });
         if (r.limit === 'write') return limited(req);
         if (r.refuse) return json(req, { message: 'Resource not accessible by integration' }, 403);
+        if (m === 'POST' && p === '/pulls' && r.delayMs) {
+          concurrency.openNow++;
+          concurrency.openMax = Math.max(concurrency.openMax, concurrency.openNow);
+          await wait(r.delayMs);
+          concurrency.openNow--;
+        } else if (r.delayMs) {
+          await wait(r.delayMs);
+        }
         if (m === 'POST' && p === '/git/refs') return json(req, { ref: data.ref }, 201);
         if (m === 'PUT' && p.startsWith('/contents/')) return json(req, { content: {}, commit: { sha: 'newsha' } }, 201);
         if (m === 'POST' && p === '/pulls') return json(req, { number: 7, html_url: `https://github.com/acme/${repo}/pull/7`, head: { sha: 'headsha' } }, 201);
         if (m === 'DELETE') return req.respond({ status: 204, headers: cors });
         return json(req, {}, 404);
+      }
+      if (p === '/contents/.github/workflows/mergelight.yml' && r.delayMs) {
+        concurrency.checkNow++;
+        concurrency.checkMax = Math.max(concurrency.checkMax, concurrency.checkNow);
+        await wait(r.delayMs);
+        concurrency.checkNow--;
+      } else if (r.delayMs && p === '/pulls' && u.searchParams.get('state') === 'all') {
+        await wait(r.delayMs);
       }
       if (p === '/branches') return json(req, [{ name: 'main' }, ...(into === 'main' ? [] : [{ name: into }])]);
       if (p === '/pulls' && u.searchParams.get('state') === 'all') return json(req, into === 'main' ? [] : [{ base: { ref: into }, head: { ref: 'feat/x' } }]);
@@ -132,7 +149,7 @@ async function scenario(name, repos, body) {
   await page.evaluate(() => sessionStorage.setItem('mergelight.setup.state', 's'));
   await page.goto(`${base}/setup/?code=c&state=s`, { waitUntil: 'networkidle2' });
   await wait(600);
-  await body({ page, text, until, click, row, link, writes, reads, world, of: (repo) => writes.filter((w) => w.repo === repo) });
+  await body({ page, text, until, click, row, link, writes, reads, world, concurrency, of: (repo) => writes.filter((w) => w.repo === repo) });
   if (errors.length) {
     console.log('  page errors', errors.slice(0, 3));
     failures++;
@@ -163,6 +180,7 @@ await scenario(
     expect((await row('current')).includes('Up to date'), 'a repo on the release is up to date');
     expect((await row('tagged')).includes('Updates by itself'), 'a repo on @v0 gets releases by itself');
     expect((await row('fresh')).includes('Not set up'), 'a repo without the workflow is not set up');
+    expect(reads.current === 2 && reads.fresh === 2 && reads.tagged === 2, 'skips refresh and secret lookups for repos that need no update');
     expect((await row('viewer')).includes('No write access') && !reads.viewer, "a repo the person can't push to is left out, without reading it");
     expect((await row('api')).startsWith('api acme'), 'each row names the owner, as two orgs can have a repo of the same name');
     expect(/The PR reviews itself with the new version, and the repo moves to it only once you merge/.test(await text()), 'says the PR runs the new version on itself, and the repo moves only on a merge');
@@ -189,15 +207,42 @@ await scenario(
 );
 
 await scenario(
+  'checks-and-opens-in-parallel',
+  {
+    a: { file: OLD, delayMs: 120 },
+    b: { file: OLD, delayMs: 120 },
+    c: { file: OLD, delayMs: 120 },
+    d: { file: OLD, delayMs: 120 },
+  },
+  async ({ until, click, concurrency, of }) => {
+    await until((t) => /Which repo should we review\?/.test(t), 'shows the list');
+    await click('Update all repos');
+    await until((t) => /Update four repos to v0\.2\.0/.test(t), 'checks all four repos');
+    expect(concurrency.checkMax >= 2, `checks repos in parallel (max in-flight=${concurrency.checkMax})`);
+    await click('Open four PRs');
+    await until((t) => /Four PRs are open/.test(t), 'opens all four PRs', 30000);
+    expect(concurrency.openMax >= 2, `opens PRs in parallel (max in-flight=${concurrency.openMax})`);
+    expect(['a', 'b', 'c', 'd'].every((r) => of(r).some((w) => w.m === 'POST' && w.p === '/pulls')), 'every repo gets its PR');
+  },
+);
+
+await scenario(
   'stops-checking-once-githubs-limit-is-used-up',
-  { api: { file: OLD }, busy: { file: OLD, limit: 'check' }, web: { file: OLD } },
+  {
+    api: { file: OLD, delayMs: 80 },
+    busy: { file: OLD, limit: 'check' },
+    c: { file: OLD, delayMs: 80 },
+    d: { file: OLD, delayMs: 80 },
+    e: { file: OLD },
+    web: { file: OLD },
+  },
   async ({ page, text, until, click, row, writes, reads, world }) => {
     await until((t) => /Which repo should we review\?/.test(t), 'shows the list');
     await click('Update all repos');
     await until((t) => /GitHub's limit is used up/.test(t), 'says the limit is used up');
     expect(/used up until \d/.test(await text()), 'says until when');
     expect(!(await click('Open')), 'offers no PRs to open');
-    expect((await row('web')).includes('Not checked') && !reads.web, 'checks no further repo');
+    expect((await row('e')).includes('Not checked') && !reads.e && (await row('web')).includes('Not checked') && !reads.web, 'checks no queued repo after the limit hits');
     expect(writes.length === 0, 'and writes nothing');
     world.listLimited = true;
     await click('Back to your repos');
@@ -213,15 +258,21 @@ await scenario(
 
 await scenario(
   'stops-opening-once-githubs-limit-is-used-up',
-  { api: { file: OLD }, busy: { file: OLD, limit: 'write' }, web: { file: OLD } },
+  {
+    api: { file: OLD, delayMs: 80 },
+    busy: { file: OLD, limit: 'write' },
+    c: { file: OLD, delayMs: 80 },
+    d: { file: OLD },
+    web: { file: OLD },
+  },
   async ({ text, until, click, row, of }) => {
     await until((t) => /Which repo should we review\?/.test(t), 'shows the list');
     await click('Update all repos');
-    await until((t) => /Update three repos/.test(t), 'finds three to update');
-    await click('Open three PRs');
-    await until((t) => /Your PR is open/.test(t), 'one PR opened before the limit', 30000);
-    expect((await row('busy')).includes('Not tried') && (await row('web')).includes('Not tried'), 'the rest are not tried');
-    expect(of('busy').length === 1 && of('web').length === 0, 'and get no more writes');
+    await until((t) => /Update 5 repos/.test(t), 'finds five to update');
+    await click('Open 5 PRs');
+    await until((t) => /Two PRs are open/.test(t), 'in-flight PRs finish before stopping', 30000);
+    expect((await row('busy')).includes('Not tried') && (await row('d')).includes('Not tried') && (await row('web')).includes('Not tried'), 'queued repos are not tried');
+    expect(of('busy').length === 1 && of('d').length === 0 && of('web').length === 0, 'and queued repos get no writes');
     expect(/so the rest weren't tried/.test(await text()), 'says why');
   },
 );

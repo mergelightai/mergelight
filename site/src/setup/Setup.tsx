@@ -10,7 +10,7 @@ import { hasCommentTrigger, withCommentTrigger } from './comment-trigger';
 import { OPENAI_PATH } from '../brandIcons';
 import { Check, GitHubIcon } from '../ui';
 import type { ConnectLink } from './github';
-import { compareVersions, cleanUrl, finishSignIn, GitHubError, INSTALL_URL, onlyAi, onRef, OpenPrError, ScanLimitError, readConnectLink, readInstalled, rememberConnect, rememberRepo, reviewAppUrl, takeRememberedConnect, takeRememberedRepo, isPinned, mockClient, pinned, RateLimitError, realClient, APPROVE_FILE, REFRESH_FILE, signInUrl, wakeTokenServer, withReviewer, WorkflowEditError, type CheckStatus, type ConnectCode, type GitHubClient, type Release, type Repo, type RepoDetails, type SetupPr, type WorkflowFile } from './github';
+import { compareVersions, cleanUrl, finishSignIn, GitHubError, INSTALL_URL, onlyAi, onRef, OpenPrError, ScanLimitError, readConnectLink, readInstalled, rememberConnect, rememberRepo, reviewAppUrl, takeRememberedConnect, takeRememberedRepo, isPinned, mockClient, pinned, RateLimitError, realClient, APPROVE_FILE, REFRESH_FILE, signInUrl, updateFor, wakeTokenServer, withReviewer, WorkflowEditError, type CheckStatus, type ConnectCode, type GitHubClient, type Release, type Repo, type RepoDetails, type SetupPr, type UpdateDetails, type WorkflowFile } from './github';
 import { AIS, aiName, anyLogin, checkerFor, connectsAfterMerge, defaultPicksChecker, isStandard, readsPlanLogin, runsOnBase, waitsForBase, LOGIN_INPUTS, LOGIN_SECRET, loginInputs, loginsFrom, loginsIn, passesLogin, passingAntigravity, readRoles, reviewerFixedBy, rolesFor, withInputs, withoutInputs, withRoles, type Ai, type Logins, type Roles } from './roles';
 
 const CHATGPT_SECURITY = 'https://chatgpt.com/settings/security';
@@ -64,25 +64,12 @@ function refreshLike(review: string): string {
 }
 
 /**
- * The release a repo's update moves it to. Only a pinned repo has one, as a moving tag gets each release by itself, and
- * only forward: a repo pinned to a release newer than @v0's, as this page did before it went by @v0, isn't offered an
- * older one.
- */
-function updateFor(details: RepoDetails | null): Release | null {
-  const installed = details?.installed;
-  const release = details?.release;
-  if (!installed || !release || !isPinned(installed) || installed.ref === release.sha) return null;
-  const version = installed.version ?? '';
-  return /^v\d+\.\d+\.\d+$/.test(version) && compareVersions(version, release.tag) >= 0 ? null : release;
-}
-
-/**
  * What an update's pull request gets (`prFiles`), and which of it the page shows (`files`). The same for one repo and
  * for every repo at once. It moves the version lines of what the pull request's branch holds, so a change of AI waiting
  * there stays. One whose Mergelight step is gone has no version to move, so it stops the update rather than claiming it
  * worked. The review also gets the trigger for answering the findings in a comment, where the workflow's shape is known.
  */
-function updateFiles(details: RepoDetails, release: Release): { files: WorkflowFile[]; prFiles: WorkflowFile[] } {
+function updateFiles(details: UpdateDetails, release: Release): { files: WorkflowFile[]; prFiles: WorkflowFile[] } {
   const live = details.installed?.content ?? '';
   const version = (content: string) => pinned(content, release);
   const review: WorkflowFile = { name: 'mergelight.yml', content: version(withCommentTrigger(live) ?? live), edit: (current) => (readInstalled(current) ? version(withCommentTrigger(current) ?? current) : null) };
@@ -1639,7 +1626,7 @@ type Found =
   /** On a moving tag like v0, which gets each release by itself. */
   | { kind: 'moving' }
   | { kind: 'current' }
-  | { kind: 'behind'; details: RepoDetails; release: Release };
+  | { kind: 'behind'; details: UpdateDetails; release: Release };
 type Behind = Extract<Found, { kind: 'behind' }>;
 
 /** What opening a repo's update PR did. */
@@ -1657,7 +1644,7 @@ type Opened =
   /** GitHub's limit ran out before its turn. */
   | { kind: 'limit' };
 
-function foundIn(details: RepoDetails): Found {
+function foundIn(details: UpdateDetails): Found {
   if (!details.installed) return { kind: 'none' };
   if (!isPinned(details.installed)) return { kind: 'moving' };
   if (!details.release) return { kind: 'failed' };
@@ -1674,11 +1661,28 @@ function openFailure(err: unknown): Opened {
   return { kind: 'failed' };
 }
 
+/** Bounded concurrency for bulk checks (reads) and PR creation (writes). */
+const CHECK_CONCURRENCY = 4;
+const OPEN_CONCURRENCY = 3;
 /**
- * GitHub asks for a pause between writes, and allows about 80 a minute. A repo's PR takes up to five (its branch, three
- * files and the PR), so each one waits this long after the one before.
+ * GitHub allows about 80 content-creating writes a minute (~15 PRs/min). The first few PRs start right away across
+ * workers; past this burst, starts are spaced by WRITE_PAUSE_MS so large batches stay under the secondary limit.
  */
+const OPEN_BURST = 6;
 const WRITE_PAUSE_MS = 4000;
+
+function waitWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
 
 const untilText = (limit: RateLimitError) => (limit.until ? `until ${limit.until.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'for a few minutes');
 
@@ -1692,10 +1696,10 @@ function UpdateIcon({ className = 'size-4' }: { className?: string }) {
 }
 
 /**
- * Updates every repo that's pinned to an older release. It checks the repos one at a time and shows what it found. One
- * press then opens each one's update PR, one at a time: the same PR that repo's own Update button opens. It uses only
- * the person's own sign-in, and nothing merges by itself. One at a time, with a pause between PRs, stays within what
- * GitHub allows a sign-in, and it stops once GitHub says that's used up.
+ * Updates every repo that's pinned to an older release. It checks repos in small parallel batches and shows what it
+ * found. One press then opens each behind repo's update PR in parallel (the same PR that repo's own Update button
+ * opens), pacing large batches to stay within what GitHub allows a sign-in and stopping once GitHub says that's used
+ * up. It uses only the person's own sign-in, and nothing merges by itself.
  */
 function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient; repos: Repo[]; onBack: () => void }) {
   // The list as it was on arrival: a new one, read when the tab gets focus again, doesn't start the checks over.
@@ -1705,37 +1709,64 @@ function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient
   const [phase, setPhase] = useState<'checking' | 'ready' | 'opening' | 'done'>('checking');
   const [limit, setLimit] = useState<RateLimitError | null>(null);
   const gone = useRef(false);
+  const openAbort = useRef<AbortController | null>(null);
   useEffect(() => {
     gone.current = false;
     return () => {
       gone.current = true;
+      openAbort.current?.abort();
     };
   }, []);
 
   useEffect(() => {
     let stopped = false;
     void (async () => {
+      const readOnlyEntries: Record<string, Found> = {};
+      const pushable: Repo[] = [];
       for (const repo of repos) {
-        if (stopped) return;
-        if (repo.canPush === false) {
-          setFound((f) => ({ ...f, [repo.fullName]: { kind: 'read-only' } }));
-          continue;
-        }
-        setFound((f) => ({ ...f, [repo.fullName]: { kind: 'checking' } }));
-        const next = await client.details(repo).then(foundIn, (err: unknown) => (err instanceof RateLimitError ? err : ({ kind: 'failed' } as const)));
-        if (stopped) return;
-        if (next instanceof RateLimitError) {
-          setLimit(next);
-          setFound((f) => {
-            const rest = { ...f };
-            delete rest[repo.fullName];
-            return rest;
-          });
-          break;
-        }
-        setFound((f) => ({ ...f, [repo.fullName]: next }));
+        if (repo.canPush === false) readOnlyEntries[repo.fullName] = { kind: 'read-only' };
+        else pushable.push(repo);
       }
-      if (!stopped) setPhase('ready');
+      if (Object.keys(readOnlyEntries).length) setFound((f) => ({ ...f, ...readOnlyEntries }));
+      if (!pushable.length) {
+        if (!stopped) setPhase('ready');
+        return;
+      }
+
+      const release = await client.latestRelease().catch((err: unknown) => (err instanceof RateLimitError ? err : null));
+      if (stopped) return;
+      if (release instanceof RateLimitError) {
+        setLimit(release);
+        setPhase('ready');
+        return;
+      }
+
+      let cursor = 0;
+      let rateLimited: RateLimitError | null = null;
+      const worker = async () => {
+        while (!stopped && !rateLimited) {
+          const idx = cursor++;
+          if (idx >= pushable.length) return;
+          const repo = pushable[idx]!;
+          setFound((f) => ({ ...f, [repo.fullName]: { kind: 'checking' } }));
+          const next = await client.updateDetails(repo, release).then(foundIn, (err: unknown) => (err instanceof RateLimitError ? err : ({ kind: 'failed' } as const)));
+          if (stopped) return;
+          if (next instanceof RateLimitError) {
+            rateLimited ??= next;
+            setFound((f) => {
+              const rest = { ...f };
+              delete rest[repo.fullName];
+              return rest;
+            });
+            return;
+          }
+          setFound((f) => ({ ...f, [repo.fullName]: next }));
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(CHECK_CONCURRENCY, pushable.length) }, worker));
+      if (stopped) return;
+      if (rateLimited) setLimit(rateLimited);
+      setPhase('ready');
     })();
     return () => {
       stopped = true;
@@ -1751,7 +1782,7 @@ function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient
     return o?.kind === 'opened' ? [o.pr] : [];
   });
   const checked = repos.filter((r) => found[r.fullName] && found[r.fullName]!.kind !== 'checking').length;
-  const now = repos.find((r) => found[r.fullName]?.kind === 'checking');
+  const checkingRepos = repos.filter((r) => found[r.fullName]?.kind === 'checking');
   const openedCount = behind.filter((r) => opened[r.fullName] && opened[r.fullName]!.kind !== 'opening').length;
   // Once the checks are done, the repos to update come first.
   const rows = phase === 'checking' ? repos : [...behind, ...repos.filter((r) => !behind.includes(r))];
@@ -1761,24 +1792,56 @@ function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient
   const readOnly = repos.some((r) => found[r.fullName]?.kind === 'read-only');
 
   const openAll = async () => {
+    if (openAbort.current) return;
     setPhase('opening');
-    for (const [i, repo] of behind.entries()) {
-      if (gone.current) return;
-      const { details, release } = found[repo.fullName] as Behind;
-      if (i > 0) await new Promise((r) => setTimeout(r, WRITE_PAUSE_MS));
-      setOpened((o) => ({ ...o, [repo.fullName]: { kind: 'opening' } }));
-      const result = await client.proposeWorkflows(repo, details.base, updateFiles(details, release).prFiles, { kind: 'update', release }).then(
-        (pr): Opened => (pr ? { kind: 'opened', pr } : { kind: 'same' }),
-        (err: unknown) => (err instanceof RateLimitError ? err : openFailure(err)),
-      );
-      if (gone.current) return;
-      if (result instanceof RateLimitError) {
-        setLimit(result);
-        // This one and the ones after it weren't tried.
-        setOpened((o) => ({ ...o, ...Object.fromEntries(behind.slice(i).map((r) => [r.fullName, { kind: 'limit' } satisfies Opened])) }));
-        break;
+    const ac = new AbortController();
+    openAbort.current = ac;
+    let cursor = 0;
+    let nextSlotAt = 0;
+    let rateLimited: RateLimitError | null = null;
+
+    const worker = async () => {
+      while (!gone.current && !rateLimited) {
+        const i = cursor++;
+        if (i >= behind.length) return;
+        const repo = behind[i]!;
+        const { details, release } = found[repo.fullName] as Behind;
+        if (i < OPEN_BURST) {
+          nextSlotAt = Math.max(nextSlotAt, Date.now() + WRITE_PAUSE_MS);
+        } else {
+          const now = Date.now();
+          const at = Math.max(now, nextSlotAt);
+          nextSlotAt = at + WRITE_PAUSE_MS;
+          await waitWithAbort(at - now, ac.signal);
+          if (gone.current || rateLimited) return;
+        }
+        setOpened((o) => ({ ...o, [repo.fullName]: { kind: 'opening' } }));
+        const result = await client.proposeWorkflows(repo, details.base, updateFiles(details, release).prFiles, { kind: 'update', release }).then(
+          (pr): Opened => (pr ? { kind: 'opened', pr } : { kind: 'same' }),
+          (err: unknown) => (err instanceof RateLimitError ? err : openFailure(err)),
+        );
+        if (gone.current) return;
+        if (result instanceof RateLimitError) {
+          rateLimited ??= result;
+          ac.abort();
+          setOpened((o) => ({ ...o, [repo.fullName]: { kind: 'limit' } }));
+          return;
+        }
+        setOpened((o) => ({ ...o, [repo.fullName]: result }));
       }
-      setOpened((o) => ({ ...o, [repo.fullName]: result }));
+    };
+
+    await Promise.all(Array.from({ length: Math.min(OPEN_CONCURRENCY, behind.length) }, worker));
+    if (gone.current) return;
+    if (rateLimited) {
+      setLimit(rateLimited);
+      setOpened((o) => {
+        const next = { ...o };
+        for (const r of behind) {
+          if (!next[r.fullName] || next[r.fullName]!.kind === 'opening') next[r.fullName] = { kind: 'limit' };
+        }
+        return next;
+      });
     }
     setPhase('done');
   };
@@ -1818,7 +1881,7 @@ function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient
     phase === 'checking'
       ? { title: 'Checking your repos', sub: 'We look for repos pinned to an older Mergelight version. Nothing changes yet.' }
       : phase === 'opening'
-        ? { title: 'Opening your PRs', sub: 'One repo at a time. Please keep this page open.' }
+        ? { title: n === 1 ? 'Opening your PR' : 'Opening your PRs', sub: 'Please keep this page open.' }
         : phase === 'done'
           ? prs.length
             ? { title: prs.length === 1 ? 'Your PR is open' : `${countWord(prs.length)[0]!.toUpperCase()}${countWord(prs.length).slice(1)} PRs are open`, sub: `Each one reviews itself with the new version. Merge each one to move that repo${tag ? ` to ${tag}` : ''}.` }
@@ -1849,7 +1912,13 @@ function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient
 
       {phase === 'checking' && (
         <div role="status" className="mt-4 px-1">
-          <Pulse>{now ? `Checking ${now.fullName.split('/')[1]}, ${checked} of ${repos.length} done` : `${checked} of ${repos.length} done`}</Pulse>
+          <Pulse>
+            {checkingRepos.length > 1
+              ? `Checking ${checkingRepos.length} repos, ${checked} of ${repos.length} done`
+              : checkingRepos[0]
+                ? `Checking ${checkingRepos[0].fullName.split('/')[1]}, ${checked} of ${repos.length} done`
+                : `${checked} of ${repos.length} done`}
+          </Pulse>
         </div>
       )}
 
@@ -1879,7 +1948,7 @@ function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient
       )}
       {phase === 'opening' && (
         <button type="button" disabled className={`${PRIMARY} pointer-events-none mt-5 opacity-70`}>
-          <Spinner /> Opening PR {Math.min(openedCount + 1, n)} of {n}...
+          <Spinner /> {n === 1 ? 'Opening PR...' : `Opening PRs (${openedCount} of ${n} done)...`}
         </button>
       )}
       {(phase === 'done' || (phase === 'ready' && (!n || limit))) && (

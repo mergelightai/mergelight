@@ -199,6 +199,19 @@ export function compareVersions(a: string, b: string): number {
 /** A moving tag like v0 gets each release by itself. Only a pinned commit has anything to update. */
 export const isPinned = (installed: Installed) => /^[0-9a-f]{40}$/i.test(installed.ref);
 
+/**
+ * The release a repo's update moves it to. Only a pinned repo has one, as a moving tag gets each release by itself, and
+ * only forward: a repo pinned to a release newer than @v0's, as this page did before it went by @v0, isn't offered an
+ * older one.
+ */
+export function updateFor(details: Pick<RepoDetails, 'installed' | 'release'> | null): Release | null {
+  const installed = details?.installed;
+  const release = details?.release;
+  if (!installed || !release || !isPinned(installed) || installed.ref === release.sha) return null;
+  const version = installed.version ?? '';
+  return /^v\d+\.\d+\.\d+$/.test(version) && compareVersions(version, release.tag) >= 0 ? null : release;
+}
+
 /** Says why a workflow is pinned, in place of the note that said why it wasn't. */
 const pinnedNote = (note: string) => {
   const indent = note.match(/^[ \t]*/)![0];
@@ -247,9 +260,16 @@ export class RateLimitError extends GitHubError {
   }
 }
 
+/** Subset of repo details needed to check for and open a bulk version update. */
+export type UpdateDetails = Pick<RepoDetails, 'base' | 'installed' | 'refresh' | 'secretNames' | 'hasApiKey' | 'release'>;
+
 export interface GitHubClient {
   repos(): Promise<Repo[]>;
   details(repo: Repo): Promise<RepoDetails>;
+  /** The newest release cleared for @v0, looked up once for a bulk check. */
+  latestRelease(): Promise<Release | null>;
+  /** Lightweight check for "Update all repos": skips branch scans and review-app lookups not needed for an update. */
+  updateDetails(repo: Repo, release?: Release | null): Promise<UpdateDetails>;
   /**
    * Opens a pull request that adds or updates the workflow. A setup pull request that's open already gets
    * brought up to date instead of a second one. Null if the branch already has exactly this file.
@@ -521,7 +541,10 @@ export function realClient(token: string): GitHubClient {
   /** The tags on a commit, a page further each time none is, until one is or there are no more. */
   const tagsAt = async (sha: string) => {
     for (let n = 0; n < TAG_PAGES; n++) {
-      const page = await tagPage(n).catch(() => []);
+      const page = await tagPage(n).catch((err) => {
+        if (err instanceof RateLimitError) throw err;
+        return [];
+      });
       const names = page.filter((t) => t.commit.sha === sha).map((t) => t.name);
       if (names.length || page.length < 100) return names;
     }
@@ -570,6 +593,7 @@ export function realClient(token: string): GitHubClient {
   };
   /** Which workflows each pull request changes, by its number and commits. */
   const changedAt = new Map<string, { review: boolean; refresh: boolean }>();
+  const PR_FILES_CONCURRENCY = 5;
   /**
    * Every open pull request, a page at a time, so one far down the list is still found. Each one's files cost a request,
    * so past PULLS_CHECKED of them the scan stops: a repo with that many open PRs is told so, rather than having its
@@ -580,19 +604,31 @@ export function realClient(token: string): GitHubClient {
     let checked = 0;
     for (let page = 1; ; page++) {
       const pulls = await get<{ number: number; html_url: string; title: string; base: { ref: string; sha?: string }; head: { sha: string; ref: string; repo: { full_name: string } | null } }[]>(`/repos/${repo.fullName}/pulls?state=open&sort=created&direction=desc&per_page=100&page=${page}${into}`);
-      for (const pull of pulls) {
-        // A fork's pull request isn't ours to update.
-        if (pull.head.repo?.full_name !== repo.fullName) continue;
-        if (base && pull.base?.ref !== base) continue;
-        if (++checked > PULLS_CHECKED) throw new ScanLimitError();
-        // The same commits change the same files, so a look made again, like each check while setup waits, reads only
-        // the PRs that are new or have new commits.
-        const key = `${repo.fullName}#${pull.number} ${pull.head.sha} ${pull.base.sha ?? ''}`;
-        const changed = changedAt.get(key) ?? (await workflowsChanged(repo, pull.number));
-        changedAt.set(key, changed);
-        // One that changes only the refresh job is told apart by its files, whatever it's called.
-        // `reviewOnly` is for finding the PR that installs the review: one with only the refresh job doesn't.
-        if (changed.review || (!reviewOnly && changed.refresh)) return { ...pull, refreshOnly: changed.refresh && !changed.review };
+      // A fork's pull request isn't ours to update.
+      const candidates = pulls.filter((pull) => pull.head.repo?.full_name === repo.fullName && (!base || pull.base?.ref === base));
+      for (let i = 0; i < candidates.length; ) {
+        const room = PULLS_CHECKED - checked;
+        if (room <= 0) throw new ScanLimitError();
+        const batch = candidates.slice(i, i + Math.min(PR_FILES_CONCURRENCY, room));
+        checked += batch.length;
+        i += batch.length;
+        const results = await Promise.all(
+          batch.map(async (pull) => {
+            // The same commits change the same files, so a look made again, like each check while setup waits, reads only
+            // the PRs that are new or have new commits.
+            const key = `${repo.fullName}#${pull.number} ${pull.head.sha} ${pull.base.sha ?? ''}`;
+            const changed = changedAt.get(key) ?? (await workflowsChanged(repo, pull.number));
+            changedAt.set(key, changed);
+            return { pull, changed };
+          }),
+        );
+        // Check in newest-first order so parallel file fetches still pick the same PR.
+        for (const { pull, changed } of results) {
+          // One that changes only the refresh job is told apart by its files, whatever it's called.
+          // `reviewOnly` is for finding the PR that installs the review: one with only the refresh job doesn't.
+          if (changed.review || (!reviewOnly && changed.refresh)) return { ...pull, refreshOnly: changed.refresh && !changed.review };
+        }
+        if (i < candidates.length && checked >= PULLS_CHECKED) throw new ScanLimitError();
       }
       if (pulls.length < 100) return null;
     }
@@ -655,7 +691,16 @@ export function realClient(token: string): GitHubClient {
    */
   const secretNames = async (repo: Repo): Promise<{ names: string[]; shared: string[]; complete: boolean }> => {
     const names = (path: string) => get<{ secrets: { name: string }[] }>(`/repos/${repo.fullName}/actions/${path}?per_page=100`).then(({ secrets }) => secrets.map((s) => s.name));
-    const [own, org] = await Promise.all([names('secrets').catch(() => null), names('organization-secrets').catch((err) => (err instanceof GitHubError && err.status === 422 ? [] : null))]);
+    const [own, org] = await Promise.all([
+      names('secrets').catch((err) => {
+        if (err instanceof RateLimitError) throw err;
+        return null;
+      }),
+      names('organization-secrets').catch((err) => {
+        if (err instanceof RateLimitError) throw err;
+        return err instanceof GitHubError && err.status === 422 ? [] : null;
+      }),
+    ]);
     // A secret of the repo's own wins over the organization's of the same name.
     const shared = (org ?? []).filter((n) => !own?.includes(n));
     return { names: [...(own ?? []), ...shared], shared, complete: own !== null && org !== null };
@@ -674,6 +719,56 @@ export function realClient(token: string): GitHubClient {
         }),
       );
       return lists.flat().sort((a, b) => a.fullName.localeCompare(b.fullName));
+    },
+    latestRelease: () =>
+      rolledOutRelease().catch((err) => {
+        if (err instanceof RateLimitError) throw err;
+        return null;
+      }),
+    updateDetails: async (repo, givenRelease) => {
+      // Most repos merge into their default branch, so read its workflow alongside recent PRs to save a round-trip.
+      const [recent, onDefault, release] = await Promise.all([
+        get<{ base: { ref: string }; head: { ref: string } }[]>(`/repos/${repo.fullName}/pulls?state=all&per_page=50`).catch((err) => {
+          if (err instanceof RateLimitError) throw err;
+          return null;
+        }),
+        workflowOn(repo, repo.defaultBranch).then(
+          (value) => ({ ok: true as const, value }),
+          (err: unknown) => {
+            if (err instanceof RateLimitError) throw err;
+            return { ok: false as const, err };
+          },
+        ),
+        givenRelease !== undefined
+          ? Promise.resolve(givenRelease)
+          : rolledOutRelease().catch((err) => {
+              if (err instanceof RateLimitError) throw err;
+              return null;
+            }),
+      ]);
+      const base = pickBase((recent ?? []).map((p) => ({ base: p.base.ref, head: p.head.ref })), repo.defaultBranch);
+      let onBase: { sha: string; content: string } | null;
+      if (base === repo.defaultBranch) {
+        if (!onDefault.ok) throw onDefault.err;
+        onBase = onDefault.value;
+      } else {
+        onBase = await workflowOn(repo, base);
+      }
+      const installed = onBase && readInstalled(onBase.content);
+      // Only behind repos need refresh/secret details to build an update PR; skip those calls for every other repo.
+      if (!updateFor({ installed, release })) {
+        return { base, installed, refresh: null, secretNames: [], hasApiKey: false, release };
+      }
+      const [refresh, seen] = await Promise.all([workflowOn(repo, base, REFRESH_FILE), secretNames(repo)]);
+      const secrets = seen.names;
+      return {
+        base,
+        installed,
+        refresh: refresh?.content ?? null,
+        secretNames: secrets,
+        hasApiKey: secrets.some((n) => NO_REFRESH_SECRETS.includes(n)),
+        release,
+      };
     },
     details: async (repo) => {
       const [branches, recent, open, seen, release, reviewApp] = await Promise.all([
@@ -854,6 +949,16 @@ export function mockClient(): GitHubClient {
   const namesOf = (name: string, more: string[] = []) => [...(loginsOf(name).claude ? ['CLAUDE_CODE_OAUTH_TOKEN'] : []), ...(loginsOf(name).codex ? ['CODEX_AUTH_JSON'] : []), ...more];
   return {
     repos: () => later([repo('api'), repo('app'), repo('behind'), repo('both'), repo('claude'), repo('docs', false), repo('legacy'), repo('old'), repo('platform'), repo('site')]),
+    latestRelease: () => later(release),
+    updateDetails: (r, givenRelease) =>
+      later<UpdateDetails>({
+        base: r.fullName === 'acme/docs' || r.fullName === 'acme/site' ? 'main' : 'staging',
+        installed: installedFor(r.fullName),
+        refresh: null,
+        secretNames: namesOf(r.fullName),
+        hasApiKey: loginsOf(r.fullName).claude,
+        release: givenRelease !== undefined ? givenRelease : release,
+      }),
     // acme/docs plays a repo that has only the setup app so far.
     details: (r) =>
       later<RepoDetails>({ reviewApp: r.fullName !== 'acme/docs', ...(
