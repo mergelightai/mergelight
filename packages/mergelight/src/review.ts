@@ -277,6 +277,26 @@ async function checkDiff(dir: string, base: string, head: string, files: string[
 }
 
 /**
+ * Picks up to 3 top finding indices (1-based) from the verifier's `top` list.
+ * Keeps the verifier's own order, but prevents a minor finding from taking a top inline slot
+ * while a major bug or major risk worth fixing sits in the summary list.
+ */
+export function rankTop(findings: ModelFinding[], rawTop: number[] | undefined, round = 1): number[] {
+  const picked = [...new Set((rawTop ?? []).filter((n) => Number.isInteger(n) && n >= 1 && n <= findings.length))];
+  const staysUp = (f: ModelFinding) => placeFinding({ ...f, rank: 1 }, round).tier !== "hardening";
+  const isMajorFix = (f: ModelFinding) => f.severity === "major" && f.recommendation === "fix" && staysUp(f);
+  const kept = picked.filter((n) => staysUp(findings[n - 1]!));
+  const pickedMajor = kept.filter((n) => isMajorFix(findings[n - 1]!));
+  const pickedMinor = kept.filter((n) => !isMajorFix(findings[n - 1]!));
+  if (!pickedMinor.length) return kept.slice(0, 3);
+  const pickedSet = new Set(pickedMajor);
+  const extraMajor = findings
+    .map((f, i) => (isMajorFix(f) && !pickedSet.has(i + 1) ? i + 1 : 0))
+    .filter(Boolean);
+  return [...pickedMajor, ...extraMajor, ...pickedMinor].slice(0, Math.min(3, kept.length));
+}
+
+/**
  * The verifier: tries to disprove every candidate, merges duplicates, rates the
  * rest and picks the few that matter most. Exported so the eval can replay the
  * same candidates through another model.
@@ -295,7 +315,7 @@ export async function verifyCandidates(dir: string, input: PromptInput, found: C
     onCommand: opts.onCommand,
   });
   const review = result.output as ModelReview;
-  const top = [...new Set((review.top ?? []).filter((n) => Number.isInteger(n) && n >= 1 && n <= review.findings.length))].slice(0, 3);
+  const top = rankTop(review.findings, review.top, opts.round);
   const findings: Finding[] = assignIds(review.findings, input.previous ?? [], (f) => fingerprint(dir, f))
     .map((f, i) => {
       const rank = top.includes(i + 1) ? top.indexOf(i + 1) + 1 : null;

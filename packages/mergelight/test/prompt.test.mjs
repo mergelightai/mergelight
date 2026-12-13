@@ -495,3 +495,26 @@ test("the verifier knows its round from round 4 on, so its summary judges only w
   assert.match(prompt, /Rare includes: a hand-edited or uncommon configuration, such as YAML anchors/);
   assert.match(prompt, /- security: true when it lets someone see secrets/);
 });
+
+test("hunters check changed hunks line by line for local defects before tracing cross-file data flows", () => {
+  const behavior = buildHunterPrompt(input, "behavior");
+  assert.match(behavior, /copy-paste mistakes/);
+  assert.match(behavior, /unguarded null, nil or undefined dereferences/);
+  assert.match(behavior, /read every added or edited hunk line by line for local defects/);
+  assert.match(behavior, /plain logic inversion you spot in a condition/);
+  const sweep = buildSweepPrompt(input, ["src/a.ts"]);
+  assert.match(sweep, /read every added or edited hunk line by line for local defects/);
+});
+
+test("the verifier rates a deterministically crashing code path as major even when rare", () => {
+  const prompt = buildVerifierPrompt(input, []);
+  assert.match(prompt, /crashes or raises an unhandled error on a reachable path/);
+  assert.match(prompt, /A code path that crashes or always fails when reached is major, even if only rare inputs reach it/);
+});
+
+test("the verifier keeps minor polish out of fix/list and ranks major fixes ahead of minor bugs in top", () => {
+  const prompt = buildVerifierPrompt(input, []);
+  assert.match(prompt, /A rare major problem with a trivial fix is usually worth fixing/);
+  assert.match(prompt, /leave minor UI polish, accessibility attributes/);
+  assert.match(prompt, /never spend a top slot on a minor bug while a major bug or major risk to fix is left out/);
+});
