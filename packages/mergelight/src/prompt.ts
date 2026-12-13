@@ -277,7 +277,8 @@ export const FOCUS = {
   behavior: {
     label: "behavior",
     brief: `Whether the change does what the pull request says, everywhere it is used. Look for:
-- logic errors in the new code: wrong conditions, off-by-one, wrong order of operations, state transitions that skip or repeat a step
+- logic errors in the new code: wrong conditions or operators (such as && instead of ||, inverted flags, or branches that always return the same result), copy-paste mistakes (checking, assigning or passing the same variable twice while missing another), off-by-one, wrong order of operations, state transitions that skip or repeat a step
+- unguarded null, nil or undefined dereferences, and calls that hit the wrong receiver or re-enter a wrapper instead of calling its delegate
 - inputs and states the new code doesn't handle that real users will produce
 - callers, API responses, DTOs, other modules and clients that depend on behavior this change breaks or forgets to update
 - error handling the change introduced or made worse, where one failure now breaks more than it should
@@ -615,7 +616,9 @@ ${area}
 # How to hunt
 
 1. Learn what the pull request is meant to do from its title, description and diff.
-2. Go through every changed file that touches your area. For each change, follow the data: who calls it, what it reads and writes, what the callers and clients expect, what the types and schema allow.
+2. Go through every changed file that touches your area in two ways:
+   - First, read every added or edited hunk line by line for local defects: copy-paste errors (validating or passing the wrong variable), inverted conditions or operators (&& vs ||, negated checks, branches that always return the same value), unguarded null/nil calls, and wrong receivers or recursive delegate calls. Even if another area owns security or permissions, still report a plain logic inversion you spot in a condition.
+   - Then follow the data across files: who calls it, what it reads and writes, what the callers and clients expect, what the types and schema allow.
 3. For every suspicion, check the code before you write it down. Read the caller, the guard, the query, the entity. Drop it if the code already prevents it.
 4. Be thorough. Report every concrete problem you can trigger through code paths that exist, including rare ones. Another reviewer decides later which ones are worth fixing, so do not filter on importance. Filter only on whether it is real.
 
@@ -828,10 +831,10 @@ Two separate questions: how likely is it, and how bad is it when it happens. Don
 
 A small problem that really happens is a minor bug, not hardening. A wrong label, a missing translation, or a screen that jumps back to the start are minor bugs.
 
-- severity major: breaks a feature, loses or corrupts data, charges the wrong amount, or exposes data or actions to someone who shouldn't have them.
+- severity major: breaks a feature, crashes or raises an unhandled error on a reachable path, loses or corrupts data, charges the wrong amount, or exposes data or actions to someone who shouldn't have them.
 - severity minor: a real but small problem: wrong text, a confusing state, a glitch the user can get past.
 
-Rate severity by what the user loses when the problem happens, apart from how often it happens. When a user's input or action is silently lost, saved wrong or shown wrong, or a step doesn't do what it tells the user it did, it is major: nothing tells them, so they can't correct it. Such a problem in a code path real users reach is a bug, not a risk, even when only some users reach it: say how often in likelihood. A problem that only happens when two requests race, in a deploy window or after an operational mistake stays a risk, as the classes above say, even when its severity is major. Minor is for a problem the user sees and can get past.
+Rate severity by what the user loses when the problem happens, apart from how often it happens. A code path that crashes or always fails when reached is major, even if only rare inputs reach it: say how often in likelihood. When a user's input or action is silently lost, saved wrong or shown wrong, or a step doesn't do what it tells the user it did, it is major: nothing tells them, so they can't correct it. Such a problem in a code path real users reach is a bug, not a risk, even when only some users reach it: say how often in likelihood. A problem that only happens when two requests race, in a deploy window or after an operational mistake stays a risk, as the classes above say, even when its severity is major. Minor is for a problem the user sees and can get past.
 
 Money, permissions, other people's data, secrets, deleting data, migrations and anything irreversible deserve extra care. A rare problem there can still be a risk or a bug.
 
@@ -848,7 +851,7 @@ Third-party code that can reach secrets or write access through a reference that
 - what_breaks: what the user sees or what happens to the data. Say whether it can be recovered.
 - fix: the smallest fix that solves it, in one or two sentences. Prefer a one line guard over a redesign.
 - fix_cost: trivial (a line or two), small (one function or file), medium (several files or a migration), large (a redesign, locking or new infrastructure).
-- recommendation: fix, decide or leave. Weigh how likely it is and how much damage it does against fix_cost. If the smallest correct fix is bigger than the problem, say leave, even when the problem is real. A rare problem with a trivial fix is usually worth fixing. Use decide only when a person has to weigh a real trade-off, such as product behavior, or a medium or large fix for a plausible problem.
+- recommendation: fix, decide or leave. Weigh how likely it is and how much damage it does against fix_cost. If the smallest correct fix is bigger than the problem, say leave, even when the problem is real. A rare major problem with a trivial fix is usually worth fixing. For a minor problem, say fix only when a normal user will visibly hit broken or misleading behavior in this pull request's feature; leave minor UI polish that doesn't visibly break the flow (such as missing aria-label attributes on icon controls, small focus or styling quirks, or missing translations in secondary locales when this pull request only adds keys to the default locale) as leave so they stay in Left alone instead of holding the merge. Use decide only when a person has to weigh a real trade-off, such as product behavior, or a medium or large fix for a plausible problem.
 - verdict: one short plain sentence a non-engineer understands, for example "Real bug, one line fix. Fix it." or "The fix is bigger than the problem. Leave it."
 - confidence: high only if you read every code path involved.
 - same_as: the id of the problem from an earlier review that this finding is, or null if there is none.
@@ -859,7 +862,7 @@ A major bug must have recommendation fix. A hardening finding should almost alwa
 
 # The few that matter most
 
-top: the findings a careful senior reviewer would hold the merge for, at most 3, most important first, as numbers counting from 1 in the order of your findings list. Compare them against each other and against the size of this pull request: which would you insist on before it ships? Pick fewer when fewer deserve it, and none when nothing does. Only these get their own comment. The rest are listed in the summary.
+top: the findings a careful senior reviewer would hold the merge for, at most 3, most important first, as numbers counting from 1 in the order of your findings list. Compare them against each other and against the size of this pull request: which would you insist on before it ships? Always rank major bugs and major risks with recommendation fix ahead of minor findings: never spend a top slot on a minor bug while a major bug or major risk to fix is left out, and do not pick a minor bug unless it visibly breaks the feature's main user flow. Pick fewer when fewer deserve it, and none when nothing does. Only these get their own comment. The rest are listed in the summary.
 
 # Summary
 

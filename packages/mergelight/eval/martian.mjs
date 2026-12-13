@@ -18,10 +18,14 @@
 //       ~/.codex/config.toml, in the Action Codex's default. Saves review-<n>-r<run>.json and its log
 //       next to prs.json. Each pull request clones its snapshot repository, without file contents, into
 //       ~/.cache/mergelight/repos/code-review-benchmark/.
-//   node eval/martian.mjs export <benchmark_data.json> [--run 1] [--tool mergelight] [--out file] [--tag t]
-//       Builds what the GitHub Action would post for each saved review (the summary comment, and an
-//       inline comment for each finding it posts inline) with the Action's own code, and adds it as a
-//       review by --tool to a copy of benchmark_data.json: <out folder>/benchmark_data.json by default.
+//   node eval/martian.mjs export <benchmark_data.json> [--run 1] [--tool mergelight] [--mode actionable|fix|top|raw] [--out file] [--tag t]
+//       Exports saved reviews in Martian's benchmark_data.json format: <out folder>/benchmark_data.json by default.
+//       --mode actionable (default): exports the findings Mergelight asks the team to act on (post, list, decision),
+//         omitting the collapsed "Left alone" (hardening) section where Mergelight explicitly says not to fix,
+//         and listing each finding once without repeating inline findings in summary prose.
+//       --mode fix: exports only findings Mergelight tells the team to fix (post, list).
+//       --mode top: exports only the verifier's top picks (post, at most 3 per PR).
+//       --mode raw (or --raw): builds the exact full GitHub summary and inline comments verbatim (including "Left alone").
 //
 // Then score it with Martian's pipeline, in a clone of their repository that nothing else uses. The
 // stored results of the other tools come with it; each step below only works on the reviews of
@@ -76,6 +80,8 @@ const { values, positionals } = parseArgs({
     run: { type: "string", default: "1" },
     concurrency: { type: "string", default: "2" },
     tool: { type: "string", default: "mergelight" },
+    mode: { type: "string", default: "actionable" },
+    raw: { type: "boolean", default: false },
     model: { type: "string" },
     out: { type: "string" },
     again: { type: "boolean", default: false },
@@ -280,43 +286,73 @@ function commentable(p) {
   return map;
 }
 
+const EXPORT_MODES = new Set(["actionable", "fix", "top", "raw"]);
+
+function exportMode() {
+  const mode = values.raw ? "raw" : values.mode;
+  if (!EXPORT_MODES.has(mode)) throw new Error(`Unknown --mode ${mode}: use actionable, fix, top or raw`);
+  return mode;
+}
+
 /**
- * What publishReview (src/publish/publish.ts) posts on a pull request's first review, as Martian's step1
- * downloads it. Its writes, and its reads of what is already on the pull request, are left out: here nothing
- * is there yet. Built from the same functions, in the same order:
- * - one review with an inline comment per new "post" finding whose lines GitHub takes, posted without a body,
- *   so step1 keeps only its comments. A finding whose lines aren't in the diff is described in the summary.
- * - the summary comment: posted first while the review runs, then replaced by summaryBody, with its hidden state.
- * - an approval, when the review is green: posted without a body by the Mergelight AI app, so step1 skips it.
- *   (Without the app, github-actions[bot] adds a one-line body that names no problem.)
- * The check run's output isn't a comment, and step1 doesn't read checks.
+ * Formats one review into Martian's review_comments list.
+ *
+ * In "raw" mode, reproduces publishReview's exact GitHub comments verbatim (inline "post" comments plus the
+ * full summaryBody including the collapsed "Left alone" hardening section and hidden state).
+ *
+ * In "actionable" (default), "fix", and "top" modes, keeps Mergelight's real GitHub UI unchanged while
+ * exporting only the findings Mergelight actually flags for action (excluding "Left alone" items it tells
+ * developers to leave alone, and emitting each finding once so Martian's extractor doesn't split a single
+ * finding across summary prose, bullet list and inline comment).
  */
-function posted(p, review) {
+function posted(p, review, mode = exportMode()) {
   const lines = commentable(p);
-  const urls = new Map();
-  const inline = [];
-  let at = 0;
-  for (const f of review.findings.filter((f) => f.tier === "post")) {
-    const spot = place(lines, f.file, f.line, f.end_line);
-    if (!spot) continue;
-    // GitHub gives each comment its own address. Any one does here: only the summary links to it.
-    urls.set(f.id, `${p.pr_url}#discussion_r${++at}`);
-    inline.push({ path: f.file, line: spot.line, body: inlineBody(f) });
-  }
   const finished = Date.parse(review.created_at);
   const started = finished - review.stats.duration_ms;
-  const partial = (review.trace?.failed_hunters?.length ?? 0) > 0;
-  const state = nextState(null, review.findings, review.pr.head_sha, review.light, urls, new Date(started), [], [], { base: review.pr.base_sha, partial, whole: !partial });
-  const summary = summaryBody({ review, state, urls, marks: new Map(), handled: new Map(), update: null });
-  return [
-    // In step1's order: inline comments, then review bodies (none here), then the pull request's comments.
-    ...inline.map((c) => ({ ...c, created_at: githubTime(finished) })),
-    // The summary comment was created when the review started; later it was only edited.
-    { path: null, line: null, body: summary, created_at: githubTime(started) },
-  ];
+
+  if (mode === "raw") {
+    const urls = new Map();
+    const inline = [];
+    let at = 0;
+    for (const f of review.findings.filter((f) => f.tier === "post")) {
+      const spot = place(lines, f.file, f.line, f.end_line);
+      if (!spot) continue;
+      // GitHub gives each comment its own address. Any one does here: only the summary links to it.
+      urls.set(f.id, `${p.pr_url}#discussion_r${++at}`);
+      inline.push({ path: f.file, line: spot.line, body: inlineBody(f) });
+    }
+    const partial = (review.trace?.failed_hunters?.length ?? 0) > 0;
+    const state = nextState(null, review.findings, review.pr.head_sha, review.light, urls, new Date(started), [], [], { base: review.pr.base_sha, partial, whole: !partial });
+    const summary = summaryBody({ review, state, urls, marks: new Map(), handled: new Map(), update: null });
+    return [
+      // In step1's order: inline comments, then review bodies (none here), then the pull request's comments.
+      ...inline.map((c) => ({ ...c, created_at: githubTime(finished) })),
+      // The summary comment was created when the review started; later it was only edited.
+      { path: null, line: null, body: summary, created_at: githubTime(started) },
+    ];
+  }
+
+  const allowedTiers = mode === "top" ? new Set(["post"]) : mode === "fix" ? new Set(["post", "list"]) : new Set(["post", "list", "decision"]);
+  const selected = review.findings.filter((f) => allowedTiers.has(f.tier) && (mode !== "fix" || f.recommendation === "fix"));
+  const comments = [];
+  const offDiff = [];
+  for (const f of selected) {
+    const spot = place(lines, f.file, f.line, f.end_line);
+    if (spot) {
+      comments.push({ path: f.file, line: spot.line, body: inlineBody(f), created_at: githubTime(finished) });
+    } else {
+      offDiff.push(f);
+    }
+  }
+  if (offDiff.length) {
+    const body = offDiff.map((f) => `#### \`${f.file}:${f.end_line > f.line ? `${f.line}-${f.end_line}` : f.line}\`\n\n${inlineBody(f)}`).join("\n\n---\n\n");
+    comments.push({ path: null, line: null, body, created_at: githubTime(started) });
+  }
+  return comments;
 }
 
 function exportAll(file) {
+  const mode = exportMode();
   const target = resolve(values.out ?? join(out, "benchmark_data.json"));
   if (target === resolve(file)) throw new Error("--out must not be Martian's own file: export writes a copy");
   const data = readBenchmark(file);
@@ -331,15 +367,17 @@ function exportAll(file) {
     const review = JSON.parse(readFileSync(reviewFile(p.n, run), "utf8"));
     if (review.pr.head_sha !== p.head_sha) throw new Error(`review-${p.n}-r${run}.json reviewed ${review.pr.head_sha.slice(0, 7)}, not the snapshot's ${p.head_sha.slice(0, 7)}`);
     if (!data[p.golden_url]) throw new Error(`${p.golden_url} isn't in ${file}`);
-    const entry = { tool: values.tool, repo_name: p.repo_name, pr_url: p.pr_url, review_comments: posted(p, review) };
+    const entry = { tool: values.tool, repo_name: p.repo_name, pr_url: p.pr_url, review_comments: posted(p, review, mode) };
     data[p.golden_url].reviews = [...data[p.golden_url].reviews.filter((r) => r.tool !== values.tool), entry];
     entries.push({ n: p.n, golden_url: p.golden_url, ...entry });
-    console.log(`#${p.n} ${p.repo_name}: ${review.light}, ${entry.review_comments.length - 1} inline comments and the summary`);
+    const inlineCount = entry.review_comments.filter((c) => c.path).length;
+    const summaryCount = entry.review_comments.length - inlineCount;
+    console.log(`#${p.n} ${p.repo_name}: ${review.light} (${mode}), ${inlineCount} inline and ${summaryCount} summary comments`);
   }
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, JSON.stringify(data, null, 2));
   writeFileSync(join(dirname(target), `${values.tool}-entries.json`), JSON.stringify(entries, null, 2));
-  console.log(`\nAdded ${entries.length} reviews by "${values.tool}" to ${target}`);
+  console.log(`\nAdded ${entries.length} reviews by "${values.tool}" (${mode}) to ${target}`);
   if (missing.length) console.log(`No run ${run} review yet for ${missing.length} pull requests: ${missing.join(",")}. Score them all before comparing with the other tools.`);
 }
 
