@@ -28,8 +28,8 @@ function Thread() {
       <div className="ml-auto max-w-[80%] rounded-[10px] rounded-tr-[4px] bg-well px-3 py-2 text-ink-2 hairline">
         It's guarded by requireProfile() in every route.
       </div>
-      <Pill tone="safe" className="self-start">
-        <Check className="size-3.5" /> Learned for this repo. Won't flag it again.
+      <Pill tone="safe" className="h-auto self-start whitespace-normal py-1">
+        <Check className="size-3.5 shrink-0" /> Learned for this repo. Won't flag it again.
       </Pill>
     </div>
   );

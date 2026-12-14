@@ -102,7 +102,7 @@ export default function TriageFlow() {
         {/* What a typical reviewer posts */}
         <div className="flex flex-col">
           <CardHead>
-            A typical AI reviewer
+            <h3>A typical AI reviewer</h3>
             <span className="ml-auto text-[13px] font-normal text-ink-4">
               <span className="font-mono tabular-nums text-ink-2">{N}</span> comments
             </span>
@@ -141,7 +141,7 @@ export default function TriageFlow() {
         {/* What Mergelight posts: one PR comment */}
         <div className="flex flex-col">
           <CardHead>
-            Mergelight
+            <h3>Mergelight</h3>
             <span className="ml-auto text-[13px] font-normal text-ink-4">
               <span className="font-mono tabular-nums text-safe-ink">1</span> comment
             </span>

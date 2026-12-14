@@ -47,7 +47,7 @@ export default function Triage() {
           <div className={`flex flex-col ${FRAME}`}>
             <CardHead>
               One finding
-              <span className="ml-auto text-[13px] font-normal text-ink-4">As posted on the pull request</span>
+              <span className="ml-auto text-[13px] font-normal text-ink-3">How we weigh it</span>
             </CardHead>
             <div className={`flex-1 ${body}`}>
               <h3 className="text-xl font-semibold tracking-[-0.02em] text-ink sm:text-2xl">Every note comes with a verdict.</h3>

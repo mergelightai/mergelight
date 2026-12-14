@@ -67,7 +67,7 @@ function Receipt({
           </dl>
 
           <div className="mt-6 border-t border-dashed border-track-strong pt-5">
-            <Caps>{totalLabel}</Caps>
+            <Caps className="text-ink-3">{totalLabel}</Caps>
             <p
               className={
                 winner
@@ -159,7 +159,7 @@ export default function Bills() {
               total={MERGELIGHT_BILL}
               delay={0.6}
             />
-            <p className="mt-4 px-2 text-[12.5px] leading-relaxed text-ink-4">
+            <p className="mt-4 px-2 text-[12.5px] leading-relaxed text-ink-3">
               Light price, before tax. Also uses your own AI plan's allowance, and about {usd(ACTIONS_ESTIMATE)} of GitHub Actions minutes at this volume (our estimate).
             </p>
           </div>

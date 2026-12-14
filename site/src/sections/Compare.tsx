@@ -19,9 +19,9 @@ function Rival({ icon, name, price, note }: { icon: ReactNode; name: string; pri
       </p>
       <p className="mt-6 flex items-baseline gap-1.5 sm:mt-10">
         <span className="text-3xl font-semibold tracking-tight text-ink-2 sm:text-[2.6rem]">{price}</span>
-        <span className="text-[13px] text-ink-4">/mo</span>
+        <span className="text-[13px] text-ink-3">/mo</span>
       </p>
-      <p className="mt-2 text-[12.5px] leading-snug text-ink-4 sm:text-[13px]">{note}</p>
+      <p className="mt-2 text-[12.5px] leading-snug text-ink-3 sm:text-[13px]">{note}</p>
     </div>
   );
 }
@@ -42,7 +42,7 @@ export default function Compare() {
 
         <div ref={ref} className="mx-auto mt-12 max-w-5xl">
           <p className="text-center">
-            <Caps>Our own bills for 1 month, per developer</Caps>
+            <Caps className="text-ink-3">Our own bills for 1 month, per developer</Caps>
           </p>
 
           {/* Price cards: Mergelight in the middle, on top */}
@@ -105,11 +105,11 @@ export default function Compare() {
           </div>
         </div>
 
-        <p className="mx-auto mt-8 max-w-2xl text-center text-[11.5px] leading-relaxed text-ink-4">
+        <p className="mx-auto mt-8 max-w-2xl text-center text-[11.5px] leading-relaxed text-ink-3">
           Our own bills for 1 month: CodeRabbit {usd(CODERABBIT_BILL, true)} and GitHub Copilot usage {usd(COPILOT_BILL, true)}, for {DEVELOPERS} developers. The yearly saving counts about {usd(ACTIONS_ESTIMATE)} a month of GitHub Actions
           minutes, which is our estimate. The Mergelight figure is Light's list price before tax, and its reviews use your plan's allowance. See the{' '}
-          <a className="underline decoration-ink-4/50 underline-offset-2 hover:text-ink-3" href="https://www.coderabbit.ai/pricing">CodeRabbit</a> and{' '}
-          <a className="underline decoration-ink-4/50 underline-offset-2 hover:text-ink-3" href="https://docs.github.com/en/copilot/concepts/agents/code-review">Copilot</a> pricing.
+          <a className="underline decoration-ink-4/50 underline-offset-2 hover:text-ink" href="https://www.coderabbit.ai/pricing">CodeRabbit</a> and{' '}
+          <a className="underline decoration-ink-4/50 underline-offset-2 hover:text-ink" href="https://docs.github.com/en/copilot/concepts/agents/code-review">Copilot</a> pricing.
         </p>
       </Container>
     </section>

@@ -92,7 +92,7 @@ function Plan({
         <p className="mt-1 text-sm text-ink-3">{tagline}</p>
         <p className="mt-7 flex items-baseline gap-2">
           <span className="text-5xl font-semibold tracking-tight text-ink">{price}</span>
-          <span className="text-ink-4">{unit}</span>
+          <span className="text-ink-3">{unit}</span>
         </p>
         <List items={items} />
         <div className="mt-auto pt-10">{cta}</div>

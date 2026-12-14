@@ -137,7 +137,7 @@ const THEMES: Record<'dark' | 'light', Record<string, string | number>> = {
     '--mb-well-edge': 'rgba(255, 255, 255, 0.055)',
     '--mb-ink': '#d8d8d8',
     '--mb-muted': '#959593',
-    '--mb-faint': '#737372',
+    '--mb-faint': 'var(--color-ink-3)',
     '--mb-line': 'rgba(255, 255, 255, 0.06)',
     '--mb-secondary': '#959593',
     '--mb-secondary-ink': '#1a1a1a',
