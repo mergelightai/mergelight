@@ -102,7 +102,7 @@ function Together() {
 
 export default function Bills() {
   return (
-    <section id="bills" className="relative border-t border-line py-24 sm:py-32">
+    <section id="bills" className="relative pb-24 pt-16 sm:pb-32 sm:pt-20">
       <Container>
         <div className="max-w-2xl">
           <h2 className="text-3xl font-semibold tracking-[-0.028em] text-ink sm:text-[2.75rem] sm:leading-[1.08]">

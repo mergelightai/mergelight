@@ -1,12 +1,12 @@
 .hero {
-  background: #010c29;
-  min-height: max(42rem, min(100svh, 72rem), 39vw);
-  padding-block: clamp(6.75rem, 16svh, 12rem) min(32svh, 22rem);
+  background: linear-gradient(#010c29 55%, transparent 80%);
+  min-height: max(42rem, 100svh, 39vw);
+  padding-block: clamp(8.5rem, 20svh, 17rem) min(32svh, 22rem);
 }
 
 .hero-title {
   max-width: 11.2em;
-  margin: 1.5rem auto 0;
+  margin: 0 auto;
   font-size: clamp(2.5rem, min(5.95vw, 9.2svh), 6.25rem);
   line-height: 1.055;
   letter-spacing: -0.043em;
@@ -20,7 +20,8 @@
   translate: -50% 0;
   width: 100%;
   height: clamp(43vw, 100%, 62vw);
-  mask-image: linear-gradient(transparent, black 15%);
+  /* Let the surf disappear into the page below, keeping the horizon and beacon at full brightness. */
+  mask-image: linear-gradient(transparent, black 15% 85%, rgb(0 0 0 / 0.88) 89%, rgb(0 0 0 / 0.25) 96%, transparent);
 }
 
 .hero-beacon {
@@ -111,7 +112,7 @@
 @media (width < 40rem) {
   .hero {
     min-height: max(37rem, 100svh);
-    padding-block: clamp(5rem, 15svh, 10rem) max(13rem, 30svh);
+    padding-block: clamp(6.5rem, 19svh, 12rem) max(13rem, 30svh);
   }
 
   .hero-title {
@@ -131,10 +132,8 @@
     padding-block: 5rem 10rem;
   }
 
-  .hero-source { display: none; }
   .hero-title {
     max-width: 11.2em;
-    margin-top: 0;
     font-size: clamp(1.75rem, 5.95vw, 2.5rem);
   }
 

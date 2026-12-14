@@ -1,12 +1,11 @@
 import { motion, useReducedMotion, useSpring } from 'motion/react';
 import BlurText from '../components/reactbits/BlurText';
 import Magnet from '../components/reactbits/Magnet';
-import ShinyText from '../components/reactbits/ShinyText';
 import StarBorder from '../components/reactbits/StarBorder';
 import { ArrowRightIcon } from '../lib/icons';
 import { cn } from '../lib/utils';
 import { GITHUB, SETUP } from '../links';
-import { BUTTON, Caps, GitHubIcon } from '../ui';
+import { BUTTON, GitHubIcon } from '../ui';
 import './hero.css';
 
 const headline = 'AI code review on the plan you already pay for.';
@@ -38,13 +37,6 @@ export default function Hero() {
         <span className="absolute left-[22%] top-[15%]" />
         <span className="absolute left-[84%] top-[32%]" />
       </div>
-
-      <a href={GITHUB} className="hero-source inline-flex items-center gap-2.5 rounded-[8px] bg-white/5 px-3 py-1.5 ring-1 ring-inset ring-white/15 transition-colors hover:bg-white/10">
-        <span className="size-1.5 rounded-full bg-safe-ink shadow-[0_0_9px_1px_var(--color-safe)]" />
-        <Caps className="max-[360px]:text-[10px]">
-          <ShinyText text="Source available · Free to start" color="#c3d1f8" speed={3} delay={2} />
-        </Caps>
-      </a>
 
       {reduce ? (
         <h1 className="hero-title text-balance">{headline}</h1>
