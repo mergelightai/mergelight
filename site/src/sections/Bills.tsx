@@ -107,7 +107,7 @@ function EstimateFields({ value, change, solo }: { value: Estimate; change: (nex
   return (
     <Collapsible.Panel className="h-[var(--collapsible-panel-height)] overflow-hidden motion-safe:transition-[height] motion-safe:duration-300 data-ending-style:h-0 data-starting-style:h-0">
       <div className={cn('grid gap-5 px-1 pb-1 pt-6 sm:grid-cols-2', solo ? 'lg:grid-cols-3' : 'lg:grid-cols-4')}>
-        {field('current', 'Monthly review bill ($)')}
+        {field('current', 'Monthly bill before tax ($)')}
         {!solo && field('developers', 'Developers opening PRs')}
         <div className="grid min-w-0 content-start gap-2">
           <span id="estimate-plan" className="text-sm text-ink-2">Mergelight plan</span>

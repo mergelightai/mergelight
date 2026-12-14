@@ -156,7 +156,7 @@ ${markdownCopy ? `<link rel="alternate" type="text/markdown" href="${markdownCop
     <span aria-hidden="true" class="text-ink-4">/</span>
     <a href="/docs/" class="text-[15px] font-medium text-ink-3 transition-colors hover:text-ink">Docs</a>
     <div class="flex-1"></div>
-    <button type="button" data-search-open aria-label="Search the docs" class="flex h-9 items-center gap-2 rounded-[8px] bg-panel px-3 text-sm text-ink-4 shadow-[inset_0_0_0_1px_var(--color-edge-strong)] transition-colors hover:bg-strip hover:text-ink sm:w-60 sm:px-3.5">${SEARCH_ICON}<span class="hidden sm:inline">Search the docs</span><kbd data-shortcut class="ml-auto hidden rounded-md px-1.5 py-0.5 font-sans text-xs text-ink-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.1)] sm:inline">Ctrl K</kbd></button>
+    <button type="button" data-search-open aria-label="Search the docs" class="flex h-9 items-center gap-2 rounded-[8px] bg-panel px-3 text-sm text-ink-3 shadow-[inset_0_0_0_1px_var(--color-edge-strong)] transition-colors hover:bg-strip hover:text-ink sm:w-60 sm:px-3.5">${SEARCH_ICON}<span class="hidden sm:inline">Search the docs</span><kbd data-shortcut class="ml-auto hidden rounded-md px-1.5 py-0.5 font-sans text-xs text-ink-3 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.1)] sm:inline">Ctrl K</kbd></button>
     <nav aria-label="Mergelight" class="hidden items-center gap-6 pl-3 text-sm text-ink-3 md:flex">
       <a href="/setup/" class="transition-colors hover:text-ink">Set up</a>
       <a href="${REPO}" class="flex items-center gap-1.5 transition-colors hover:text-ink">${GITHUB_ICON}GitHub</a>
@@ -181,7 +181,7 @@ ${outline(toc)}
   </div>
 </footer>
 <dialog id="docs-search" aria-label="Search the docs" class="mx-auto mb-auto mt-[12vh] w-[calc(100%-2rem)] max-w-xl overflow-hidden rounded-[14px] menu-rim text-ink-3 backdrop:bg-black/60 backdrop:backdrop-blur-sm">
-  <div class="flex items-center gap-3 border-b border-line px-4 text-ink-4">${SEARCH_ICON}<input type="search" data-search-input placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false" class="h-14 min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-4 [&::-webkit-search-cancel-button]:hidden"><kbd class="rounded-md px-1.5 py-0.5 font-sans text-xs shadow-[inset_0_0_0_1px_rgb(255_255_255/0.1)]">Esc</kbd></div>
+  <div class="flex items-center gap-3 border-b border-line px-4 text-ink-3">${SEARCH_ICON}<input type="search" data-search-input placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false" class="h-14 min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-3 [&::-webkit-search-cancel-button]:hidden"><kbd class="rounded-md px-1.5 py-0.5 font-sans text-xs shadow-[inset_0_0_0_1px_rgb(255_255_255/0.1)]">Esc</kbd></div>
   <div data-search-results role="listbox" aria-label="Results" class="max-h-[60vh] overflow-y-auto p-2 empty:hidden"></div>
 </dialog>
 <script type="module" src="/src/docs/main.ts"></script>

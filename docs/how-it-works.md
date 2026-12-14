@@ -4,13 +4,14 @@ Mergelight reviews each pull request in your GitHub Actions and posts a summary,
 
 ## When a review runs
 
-With the workflow that the [setup page](https://mergelight.dev/setup/) writes, based on [`examples/mergelight.yml`](../examples/mergelight.yml), a review starts when a pull request:
+With the workflow that the [setup page](https://mergelight.dev/setup/) writes, based on [`examples/mergelight.yml`](../examples/mergelight.yml), automatic reviews start when a non-draft pull request:
 
 - is opened or reopened.
-- gets a new push. A review of an older commit that is still running is cancelled.
-- is marked ready for review. Drafts aren't reviewed.
+- gets a new push. This cancels any automatic review still running on that pull request.
+- is marked ready for review.
 - moves to another base branch. A new title or description starts nothing.
-- gets a comment that mentions `@mergelight-ai` from someone who can push. See [Answer in a comment](#answer-in-a-comment).
+
+Anyone with push access can also request a review in a [top-level comment](#answer-in-a-comment), even on a draft. A new push does not cancel a review started by a comment.
 
 Pull requests from forks and from Dependabot aren't reviewed. GitHub gives their runs no secrets, so there is no AI login to review with.
 
@@ -147,10 +148,10 @@ Tell Mergelight what you did about a finding, and the next review takes it into 
 
 ### Answer in a comment
 
-Write a comment on the pull request, in plain words: what you fixed, and what to leave and why. For example: "Saved workouts: not worth it, this account has none."
+Post a new top-level comment on the pull request’s **Conversation** tab. Describe what you fixed or why you want to leave a finding alone. An inline reply on a line of code does not start a review.
 
 - The next review reads every comment written since the review before it, by people who can push. A fix you name is checked in the code, a finding you decided to leave moves to Handled, and a finding you don't name is checked as usual.
-- Mention `@mergelight-ai` to start that review right away, instead of at your next push. Mergelight then replies with what it took from your comment and what still holds the merge. Each such comment is one review run on your plan.
+- Mention `@mergelight-ai` in that comment to start the review right away. Mergelight then replies with what it took from your comment and what still holds the merge. Each such comment is one review run on your plan.
 - Comments by people who can't push, by bots, or on a pull request from a fork are not read and start nothing. Neither is a comment that starts by naming someone else, such as `@coderabbitai`: it is meant for them.
 
 ### How you see that it read your answer

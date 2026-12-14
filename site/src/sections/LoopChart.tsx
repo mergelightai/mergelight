@@ -44,7 +44,7 @@ export default function LoopChart() {
   const t = (delay: number, duration = 1.4) => (reduce ? { duration: 0 } : { delay, duration, ease: [0.65, 0, 0.35, 1] as const });
 
   return (
-    <svg ref={ref} viewBox={`0 0 ${W} 284`} className="w-full" role="img" aria-label="Illustrative example. Fixing every suggestion grows a 40-line change to 900 lines. Addressing only the issues worth fixing brings it to 52 lines.">
+    <svg ref={ref} viewBox={`0 0 ${W} 284`} className="w-full" role="img" aria-label="Illustrative example. A 40-line change grows to 900 lines over four review rounds when every suggestion is addressed. With Mergelight, it merges at 52 lines in round two.">
       <defs>
         <linearGradient id="lc-typical" x1="0" x2="1">
           <stop offset="0" stopColor="#737372" />

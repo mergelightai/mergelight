@@ -11,7 +11,7 @@ const questions = [
   },
   {
     question: 'Which pull requests get reviewed?',
-    answer: 'Choose a target branch or review across branches. Drafts wait until they’re ready. The standard workflow skips pull requests from forks and Dependabot. A new push cancels an older review in progress.',
+    answer: 'Choose a target branch or review across branches. Automatic reviews skip drafts, forks and Dependabot. Each push replaces the previous automatic review in progress. People with push access can also request a separate review with a top-level @mergelight-ai comment, even on a draft.',
     href: '/docs/quickstart/',
     link: 'Set up a repository',
   },

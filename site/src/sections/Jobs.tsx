@@ -25,9 +25,9 @@ export default function Jobs() {
             <div className={`${PANEL} p-5 text-sm sm:p-7`}>
               <pre className="whitespace-pre-wrap break-words font-mono text-[13px] leading-6 text-ink-3">
                 {'---\n'}<span className="text-action">on</span>: locales/en.json{'\n'}
-                <span className="text-action">may-change</span>: locales/*.json{'\n---'}
+                <span className="text-action">may-change</span>: locales/*.json{'\n---\n\n'}
+                <span className="font-sans text-sm leading-relaxed text-ink-2">Translate missing English keys into each locale. Keep existing translations intact.</span>
               </pre>
-              <p className="mt-4 leading-relaxed text-ink-2">Translate missing English keys into each locale. Keep existing translations intact.</p>
               <div className="mt-6 space-y-3 border-t border-line pt-5">
                 {['de', 'es', 'fr'].map(language => (
                   <div key={language} className="flex items-center gap-2">

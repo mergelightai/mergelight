@@ -84,9 +84,9 @@ export default function Triage() {
           </div>
         </div>
         <p className="mt-8 max-w-3xl leading-relaxed text-ink-3">
-          Reply with <span className="font-mono text-sm text-ink">@mergelight-ai</span> to request another review if you have push access.
+          If you have push access, mention <span className="font-mono text-sm text-ink">@mergelight-ai</span> in a new top-level comment on the pull request to start another review.
           Mergelight checks your explanation against the code, updates the same summary and explains any finding that still stands.{' '}
-          <a href="/docs/how-it-works/" className="text-action hover:underline">How reviews work</a>
+          <a href="/docs/how-it-works/#answer-in-a-comment" className="text-action hover:underline">How to answer a finding</a>
         </p>
       </Container>
     </section>
