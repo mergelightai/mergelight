@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
+import { cn } from '../../lib/utils';
 
 export type SpotlightShape = 'circle' | 'beam';
 
@@ -36,10 +37,11 @@ type Settings = {
 };
 
 const THEMES: Record<'dark' | 'light', Palette> = {
+  // Hairline's raised surface (the shell grey) and hairline edge, with no drop shadow, as the site's other cards.
   dark: {
-    surface: '#111111',
-    border: 'rgba(255, 255, 255, 0.08)',
-    shadow: '0 24px 48px -24px rgba(0, 0, 0, 0.6)',
+    surface: '#222321',
+    border: 'rgba(255, 255, 255, 0.055)',
+    shadow: 'none',
     light: '#ffffff',
     fill: 1,
     edge: 1
@@ -301,7 +303,7 @@ const SpotlightCard = ({
   return (
     <div
       ref={rootRef}
-      className={`${CARD}${className ? ` ${className}` : ''}`}
+      className={cn(CARD, className)}
       style={
         {
           '--spotlight-card-surface': palette.surface,

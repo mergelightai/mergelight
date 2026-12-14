@@ -23,7 +23,7 @@ The pass names the repository, its owner, the GitHub account that started the ru
 Never sent to Mergelight:
 
 - Your source code and your diffs.
-- Your Claude or ChatGPT login, your API keys, and your other secrets.
+- Your Claude, ChatGPT or Google AI login, your API keys, and your other secrets.
 - Pull request titles and descriptions, and what the AI writes about your code. The one exception is a finding your team declines with a reason, when your organization uses the [dashboard server](#the-dashboard-server-optional).
 
 To leave Mergelight out completely, set the Action's `token-server` and `server` inputs to empty in every Mergelight workflow. Reviews then post as `github-actions[bot]`, and saving a new or refreshed AI login to your secret needs a `secrets-token` (see [Inputs](github-action.md#inputs)).

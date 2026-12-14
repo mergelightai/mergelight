@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
+import { cn } from '../../lib/utils';
 
 export type StarBorderTheme = 'dark' | 'light';
 
@@ -625,7 +626,7 @@ const StarBorder = <T extends React.ElementType = 'button'>({
   return (
     <Component
       ref={rootRef}
-      className={`${ROOT}${tag === 'button' || tag === 'a' ? ' cursor-pointer' : ''}${className ? ` ${className}` : ''}`}
+      className={cn(ROOT, (tag === 'button' || tag === 'a') && 'cursor-pointer', className)}
       style={
         {
           '--star-border-radius': `${settings.radius}px`,

@@ -32,7 +32,9 @@ page.on('request', (req) => {
     if (existsSync(file)) return req.respond({ status: 200, contentType: types[extname(file)] ?? 'application/octet-stream', body: readFileSync(file) });
     return req.respond({ status: 404, body: '' });
   }
-  // Nothing on these pages may need another site to work.
+  // Google Analytics, which every page loads (see vite.config.ts): an empty script, so the test never reaches Google.
+  if (u.hostname === 'www.googletagmanager.com') return req.respond({ status: 200, contentType: 'text/javascript', body: '' });
+  // Nothing else on these pages may need another site to work.
   return req.abort();
 });
 

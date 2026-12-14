@@ -1,169 +1,201 @@
-import { useRef, type ReactNode } from 'react';
-import { motion, useInView, useReducedMotion } from 'motion/react';
-import { siCoderabbit, siGithubcopilot } from 'simple-icons';
-import {
-  ACTIONS_ESTIMATE,
-  CODERABBIT_BILL,
-  CODERABBIT_PRS,
-  CODERABBIT_SEATS,
-  COPILOT_BILL,
-  COPILOT_LIST,
-  COPILOT_PRS,
-  DEVELOPERS,
-  MERGELIGHT_BILL,
-  MERGELIGHT_PER_DEV,
-  REVIEW_BILLS,
-} from '../bills';
-import { BrandIcon, Container, Ticker, usd } from '../ui';
+import { Collapsible } from '@base-ui/react/collapsible';
+import { motion, useReducedMotion } from 'motion/react';
+import { useState, type ReactNode } from 'react';
+import mark from '../../../brand/mergelight-mark.svg';
+import { compareCosts, prices, validField, type Estimate } from '../bills';
+import { Button } from '../components/ui/button';
+import { Input } from '../components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
+import { ChevronDownIcon } from '../lib/icons';
+import { cn } from '../lib/utils';
+import { Container, usd } from '../ui';
 
-type Line = [label: string, amount: string];
-
-/** A receipt that prints down out of a slot once it scrolls into view. */
-function Receipt({
-  icon,
-  name,
-  lines,
-  totalLabel,
-  total,
-  cents = false,
-  delay,
-  winner = false,
-}: {
-  icon: ReactNode;
-  name: string;
-  lines: Line[];
-  totalLabel: string;
-  total: number;
-  cents?: boolean;
-  delay: number;
-  winner?: boolean;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const seen = useInView(ref, { once: true, margin: '-12% 0px' });
+// Each beam uses the same scale, from zero to the higher of the monthly totals.
+function Cost({ children, amount, scale, accent = false }: { children: ReactNode; amount?: number; scale: number; accent?: boolean }) {
   const reduce = useReducedMotion();
-
+  const width = `${100 * (amount ?? 0) / scale}%`;
   return (
-    <div ref={ref}>
-      <div aria-hidden="true" className={`relative h-1.5 rounded-full ${winner ? 'bg-mint/40' : 'bg-white/10'}`} />
-      <div className="-mt-0.5 overflow-hidden px-2">
-        <motion.div
-          initial={reduce ? false : { y: '-101%' }}
-          animate={seen ? { y: 0 } : undefined}
-          transition={{ duration: 1.05, delay, ease: [0.22, 1, 0.36, 1] }}
-          className={`receipt-edge px-5 pb-9 pt-6 sm:px-6 ${winner ? 'bg-[linear-gradient(180deg,#123029_0%,#0f1d1c_100%)]' : 'bg-[linear-gradient(180deg,#1c1a23_0%,#15141a_100%)]'}`}
-        >
-          <p className="flex items-center gap-2 text-[15px] font-medium text-fg">
-            {icon}
-            {name}
-          </p>
-
-          <dl className="mt-6 space-y-2.5 font-mono text-[13px]">
-            {lines.map(([label, amount]) => (
-              <div key={label} className="flex items-baseline justify-between gap-4">
-                <dt className="text-muted">{label}</dt>
-                <dd className="tabular-nums text-fg/85">{amount}</dd>
-              </div>
-            ))}
-          </dl>
-
-          <div className="mt-6 border-t border-dashed border-white/15 pt-5">
-            <p className="text-[13px] text-muted">{totalLabel}</p>
-            <p
-              className={
-                winner
-                  ? 'mt-1 text-7xl font-semibold tracking-tighter text-mint sm:text-8xl'
-                  : 'mt-1 text-[2.1rem] font-semibold leading-tight tracking-tight text-peach'
-              }
-            >
-              <Ticker from={0} to={total} start={seen} cents={cents} delay={delay + 0.55} duration={1.6} />
-            </p>
-          </div>
-        </motion.div>
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h3 className="flex items-center gap-1.5 text-sm font-medium tracking-tight text-ink sm:gap-2 sm:text-base">
+          {children}
+        </h3>
+        <p className={`whitespace-nowrap text-xl font-medium tracking-[-0.035em] sm:text-[2rem] ${accent ? 'text-action-hover' : 'text-ink'}`}>
+          {amount === undefined ? '—' : money(amount)} <span className="text-[13px] font-normal tracking-normal text-ink-3">/mo</span>
+        </p>
       </div>
+      <motion.div
+        aria-hidden="true"
+        className={`relative mt-3 h-8 sm:mt-4 sm:h-9 ${accent ? 'text-action' : 'text-ink-2'}`}
+        initial={reduce ? false : 'start'}
+        whileInView="end"
+        viewport={{ once: true }}
+      >
+        <div className="absolute inset-x-0 top-0 h-px bg-track-strong" />
+        <div className="absolute inset-0 bg-linear-to-b from-track-strong to-transparent [mask-image:repeating-linear-gradient(90deg,black_0_1px,transparent_1px_8px)]" />
+        <motion.div
+          className="relative h-full bg-linear-to-b from-current/15 to-transparent"
+          style={{ width, opacity: amount ? 1 : 0 }}
+          variants={{ start: { width: '0%' }, end: { width } }}
+          transition={{ duration: reduce ? 0 : 1, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <div className="absolute inset-0 bg-linear-to-b from-current/50 to-transparent [mask-image:repeating-linear-gradient(90deg,black_0_1px,transparent_1px_8px)]" />
+          <div className="absolute inset-x-0 top-0 h-0.5 bg-linear-to-r from-current/30 to-current" />
+          <div className="absolute right-0 -top-0.5 h-1.5 w-0.5 bg-white shadow-[0_0_4px_currentColor,0_0_16px_4px_currentColor]" />
+        </motion.div>
+      </motion.div>
     </div>
   );
 }
 
-function Together() {
-  const ref = useRef<HTMLDivElement>(null);
-  const seen = useInView(ref, { once: true, margin: '-12% 0px' });
+// Illustrative spending only. Changes stay in this tab, independently for each audience.
+type Audience = 'solo' | 'team';
+const examples: Record<Audience, Estimate> = {
+  solo: { plan: 'Free', developers: '1', current: '30', extra: '0' },
+  team: { plan: 'Light', developers: '10', current: '300', extra: '0' },
+};
 
+function planSummary(plan: Estimate['plan'], audience: Audience) {
+  switch (plan) {
+    case 'Free':
+      return audience === 'solo'
+        ? 'Get another set of eyes on your pull requests and send findings to your coding agent. Mergelight’s reviewer and agent tools are free.'
+        : 'Give your team automatic reviews and shared Markdown rules in each repository, with no Mergelight seat fees.';
+    case 'Light':
+      return `Share rules and review history across your team. Light costs ${usd(prices.Light)} per developer a month for private repos, regardless of review volume.`;
+    case 'Light (public repos)':
+      return 'Turn on Light for public repositories to get review memory, team rules and a dashboard at no charge.';
+    case 'Pro':
+      return `Automate recurring tasks like updating translations with Jobs. Pro includes Light and costs ${usd(prices.Pro)} per developer a month.`;
+  }
+}
+
+const money = (value: number) => usd(value, !Number.isInteger(value));
+const planOptions = Object.entries(prices).map(([name, price]) => ({
+  value: name as Estimate['plan'],
+  label: `${name} · ${usd(price)}${price ? ' per developer' : ''}`,
+}));
+
+function yearlyDifference(annual: number, developers: number) {
+  const size = developers === 1 ? '' : ` for ${developers} developers`;
+  if (!annual) return `Same yearly cost${size}`;
+  return `${money(Math.abs(annual))} ${annual > 0 ? 'less' : 'more'} per year${size}`;
+}
+
+function EstimateFields({ value, change, solo }: { value: Estimate; change: (next: Estimate) => void; solo: boolean }) {
+  function field(key: 'current' | 'extra' | 'developers', label: string) {
+    return (
+      <label className="grid min-w-0 content-start gap-2 text-sm text-ink-2">
+        {label}
+        <Input
+          inputMode={key === 'developers' ? 'numeric' : 'decimal'}
+          type="text"
+          aria-invalid={!validField(key, value[key])}
+          value={value[key]}
+          onChange={event => change({ ...value, [key]: event.target.value })}
+          className="h-10 bg-shell tabular-nums"
+        />
+        {!validField(key, value[key]) && (
+          <span className="text-[13px] text-blocked-ink">
+            {key === 'developers' ? 'Enter a whole number from 1 to 1,000.' : 'Enter an amount like 0 or 24.50.'}
+          </span>
+        )}
+      </label>
+    );
+  }
   return (
-    <div ref={ref} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-2 sm:col-span-2">
-      <p className="text-[15px] text-muted">
-        Together, for {DEVELOPERS} developers, in 1 month
-      </p>
-      <p className="text-4xl font-semibold tracking-tight text-peach sm:text-5xl">
-        <Ticker from={0} to={REVIEW_BILLS} start={seen} cents delay={0.8} duration={2} />
-      </p>
-    </div>
+    <Collapsible.Panel className="h-[var(--collapsible-panel-height)] overflow-hidden motion-safe:transition-[height] motion-safe:duration-300 data-ending-style:h-0 data-starting-style:h-0">
+      <div className={cn('grid gap-5 px-1 pb-1 pt-6 sm:grid-cols-2', solo ? 'lg:grid-cols-3' : 'lg:grid-cols-4')}>
+        {field('current', 'Monthly bill before tax ($)')}
+        {!solo && field('developers', 'Developers opening PRs')}
+        <div className="grid min-w-0 content-start gap-2">
+          <span id="estimate-plan" className="text-sm text-ink-2">Mergelight plan</span>
+          <Select
+            value={value.plan}
+            onValueChange={plan => { if (plan) change({ ...value, plan }); }}
+            items={planOptions}
+          >
+            <SelectTrigger aria-labelledby="estimate-plan" className="w-full bg-shell data-[size=default]:h-10"><SelectValue /></SelectTrigger>
+            <SelectContent align="start" alignItemWithTrigger={false}>
+              {planOptions.map(({ value, label }) => (
+                <SelectItem key={value} value={value}>{label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {field('extra', 'Extra Actions or API costs ($/mo)')}
+      </div>
+    </Collapsible.Panel>
   );
 }
 
 export default function Bills() {
+  const [audience, setAudience] = useState<Audience>('solo');
+  const [entries, setEntries] = useState(examples);
+  const value = entries[audience];
+  const result = compareCosts(value);
+  const scale = Math.max(result?.before ?? 0, result?.after ?? 0) || 1;
+  const solo = audience === 'solo';
+  const example = value.current === examples[audience].current;
+
   return (
-    <section id="bills" className="relative border-t border-line/70 py-24 sm:py-32">
+    <section id="bills" className="bg-panel pb-20 pt-16 sm:pb-32 sm:pt-28">
       <Container>
-        <div className="max-w-2xl">
-          <h2 className="text-3xl font-semibold tracking-[-0.03em] text-fg sm:text-[2.75rem] sm:leading-[1.08]">
-            We got these bills. So we built Mergelight.
-          </h2>
-          <p className="mt-5 text-lg leading-relaxed text-muted">
-            Copilot is listed at {usd(COPILOT_LIST)} a seat. It billed us {usd(COPILOT_BILL, true)}.
-          </p>
-        </div>
+        <Collapsible.Root id="compare" className="scroll-mt-24">
+          <Tabs
+            value={audience}
+            onValueChange={next => { if (next === 'solo' || next === 'team') setAudience(next); }}
+            className="grid min-w-0 items-center gap-x-16 gap-y-0 lg:grid-cols-[1fr_1.16fr] xl:gap-x-28"
+          >
+            <div className="lg:self-end">
+              <h2 className="text-balance text-[clamp(2rem,8vw,2.875rem)] font-[550] leading-[1.07] tracking-[-0.04em] text-ink">
+                What could you save?
+              </h2>
+              <TabsList aria-label="Savings example" className="mt-6 rounded-[10px] bg-well p-1 hairline">
+                <TabsTrigger value="solo" className="rounded-[7px] dark:data-active:bg-panel">Solo developer</TabsTrigger>
+                <TabsTrigger value="team" className="rounded-[7px] dark:data-active:bg-panel">Team</TabsTrigger>
+              </TabsList>
+            </div>
 
-        <div className="mt-14 grid grid-cols-1 gap-x-5 gap-y-8 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.15fr]">
-          <Receipt
-            icon={<BrandIcon icon={siCoderabbit} className="size-[18px]" />}
-            name="CodeRabbit"
-            lines={[
-              ['2 seats', usd(CODERABBIT_SEATS, true)],
-              ['Usage on top', usd(CODERABBIT_BILL - CODERABBIT_SEATS, true)],
-              ['PRs reviewed', String(CODERABBIT_PRS)],
-            ]}
-            totalLabel="Billed"
-            total={CODERABBIT_BILL}
-            cents
-            delay={0}
-          />
+            {(['solo', 'team'] as const).map(key => (
+              <TabsContent key={key} value={key} className="col-start-1 mt-5 text-pretty text-[17px] leading-relaxed tracking-[-0.01em] text-ink-2">
+                {planSummary(entries[key].plan, key)}
+              </TabsContent>
+            ))}
 
-          <Receipt
-            icon={<BrandIcon icon={siGithubcopilot} color="#9b98b0" className="size-[18px]" />}
-            name="GitHub Copilot"
-            lines={[
-              ['Listed price', usd(COPILOT_LIST, true)],
-              ['Usage in AI credits', 'metered'],
-              ['PRs reviewed', String(COPILOT_PRS)],
-            ]}
-            totalLabel="Billed"
-            total={COPILOT_BILL}
-            cents
-            delay={0.3}
-          />
+            <figure className="mt-10 min-w-0 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:mt-0">
+              <Cost amount={result?.before} scale={scale}>{example ? 'Example review bill' : 'Current review bill'}</Cost>
+              <div className="mt-6">
+                <Cost amount={result?.after} scale={scale} accent>
+                  <img src={mark} width={30} height={30} alt="" className="-ml-1" />
+                  {result && result.extra > 0 ? 'With ' : ''}Mergelight {value.plan === 'Light (public repos)' ? 'Light' : value.plan}
+                </Cost>
+              </div>
+              <figcaption className="mt-2 text-pretty text-sm leading-relaxed text-ink-3">
+                <p aria-live="polite" className="mb-1 text-[15px] font-medium text-ink">
+                  {result ? yearlyDifference(result.annual, Number(value.developers)) : 'Check the highlighted amounts in your estimate.'}
+                </p>
+                {result && (
+                  <>
+                    Before tax, assuming you keep your AI plan.{' '}
+                    {result.extra > 0
+                      ? `Includes ${money(result.extra)} a month in added Actions or API costs.`
+                      : 'Edit the estimate to include extra Actions or API costs.'}
+                  </>
+                )}
+              </figcaption>
+            </figure>
 
-          <Together />
-
-          <div className="sm:col-span-2 lg:col-span-1 lg:col-start-3 lg:row-span-2 lg:row-start-1">
-            <Receipt
-              winner
-              icon={<img src="/logo.png" alt="" className="size-[22px] rounded-[6px]" />}
-              name="Mergelight"
-              lines={[
-                ['Per-file fees', '$0'],
-                ['Per-review fees', '$0'],
-                ['AI credits', '$0'],
-                [`${DEVELOPERS} developers on Light at ${usd(MERGELIGHT_PER_DEV)}`, usd(MERGELIGHT_BILL, true)],
-              ]}
-              totalLabel="Per month"
-              total={MERGELIGHT_BILL}
-              delay={0.6}
-            />
-            <p className="mt-4 px-2 text-[12.5px] leading-relaxed text-muted">
-              Light price, before tax. Also uses your own AI plan's allowance, and about {usd(ACTIONS_ESTIMATE)} of GitHub Actions minutes at this volume (our estimate).
-            </p>
-          </div>
-        </div>
+            <Collapsible.Trigger
+              render={<Button variant="link" />}
+              className="group mt-5 w-fit justify-self-start gap-2 px-0 text-[15px] text-action hover:text-action-hover hover:no-underline lg:self-start"
+            >
+              Edit estimate <ChevronDownIcon className="size-4 motion-safe:transition-transform group-aria-expanded:rotate-180" />
+            </Collapsible.Trigger>
+          </Tabs>
+          <EstimateFields solo={solo} value={value} change={next => setEntries({ ...entries, [audience]: next })} />
+        </Collapsible.Root>
       </Container>
     </section>
   );

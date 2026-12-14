@@ -1,6 +1,6 @@
 # Get started
 
-Turn on Mergelight for one GitHub repository and see its first review on a real pull request. It all happens in your browser, on the setup page at [mergelight.dev/setup](https://mergelight.dev/setup/).
+Turn on Mergelight for one GitHub repository and see its first review on a real pull request. Start at [mergelight.dev/setup](https://mergelight.dev/setup/). If you connect a Google AI plan through Antigravity, the page also gives you one command to run on your computer.
 
 ## What you need
 
@@ -55,7 +55,7 @@ Mergelight uses two apps, so that a leak of the key on Mergelight's server can't
 ## After you merge
 
 - Each new pull request gets a review, and each new push reviews it again. With **New work**, that's pull requests into the branch you chose.
-- Draft pull requests wait until they're marked ready for review.
+- Automatic reviews wait until a draft is ready. If you have push access, you can [request a review in a top-level comment](how-it-works.md#answer-in-a-comment) sooner.
 - Pull requests from forks and from Dependabot aren't reviewed, because GitHub gives their runs no secrets.
 - The workflows are pinned to the commit of a release. When a newer one is out, the review says so, and the setup page's **Update to** button opens a pull request that updates it. With more than one repository, **Update all repos** under the list opens one in each repository that's behind.
 - To add a second AI, open the setup page again and pick the repository. The **Your AI** box offers **Add Claude**, **Add ChatGPT** or **Add another AI**. Then one AI reviews and another checks its findings. To choose Antigravity in a repository set up before the page offered it, the pull request also adds the lines that pass its login to the workflow.

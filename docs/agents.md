@@ -1,6 +1,6 @@
 # Mergelight in your coding agent
 
-Mergelight never changes your code. Fixes happen in your own agent, with your own tests and rules. An MCP server and a skill teach any agent how:
+Mergelight reviews are read-only. Only separate, opt-in [Jobs](jobs.md) can commit changes. Fixes happen in your own agent, with your own tests and rules. An MCP server and a skill teach any agent how:
 
 - **The MCP server** reads what the [GitHub Action](github-action.md) posted on a pull request and records what you did about it.
 - **The skill** tells the agent what to do with it: fix what's worth fixing, ask you about what's your call, leave hardening alone, and run the project's own tests.

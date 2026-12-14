@@ -44,26 +44,26 @@ export default function LoopChart() {
   const t = (delay: number, duration = 1.4) => (reduce ? { duration: 0 } : { delay, duration, ease: [0.65, 0, 0.35, 1] as const });
 
   return (
-    <svg ref={ref} viewBox={`0 0 ${W} 284`} className="w-full" role="img" aria-label="Lines changed per review round. A typical AI review grows a 40 line change to 900 lines over four rounds. Mergelight merges after round two at 52 lines.">
+    <svg ref={ref} viewBox={`0 0 ${W} 284`} className="w-full" role="img" aria-label="Illustrative example. A 40-line change grows to 900 lines over four review rounds when every suggestion is addressed. With Mergelight, it merges at 52 lines in round two.">
       <defs>
         <linearGradient id="lc-typical" x1="0" x2="1">
-          <stop offset="0" stopColor="#9b98b0" />
-          <stop offset="1" stopColor="#ff6b7a" />
+          <stop offset="0" stopColor="#737372" />
+          <stop offset="1" stopColor="#d3867d" />
         </linearGradient>
         <linearGradient id="lc-fill" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopColor="#ff6b7a" stopOpacity="0.18" />
-          <stop offset="1" stopColor="#ff6b7a" stopOpacity="0" />
+          <stop offset="0" stopColor="#d3867d" stopOpacity="0.16" />
+          <stop offset="1" stopColor="#d3867d" stopOpacity="0" />
         </linearGradient>
       </defs>
 
       {[0, 300, 600, 900].map((v) => (
         <g key={v}>
-          <line x1="46" x2={W - 20} y1={y(v)} y2={y(v)} stroke="rgb(255 255 255 / 0.06)" />
-          <text x="38" y={y(v) + 4} textAnchor="end" className="fill-faint font-mono text-[12px]">{v}</text>
+          <line x1="46" x2={W - 20} y1={y(v)} y2={y(v)} stroke="rgb(255 255 255 / 0.05)" strokeDasharray="2 4" />
+          <text x="38" y={y(v) + 4} textAnchor="end" className="fill-ink-4 font-mono text-[12px]">{v}</text>
         </g>
       ))}
       {X.map((x, i) => (
-        <text key={x} x={x} y="272" textAnchor="middle" className="fill-faint text-[14px]">Round {i + 1}</text>
+        <text key={x} x={x} y="272" textAnchor="middle" className="fill-ink-4 font-mono text-[12px] uppercase tracking-[0.1em]">Round {i + 1}</text>
       ))}
 
       <motion.path
@@ -85,8 +85,8 @@ export default function LoopChart() {
       />
       {typical.map((p, i) => (
         <motion.g key={i} initial={{ opacity: 0, scale: 0.5 }} animate={{ opacity: show ? 1 : 0, scale: show ? 1 : 0.5 }} transition={t(0.2 + i * 0.5, 0.35)} style={{ transformOrigin: `${X[i]}px ${y(p.v)}px` }}>
-          <circle cx={X[i]} cy={y(p.v)} r="4" fill="#0d0b18" stroke={i === 3 ? '#ff6b7a' : '#9b98b0'} strokeWidth="2" />
-          <text x={X[i] + (i === 3 ? -10 : 0)} y={y(p.v) - 12} textAnchor={i === 3 ? 'end' : 'middle'} className={`text-[14px] ${i === 3 ? 'fill-bug font-medium' : 'fill-muted'}`}>
+          <circle cx={X[i]} cy={y(p.v)} r="4" fill="#1a1a1a" stroke={i === 3 ? '#d3867d' : '#959593'} strokeWidth="2" />
+          <text x={X[i] + (i === 3 ? -10 : 0)} y={y(p.v) - 12} textAnchor={i === 3 ? 'end' : 'middle'} className={`text-[14px] ${i === 3 ? 'fill-blocked-ink font-medium' : 'fill-ink-3'}`}>
             {i === 3 ? '900 lines, 20 files' : p.label}
           </text>
         </motion.g>
@@ -95,7 +95,7 @@ export default function LoopChart() {
       <motion.path
         d={path(ours, X)}
         fill="none"
-        stroke="#3fe8b8"
+        stroke="#70a07c"
         strokeWidth="3"
         strokeLinecap="round"
         initial={{ pathLength: 0 }}
@@ -103,9 +103,9 @@ export default function LoopChart() {
         transition={t(0.2, 0.9)}
       />
       <motion.g initial={{ opacity: 0, y: 6 }} animate={{ opacity: show ? 1 : 0, y: show ? 0 : 6 }} transition={t(1.0, 0.4)}>
-        <circle cx={X[1]} cy={y(52)} r="6" fill="#3fe8b8" />
-        <rect x={X[1] + 20} y={y(52) - 15} width="156" height="30" rx="15" fill="#1d1b23" stroke="rgb(63 232 184 / 0.35)" />
-        <text x={X[1] + 98} y={y(52) + 5} textAnchor="middle" className="fill-mint text-[14px] font-medium">Merged at 52 lines</text>
+        <circle cx={X[1]} cy={y(52)} r="6" fill="#70a07c" />
+        <rect x={X[1] + 20} y={y(52) - 15} width="156" height="30" rx="6" fill="#222321" stroke="rgb(112 160 124 / 0.4)" />
+        <text x={X[1] + 98} y={y(52) + 5} textAnchor="middle" className="fill-safe-ink text-[14px] font-medium">Merged at 52 lines</text>
       </motion.g>
     </svg>
   );

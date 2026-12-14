@@ -15,7 +15,7 @@ Mergelight reviews with its own judgement until you tell it what your team cares
 | [Custom checks](#custom-checks) | Mergelight's server | A repository admin | Yes |
 | [Team memory](#team-memory) of declined findings | Mergelight's server | Anyone who can push declines a finding, or forgets one | Yes |
 
-The base branch is the branch a pull request merges into, like `main`. "Needs the dashboard" means Mergelight has turned the dashboard on for your org and your workflow sets the `server` input: see [The dashboard](#the-dashboard).
+The base branch is the branch a pull request merges into, like `main`. "Needs the dashboard" means your org has enabled the dashboard for the repository and your workflow sets the `server` input: see [The dashboard](#the-dashboard).
 
 ## Instruction files it already reads
 
@@ -63,8 +63,8 @@ The [dashboard](https://mergelight.dev/dashboard/) is where your team sets what 
 
 ### Get access
 
-1. **Ask Mergelight to turn it on for your org.** This isn't self-serve yet. Write to [hello@mergelight.dev](mailto:hello@mergelight.dev) with your GitHub org's name. Until then, the dashboard says it isn't on for your org, nothing is stored, and reviews work as always.
-2. **Sign in with GitHub** at [mergelight.dev/dashboard](https://mergelight.dev/dashboard/). You see the orgs and repositories that have the Mergelight AI app installed and that GitHub shows you.
+1. **Sign in with GitHub** at [mergelight.dev/dashboard](https://mergelight.dev/dashboard/). Choose the account or organization where you installed Mergelight AI.
+2. **Choose a plan.** An organization owner or the owner of a personal account can activate Light for public repositories for free. For private or internal repositories, choose Light or Pro and enter the number of developers who open pull requests. Pro also includes [Jobs](jobs.md).
 3. **Connect your workflow.** Add the `server` input to the Mergelight step, and keep your other inputs as they are. The dashboard shows this line once it is on:
 
 ```yaml

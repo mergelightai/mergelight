@@ -1,20 +1,29 @@
-// Real bills from the team building Mergelight, for one month. 2 developers, 3 repos.
-// Numbers only: never publish the invoices themselves, or say whose they are.
-export const DEVELOPERS = 2;
-
-export const CODERABBIT_BILL = 443;
-export const CODERABBIT_SEATS = 120; // Team plan: 2 seats at $60
-export const CODERABBIT_PRS = 461;
-
-export const COPILOT_BILL = 720.86; // "GitHub Copilot Usage" on the receipt for October 2026
-export const COPILOT_LIST = 19; // Copilot Business, per seat
-export const COPILOT_PRS = 346;
-
-export const REVIEW_BILLS = CODERABBIT_BILL + COPILOT_BILL;
-
-// Prices per developer a month, before tax. The comparisons use Light: it has the memory and rules the others sell.
+// Mergelight seat prices in USD per month, before tax. Public repositories can activate Light for free.
 export const LIGHT_PER_DEV = 10;
 export const PRO_PER_DEV = 20;
-export const MERGELIGHT_PER_DEV = LIGHT_PER_DEV;
-export const MERGELIGHT_BILL = MERGELIGHT_PER_DEV * DEVELOPERS;
-export const ACTIONS_ESTIMATE = 42; // about 7,000 runner minutes at $0.006, not measured on a full month
+export const prices = { Free: 0, Light: LIGHT_PER_DEV, Pro: PRO_PER_DEV, 'Light (public repos)': 0 };
+
+export type Estimate = {
+  plan: keyof typeof prices;
+  developers: string;
+  current: string;
+  extra: string;
+};
+
+// Allow a decimal comma on mobile keyboards as well as a decimal point.
+export function validField(key: Exclude<keyof Estimate, 'plan'>, value: string) {
+  if (key === 'developers') return /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 1000;
+  return /^(?:\d{1,9}(?:[.,]\d{0,2})?|[.,]\d{1,2})$/.test(value);
+}
+
+const cents = (value: string) => Math.round(Number(value.replace(',', '.')) * 100);
+
+// Work in cents so the annual difference matches the monthly totals, including a cost increase.
+export function compareCosts({ plan, developers, current, extra }: Estimate) {
+  if (!validField('developers', developers) || !validField('current', current) || !validField('extra', extra)) return null;
+  const before = cents(current);
+  const fees = prices[plan] * Number(developers) * 100;
+  const added = cents(extra);
+  const after = fees + added;
+  return { before: before / 100, after: after / 100, extra: added / 100, annual: (before - after) * 12 / 100 };
+}

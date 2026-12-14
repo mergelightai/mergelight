@@ -98,14 +98,14 @@ const GITHUB_ICON =
 function menu(docs: Doc[], current: string): string {
   const item = (href: string, label: string, here: boolean) =>
     `<li><a href="${href}"${here ? ' aria-current="page"' : ''} class="${
-      here ? 'block rounded-lg bg-white/[0.06] px-3 py-1.5 text-fg' : 'block rounded-lg px-3 py-1.5 text-muted transition-colors hover:text-fg'
+      here ? 'block rounded-[10px] bg-hover px-3 py-1.5 text-ink' : 'block rounded-[10px] px-3 py-1.5 text-ink-3 transition-colors hover:bg-hover hover:text-ink'
     }">${esc(label)}</a></li>`;
   const groups = GROUPS.map((group) => {
     const items = [
       ...docs.filter((d) => d.group === group).map((d) => item(`/docs/${d.slug}/`, d.label, current === d.slug)),
       ...(EXTRA[group] ?? []).map((l) => item(l.href, l.label, false)),
     ];
-    return items.length ? `<p class="mb-1.5 mt-6 px-3 text-xs font-medium text-faint">${esc(group)}</p><ul class="space-y-0.5">${items.join('')}</ul>` : '';
+    return items.length ? `<p class="mb-1.5 mt-6 px-3 font-mono text-[11px] uppercase tracking-[0.1em] text-ink-4">${esc(group)}</p><ul class="space-y-0.5">${items.join('')}</ul>` : '';
   });
   return `<div class="text-sm"><ul class="space-y-0.5">${item('/docs/', 'Overview', current === '')}</ul>${groups.join('')}</div>`;
 }
@@ -117,10 +117,10 @@ function outline(toc: Heading[]): string {
       (h) =>
         `<li><a href="#${h.id}" data-toc class="${
           h.level === 3 ? '-ml-px block border-l border-transparent py-0.5 pl-6' : '-ml-px block border-l border-transparent py-0.5 pl-3'
-        } text-faint transition-colors hover:text-fg data-active:border-lilac data-active:text-fg">${esc(h.text)}</a></li>`,
+        } text-ink-4 transition-colors hover:text-ink data-active:border-action data-active:text-ink">${esc(h.text)}</a></li>`,
     )
     .join('');
-  return `<aside class="hidden w-52 shrink-0 xl:block"><nav aria-label="On this page" class="sticky top-16 max-h-[calc(100dvh-4rem)] overflow-y-auto py-14"><p class="text-sm font-medium text-fg">On this page</p><ul class="mt-3 space-y-1.5 border-l border-line text-[13px] leading-snug">${links}</ul></nav></aside>`;
+  return `<aside class="hidden w-52 shrink-0 xl:block"><nav aria-label="On this page" class="sticky top-16 max-h-[calc(100dvh-4rem)] overflow-y-auto py-14"><p class="text-sm font-medium text-ink">On this page</p><ul class="mt-3 space-y-1.5 border-l border-line text-[13px] leading-snug">${links}</ul></nav></aside>`;
 }
 
 function page({ title, description, path, docs, current, body, toc = [], markdownCopy }: { title: string; description: string; path: string; docs: Doc[]; current: string; body: string; toc?: Heading[]; markdownCopy?: string }): string {
@@ -143,29 +143,28 @@ ${markdownCopy ? `<link rel="alternate" type="text/markdown" href="${markdownCop
 <meta name="twitter:title" content="${esc(title)}">
 <meta name="twitter:description" content="${esc(description)}">
 <meta name="twitter:image" content="${SITE}/og-image.png">
-<meta name="theme-color" content="#07060d">
+<meta name="theme-color" content="#1a1a1a">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="preload" href="/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
 </head>
-<body class="bg-ink text-muted">
-<header class="sticky top-0 z-30 border-b border-line bg-ink/85 backdrop-blur">
+<body class="bg-panel text-ink-3">
+<header class="sticky top-0 z-30 border-b border-line bg-panel/85 backdrop-blur">
   <div class="mx-auto flex h-16 w-full max-w-7xl items-center gap-3 px-5 sm:px-8">
-    <a href="/" class="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight text-fg"><img src="/logo.png" alt="" width="24" height="24" class="size-6 rounded-md">Mergelight</a>
-    <span aria-hidden="true" class="text-faint">/</span>
-    <a href="/docs/" class="text-[15px] font-medium text-muted transition-colors hover:text-fg">Docs</a>
+    <a href="/" class="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight text-ink"><img src="/logo.png" alt="" width="24" height="24" class="size-6 rounded-md">Mergelight</a>
+    <span aria-hidden="true" class="text-ink-4">/</span>
+    <a href="/docs/" class="text-[15px] font-medium text-ink-3 transition-colors hover:text-ink">Docs</a>
     <div class="flex-1"></div>
-    <button type="button" data-search-open aria-label="Search the docs" class="flex h-9 items-center gap-2 rounded-full bg-white/[0.04] px-3 text-sm text-faint shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)] transition-colors hover:text-fg sm:w-60 sm:px-3.5">${SEARCH_ICON}<span class="hidden sm:inline">Search the docs</span><kbd data-shortcut class="ml-auto hidden rounded-md px-1.5 py-0.5 font-sans text-xs text-faint shadow-[inset_0_0_0_1px_rgb(255_255_255/0.1)] sm:inline">Ctrl K</kbd></button>
-    <nav aria-label="Mergelight" class="hidden items-center gap-6 pl-3 text-sm text-muted md:flex">
-      <a href="/setup/" class="transition-colors hover:text-fg">Set up</a>
-      <a href="${REPO}" class="flex items-center gap-1.5 transition-colors hover:text-fg">${GITHUB_ICON}GitHub</a>
+    <button type="button" data-search-open aria-label="Search the docs" class="flex h-9 items-center gap-2 rounded-[8px] bg-panel px-3 text-sm text-ink-3 shadow-[inset_0_0_0_1px_var(--color-edge-strong)] transition-colors hover:bg-strip hover:text-ink sm:w-60 sm:px-3.5">${SEARCH_ICON}<span class="hidden sm:inline">Search the docs</span><kbd data-shortcut class="ml-auto hidden rounded-md px-1.5 py-0.5 font-sans text-xs text-ink-3 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.1)] sm:inline">Ctrl K</kbd></button>
+    <nav aria-label="Mergelight" class="hidden items-center gap-6 pl-3 text-sm text-ink-3 md:flex">
+      <a href="/setup/" class="transition-colors hover:text-ink">Set up</a>
+      <a href="${REPO}" class="flex items-center gap-1.5 transition-colors hover:text-ink">${GITHUB_ICON}GitHub</a>
     </nav>
-    <button type="button" data-menu aria-expanded="false" aria-controls="docs-menu" class="flex h-9 items-center rounded-full px-3 text-sm text-muted shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)] transition-colors hover:text-fg lg:hidden">Menu</button>
+    <button type="button" data-menu aria-expanded="false" aria-controls="docs-menu" class="flex h-9 items-center rounded-[8px] px-3 text-sm text-ink-3 shadow-[inset_0_0_0_1px_var(--color-edge-strong)] transition-colors hover:bg-strip hover:text-ink lg:hidden">Menu</button>
   </div>
   <nav id="docs-menu" aria-label="Docs" hidden class="max-h-[calc(100dvh-4rem)] overflow-y-auto border-t border-line px-3 py-4 sm:px-6 lg:hidden">${menu(docs, current)}
-    <ul class="mt-4 space-y-0.5 border-t border-line pt-4 text-sm md:hidden"><li><a href="/setup/" class="block rounded-lg px-3 py-1.5 text-muted transition-colors hover:text-fg">Set up</a></li><li><a href="${REPO}" class="block rounded-lg px-3 py-1.5 text-muted transition-colors hover:text-fg">GitHub</a></li></ul>
+    <ul class="mt-4 space-y-0.5 border-t border-line pt-4 text-sm md:hidden"><li><a href="/setup/" class="block rounded-[10px] px-3 py-1.5 text-ink-3 transition-colors hover:bg-hover hover:text-ink">Set up</a></li><li><a href="${REPO}" class="block rounded-[10px] px-3 py-1.5 text-ink-3 transition-colors hover:bg-hover hover:text-ink">GitHub</a></li></ul>
   </nav>
 </header>
 <div class="mx-auto flex w-full max-w-7xl gap-10 px-5 sm:px-8">
@@ -175,14 +174,14 @@ ${body}
   </main>
 ${outline(toc)}
 </div>
-<footer class="border-t border-line/70 py-10 text-sm text-faint">
+<footer class="border-t border-line py-10 text-sm text-ink-4">
   <div class="mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-4 px-5 sm:flex-row sm:px-8">
     <div class="flex items-center gap-2.5"><img src="/logo.png" alt="" width="20" height="20" class="size-5 rounded-[5px]"><span>&copy; 2026 Mergelight</span></div>
-    <div class="flex flex-wrap items-center justify-center gap-x-6 gap-y-2"><a href="/docs/" class="transition-colors hover:text-fg">Docs</a><a href="${REPO}" class="transition-colors hover:text-fg">GitHub</a><a href="/privacy/" class="transition-colors hover:text-fg">Privacy</a><a href="/terms/" class="transition-colors hover:text-fg">Terms</a><a href="/refunds/" class="transition-colors hover:text-fg">Refunds</a><a href="mailto:${EMAIL}" class="transition-colors hover:text-fg">${EMAIL}</a></div>
+    <div class="flex flex-wrap items-center justify-center gap-x-6 gap-y-2"><a href="/docs/" class="transition-colors hover:text-ink">Docs</a><a href="${REPO}" class="transition-colors hover:text-ink">GitHub</a><a href="/privacy/" class="transition-colors hover:text-ink">Privacy</a><a href="/terms/" class="transition-colors hover:text-ink">Terms</a><a href="/refunds/" class="transition-colors hover:text-ink">Refunds</a><a href="mailto:${EMAIL}" class="transition-colors hover:text-ink">${EMAIL}</a></div>
   </div>
 </footer>
-<dialog id="docs-search" aria-label="Search the docs" class="mx-auto mb-auto mt-[12vh] w-[calc(100%-2rem)] max-w-xl overflow-hidden rounded-2xl bg-panel-2 text-muted shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08),0_32px_64px_-24px_rgb(0_0_0/0.9)] backdrop:bg-black/60 backdrop:backdrop-blur-sm">
-  <div class="flex items-center gap-3 border-b border-line px-4 text-faint">${SEARCH_ICON}<input type="search" data-search-input placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false" class="h-14 min-w-0 flex-1 bg-transparent text-[15px] text-fg outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:hidden"><kbd class="rounded-md px-1.5 py-0.5 font-sans text-xs shadow-[inset_0_0_0_1px_rgb(255_255_255/0.1)]">Esc</kbd></div>
+<dialog id="docs-search" aria-label="Search the docs" class="mx-auto mb-auto mt-[12vh] w-[calc(100%-2rem)] max-w-xl overflow-hidden rounded-[14px] menu-rim text-ink-3 backdrop:bg-black/60 backdrop:backdrop-blur-sm">
+  <div class="flex items-center gap-3 border-b border-line px-4 text-ink-3">${SEARCH_ICON}<input type="search" data-search-input placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false" class="h-14 min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-3 [&::-webkit-search-cancel-button]:hidden"><kbd class="rounded-md px-1.5 py-0.5 font-sans text-xs shadow-[inset_0_0_0_1px_rgb(255_255_255/0.1)]">Esc</kbd></div>
   <div data-search-results role="listbox" aria-label="Results" class="max-h-[60vh] overflow-y-auto p-2 empty:hidden"></div>
 </dialog>
 <script type="module" src="/src/docs/main.ts"></script>
@@ -198,12 +197,12 @@ function docPage(doc: Doc, docs: Doc[]): string {
   const card = (d: Doc, side: 'Previous' | 'Next') =>
     `<a href="/docs/${d.slug}/" class="${
       side === 'Next' ? 'sm:col-start-2 sm:text-right' : ''
-    } rounded-2xl bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] transition-colors hover:bg-white/[0.05]"><span class="block text-xs text-faint">${side}</span><span class="mt-1 block font-medium text-fg">${esc(d.label)}</span></a>`;
+    } rounded-[14px] bg-shell p-4 hairline transition-colors hover:bg-strip"><span class="block font-mono text-[11px] uppercase tracking-[0.1em] text-ink-4">${side}</span><span class="mt-1 block font-medium text-ink">${esc(d.label)}</span></a>`;
   const body = `    <article class="doc mx-auto max-w-3xl" data-pagefind-body>
 ${doc.html}    </article>
-    <div class="mx-auto mt-16 flex max-w-3xl flex-wrap gap-x-6 gap-y-2 border-t border-line pt-6 text-sm text-faint">
-      <a href="${REPO}/blob/main/docs/${doc.file}" class="transition-colors hover:text-fg">Edit this page on GitHub</a>
-      <a href="/docs/${doc.slug}.md" class="transition-colors hover:text-fg">View as Markdown</a>
+    <div class="mx-auto mt-16 flex max-w-3xl flex-wrap gap-x-6 gap-y-2 border-t border-line pt-6 text-sm text-ink-4">
+      <a href="${REPO}/blob/main/docs/${doc.file}" class="transition-colors hover:text-ink">Edit this page on GitHub</a>
+      <a href="/docs/${doc.slug}.md" class="transition-colors hover:text-ink">View as Markdown</a>
     </div>
     ${before || after ? `<nav aria-label="More docs" class="mx-auto mt-8 grid max-w-3xl gap-3 sm:grid-cols-2">${before ? card(before, 'Previous') : ''}${after ? card(after, 'Next') : ''}</nav>` : ''}`;
   return page({
@@ -222,24 +221,24 @@ const INTRO = 'What Mergelight is, how to set it up, what each review does, how 
 
 function overviewPage(docs: Doc[]): string {
   const card = (d: Doc) =>
-    `<a href="/docs/${d.slug}/" class="rounded-2xl bg-white/[0.03] p-5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] transition-colors hover:bg-white/[0.05]"><span class="block font-medium text-fg">${esc(d.label)}</span><span class="mt-2 block text-sm leading-relaxed text-muted">${esc(d.description)}</span></a>`;
+    `<a href="/docs/${d.slug}/" class="rounded-[14px] bg-shell p-5 hairline transition-colors hover:bg-strip"><span class="block font-medium text-ink">${esc(d.label)}</span><span class="mt-2 block text-sm leading-relaxed text-ink-3">${esc(d.description)}</span></a>`;
   const sections = GROUPS.map((group) => {
     const inGroup = docs.filter((d) => d.group === group);
     if (!inGroup.length) return '';
-    return `      <h2 class="mt-12 text-sm font-medium text-faint">${esc(group)}</h2>
+    return `      <h2 class="mt-12 font-mono text-[11px] uppercase tracking-[0.1em] text-ink-4">${esc(group)}</h2>
       <div class="mt-3 grid gap-3 sm:grid-cols-2">${inGroup.map(card).join('')}</div>`;
   }).join('\n');
   const start = docs.find((d) => d.slug === 'quickstart');
   const body = `    <div class="mx-auto max-w-3xl">
-      <h1 class="text-3xl font-semibold tracking-[-0.03em] text-fg sm:text-4xl">Mergelight docs</h1>
+      <h1 class="text-3xl font-semibold tracking-[-0.03em] text-ink sm:text-4xl">Mergelight docs</h1>
       <p class="mt-5 text-lg leading-relaxed">${INTRO}</p>
       ${
         start
-          ? `<a href="/docs/${start.slug}/" class="mt-8 inline-flex items-center rounded-full bg-fg px-5 py-2.5 text-[15px] font-medium text-ink transition-colors hover:bg-white">Get started</a>`
-          : `<a href="/setup/" class="mt-8 inline-flex items-center rounded-full bg-fg px-5 py-2.5 text-[15px] font-medium text-ink transition-colors hover:bg-white">Set up Mergelight</a>`
+          ? `<a href="/docs/${start.slug}/" class="mt-8 inline-flex h-10 items-center rounded-[8px] bg-action px-4 text-[15px] font-medium text-action-ink highlight transition-colors hover:bg-action-hover">Get started</a>`
+          : `<a href="/setup/" class="mt-8 inline-flex h-10 items-center rounded-[8px] bg-action px-4 text-[15px] font-medium text-action-ink highlight transition-colors hover:bg-action-hover">Set up Mergelight</a>`
       }
 ${sections}
-      <p class="mt-12 text-sm text-faint">Every page is also plain Markdown for your AI tools: add .md to its address, or start from <a href="/llms.txt" class="text-muted underline decoration-line underline-offset-4 hover:decoration-fg">llms.txt</a>.</p>
+      <p class="mt-12 text-sm text-ink-4">Every page is also plain Markdown for your AI tools: add .md to its address, or start from <a href="/llms.txt" class="text-ink-3 underline decoration-ink-4/50 underline-offset-4 hover:decoration-ink">llms.txt</a>.</p>
     </div>`;
   return page({ title: 'Docs · Mergelight', description: INTRO, path: '/docs/', docs, current: '', body });
 }
@@ -247,7 +246,7 @@ ${sections}
 /** The list of docs for AI tools, as llmstxt.org describes it: a title, a summary, then a link to each page's Markdown. */
 export function llmsTxt(docs: Doc[]): string {
   const lines = docs.map((d) => `- [${d.title}](${SITE}/docs/${d.slug}.md): ${d.description}`);
-  return `# Mergelight\n\n> Mergelight reviews every pull request with your own Claude or ChatGPT subscription, in your own GitHub Actions.\n\n## Docs\n\n${lines.join('\n')}\n`;
+  return `# Mergelight\n\n> Mergelight reviews GitHub pull requests in your own GitHub Actions with a Claude, ChatGPT or Google AI plan, or an API key.\n\n## Docs\n\n${lines.join('\n')}\n`;
 }
 
 /** XML sitemap covering the public landing, setup, legal and generated docs pages. */

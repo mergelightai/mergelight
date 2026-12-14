@@ -1,60 +1,24 @@
-@import "tailwindcss";
-
-@font-face {
-  font-family: "Geist";
-  src: url("/fonts/Geist-Variable.woff2") format("woff2");
-  font-weight: 100 900;
-  font-display: swap;
-}
-
-@theme {
-  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
-  --color-ink: #0a0913;
-  --color-panel: #0e0c18;
-  --color-panel-2: #151225;
-  --color-line: rgb(255 255 255 / 0.08);
-  --color-fg: #eceaf4;
-  --color-muted: #9b98b0;
-  --color-faint: #6b6880;
-  --color-lilac: #b89cff;
-  --color-pink: #f59ee6;
-  --color-peach: #f9a28c;
-  --color-mint: #3fe8b8;
-  --color-bug: #ff6b7a;
-  --color-risk: #f5c451;
-}
+/* The public pages' look: the landing page, the docs and the legal pages. They use Hairline, the
+   dashboard's look, so the site reads as one product: the tokens, Inter and the shadcn base come from
+   the dashboard's stylesheet. This file only adds what these pages need on top: smooth scrolling to a
+   section and styles for the docs article. */
+@import "./dashboard/dashboard.css";
 
 html {
-  background: var(--color-ink);
+  background: var(--color-panel);
   color-scheme: dark;
   scroll-behavior: smooth;
 }
 
-body {
-  margin: 0;
-  font-family: var(--font-sans);
-  color: var(--color-fg);
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-}
-
-::selection { background: rgb(184 156 255 / 0.35); }
+::selection { background: color-mix(in oklab, var(--color-action) 32%, transparent); }
 
 section[id] { scroll-margin-top: 88px; }
-
-/* The torn zigzag bottom edge of a receipt. */
-.receipt-edge {
-  --tooth: 14px;
-  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / var(--tooth) 100%;
-  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / var(--tooth) 100%;
-}
 
 /* Docs pages (/docs/): the article that docgen/build.ts makes from the Markdown files in docs/. */
 .doc {
   font-size: 15px;
   line-height: 1.7;
-  color: var(--color-muted);
+  color: var(--color-ink-2);
 }
 .doc > :first-child { margin-top: 0; }
 .doc h1 {
@@ -62,7 +26,7 @@ section[id] { scroll-margin-top: 88px; }
   line-height: 1.15;
   font-weight: 600;
   letter-spacing: -0.03em;
-  color: var(--color-fg);
+  color: var(--color-ink);
 }
 @media (min-width: 40rem) {
   .doc h1 { font-size: 2.25rem; }
@@ -73,7 +37,7 @@ section[id] { scroll-margin-top: 88px; }
 }
 .doc h2,
 .doc h3 {
-  color: var(--color-fg);
+  color: var(--color-ink);
   font-weight: 600;
   scroll-margin-top: 5.5rem;
 }
@@ -89,14 +53,14 @@ section[id] { scroll-margin-top: 88px; }
 .doc p,
 .doc ul,
 .doc ol { margin-top: 1rem; }
-.doc strong { color: var(--color-fg); font-weight: 600; }
+.doc strong { color: var(--color-ink); font-weight: 600; }
 .doc a {
-  color: var(--color-fg);
+  color: var(--color-ink);
   text-decoration: underline;
-  text-decoration-color: var(--color-line);
+  text-decoration-color: var(--color-ink-4);
   text-underline-offset: 4px;
 }
-.doc a:hover { text-decoration-color: var(--color-fg); }
+.doc a:hover { text-decoration-color: var(--color-ink); }
 .doc ul > li {
   position: relative;
   padding-left: 1.25rem;
@@ -109,14 +73,14 @@ section[id] { scroll-margin-top: 88px; }
   width: 4px;
   height: 4px;
   border-radius: 9999px;
-  background: var(--color-faint);
+  background: var(--color-ink-4);
 }
 .doc ol {
   list-style: decimal;
   padding-left: 1.5rem;
 }
 .doc ol > li { padding-left: 0.25rem; }
-.doc ol > li::marker { color: var(--color-faint); }
+.doc ol > li::marker { color: var(--color-ink-4); }
 .doc li + li,
 .doc li > ul,
 .doc li > ol { margin-top: 0.6rem; }
@@ -132,9 +96,9 @@ section[id] { scroll-margin-top: 88px; }
 .doc :not(pre) > code {
   font-family: var(--font-mono);
   font-size: 0.86em;
-  color: var(--color-fg);
-  background: rgb(255 255 255 / 0.06);
-  border-radius: 6px;
+  color: var(--color-ink);
+  background: var(--color-strip);
+  border-radius: 5px;
   padding: 0.1em 0.38em;
   overflow-wrap: anywhere;
 }
@@ -144,39 +108,39 @@ section[id] { scroll-margin-top: 88px; }
 }
 .doc-code pre {
   overflow-x: auto;
-  border-radius: 14px;
+  border-radius: 10px;
   /* Room on the right for the Copy button, so it never covers the end of a line. */
   padding: 1rem 4.5rem 1rem 1.15rem;
   font-family: var(--font-mono);
   font-size: 13px;
   line-height: 1.65;
-  background: var(--color-panel) !important;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+  background: var(--color-shell) !important;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.055);
 }
 .doc-copy {
   position: absolute;
   top: 0.55rem;
   right: 0.55rem;
-  border-radius: 8px;
+  border-radius: 7px;
   padding: 0.2rem 0.55rem;
   font-size: 12px;
-  color: var(--color-muted);
-  background: var(--color-panel-2);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  color: var(--color-ink-3);
+  background: var(--color-strip);
+  box-shadow: inset 0 0 0 1px var(--color-edge-strong);
   opacity: 0;
   transition: opacity 150ms, color 150ms;
 }
 .doc-code:hover .doc-copy,
 .doc-copy:focus-visible { opacity: 1; }
-.doc-copy:hover { color: var(--color-fg); }
+.doc-copy:hover { color: var(--color-ink); }
 @media (hover: none) {
   .doc-copy { opacity: 1; }
 }
 .doc-table {
   margin-top: 1.25rem;
   overflow-x: auto;
-  border-radius: 14px;
-  box-shadow: inset 0 0 0 1px var(--color-line);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.055);
 }
 .doc table {
   width: 100%;
@@ -187,8 +151,8 @@ section[id] { scroll-margin-top: 88px; }
 .doc th {
   text-align: left;
   font-weight: 500;
-  color: var(--color-fg);
-  background: rgb(255 255 255 / 0.03);
+  color: var(--color-ink);
+  background: var(--color-shell);
 }
 .doc th,
 .doc td {

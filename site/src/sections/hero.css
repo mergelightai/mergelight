@@ -1,0 +1,142 @@
+.hero {
+  background: linear-gradient(#010c29 55%, transparent 80%);
+  min-height: max(42rem, 100svh, 39vw);
+  padding-block: clamp(8.5rem, 20svh, 17rem) min(32svh, 22rem);
+}
+
+.hero-title {
+  max-width: 11.2em;
+  margin: 0 auto;
+  font-size: clamp(2.5rem, min(5.95vw, 9.2svh), 6.25rem);
+  line-height: 1.055;
+  letter-spacing: -0.043em;
+  font-weight: 560;
+}
+
+/* The beacon and the coast share a coordinate system, including when we extend the sky on tall displays. */
+.hero-coast {
+  bottom: 0;
+  left: 50%;
+  translate: -50% 0;
+  width: 100%;
+  height: clamp(43vw, 100%, 62vw);
+  /* Let the surf disappear into the page below, keeping the horizon and beacon at full brightness. */
+  mask-image: linear-gradient(transparent, black 15% 85%, rgb(0 0 0 / 0.88) 89%, rgb(0 0 0 / 0.25) 96%, transparent);
+}
+
+.hero-beacon {
+  position: absolute;
+  left: 80.55%;
+  top: 53%;
+  width: 54%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  background: radial-gradient(closest-side, #fffcdf 0.6%, #ffbc5180 2%, #ffa63326 6%, transparent 16%);
+}
+
+.hero-beacon::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(from 270deg, #ffe2a199, #ffd09b40 4deg, transparent 6deg 354deg, #ffd09b40 356deg, #ffe2a199);
+  mask-image: radial-gradient(closest-side, black, transparent);
+  transform: rotate(-8deg);
+}
+
+.hero-sky span {
+  width: clamp(3rem, 7vw, 8rem);
+  height: 1px;
+  background: linear-gradient(90deg, #fff, var(--color-action) 8%, transparent);
+  opacity: 0;
+  rotate: -26deg;
+}
+
+.hero-sky span::before {
+  content: "";
+  position: absolute;
+  inset: -1px auto -1px 0;
+  width: 3px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 0 6px 1px var(--color-action);
+}
+
+/* Two reflected glimmers on the painted currents. */
+.hero-surf {
+  position: absolute;
+  inset: 81% 26% 9% 33%;
+  background: radial-gradient(ellipse 10% 12% at 30% 40%, #57f4ff99, transparent),
+              radial-gradient(ellipse 12% 14% at 83% 30%, #ffbcfb99, transparent);
+  mix-blend-mode: screen;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-beacon::before { animation: beacon-sweep 10s ease-in-out infinite alternate; }
+  .hero-sky span { animation: meteor 12s ease-in infinite; }
+  .hero-sky span + span { animation-delay: 5.5s; }
+  .hero-surf { animation: glimmer 4s ease-in-out infinite alternate; }
+}
+
+@keyframes meteor {
+  0% { opacity: 0; transform: translateX(50%) scaleX(0.1); }
+  3% { opacity: 0.9; }
+  10%, 100% { opacity: 0; transform: translateX(-140%) scaleX(1); }
+}
+
+@keyframes glimmer {
+  from { opacity: 0.1; transform: translateY(3%); }
+  to { opacity: 1; transform: translateY(-3%); }
+}
+
+@keyframes beacon-sweep {
+  from { transform: rotate(-11deg) scaleX(0.85); opacity: 0.55; }
+  to { transform: rotate(9deg) scaleX(1.15); opacity: 0.95; }
+}
+
+/* Keep both shores in frame on phones and portrait tablets. */
+@media (width < 40rem), (aspect-ratio < 1/1) {
+  .hero-coast {
+    width: 112%;
+    height: clamp(110%, 180vw, 148%);
+  }
+
+  .hero-beacon {
+    left: 79.1%;
+    top: 76.8%;
+    width: 100%;
+  }
+
+  .hero-surf { inset: 84% 31% 6% 32%; }
+}
+
+@media (width < 40rem) {
+  .hero {
+    min-height: max(37rem, 100svh);
+    padding-block: clamp(6.5rem, 19svh, 12rem) max(13rem, 30svh);
+  }
+
+  .hero-title {
+    max-width: 7.7em;
+    font-size: clamp(2rem, 11.4vw, 3.75rem);
+    line-height: 1.07;
+    letter-spacing: -0.042em;
+  }
+
+  .hero-coast { height: 117%; }
+}
+
+/* Leave room for both actions above the fold on a phone turned sideways. */
+@media (orientation: landscape) and (height < 32rem) {
+  .hero {
+    min-height: max(31rem, 100svh, 39vw);
+    padding-block: 5rem 10rem;
+  }
+
+  .hero-title {
+    max-width: 11.2em;
+    font-size: clamp(1.75rem, 5.95vw, 2.5rem);
+  }
+
+  .hero p { margin-top: 1rem; font-size: 1rem; }
+  .hero-actions { margin-top: 1.25rem; }
+}
