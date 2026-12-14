@@ -1,7 +1,7 @@
 /* The public pages' look: the landing page, the docs and the legal pages. They use Hairline, the
    dashboard's look, so the site reads as one product: the tokens, Inter and the shadcn base come from
    the dashboard's stylesheet. This file only adds what these pages need on top: smooth scrolling to a
-   section, the receipt's torn edge and the docs article. */
+   section and styles for the docs article. */
 @import "./dashboard/dashboard.css";
 
 html {
@@ -13,13 +13,6 @@ html {
 ::selection { background: color-mix(in oklab, var(--color-action) 32%, transparent); }
 
 section[id] { scroll-margin-top: 88px; }
-
-/* The torn zigzag bottom edge of a receipt. */
-.receipt-edge {
-  --tooth: 14px;
-  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / var(--tooth) 100%;
-  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / var(--tooth) 100%;
-}
 
 /* Docs pages (/docs/): the article that docgen/build.ts makes from the Markdown files in docs/. */
 .doc {
