@@ -422,9 +422,15 @@ const DitherVeil = ({
     if (!container) return undefined;
 
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const renderer = new Renderer({ dpr: Math.min(window.devicePixelRatio || 1, 2), alpha: false, antialias: false });
+    // OGL assumes it can create a WebGL context. Keep the static mark when the browser can't.
+    const canvas = document.createElement('canvas');
+    const options = { alpha: false, antialias: false };
+    if (!canvas.getContext('webgl2', options) && !canvas.getContext('webgl', options)) {
+      container.style.background = `url("${src}") center / contain no-repeat`;
+      return () => { container.style.background = ''; };
+    }
+    const renderer = new Renderer({ canvas, dpr: Math.min(window.devicePixelRatio || 1, 2), ...options });
     const gl = renderer.gl;
-    const canvas = gl.canvas;
     canvas.style.display = 'block';
     canvas.style.width = '100%';
     canvas.style.height = '100%';
