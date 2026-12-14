@@ -422,10 +422,10 @@ const DitherVeil = ({
     if (!container) return undefined;
 
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    // OGL assumes it can create a WebGL context. Keep the static mark when the browser can't.
+    // The shaders use GLSL ES 3.00. Fall back to the static mark without WebGL 2.
     const canvas = document.createElement('canvas');
     const options = { alpha: false, antialias: false };
-    if (!canvas.getContext('webgl2', options) && !canvas.getContext('webgl', options)) {
+    if (!canvas.getContext('webgl2', options)) {
       container.style.background = `url("${src}") center / contain no-repeat`;
       return () => { container.style.background = ''; };
     }

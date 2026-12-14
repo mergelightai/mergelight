@@ -1,36 +1,9 @@
-import { useEffect, type ReactNode } from 'react';
-import { animate, motion, useMotionValue, useReducedMotion, useTransform } from 'motion/react';
-import type { SimpleIcon } from 'simple-icons';
+import type { ReactNode } from 'react';
 import { LIGHTS } from './dashboard/format';
 import { cn } from './lib/utils';
 
 export const usd = (n: number, cents = false) =>
   '$' + n.toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
-
-/** A dollar amount that counts from `from` to `to` once `start` is true. */
-export function Ticker({ from, to, start, cents = false, delay = 0, duration = 2.2 }: { from: number; to: number; start: boolean; cents?: boolean; delay?: number; duration?: number }) {
-  const reduce = useReducedMotion();
-  const mv = useMotionValue(reduce ? to : from);
-  const text = useTransform(mv, (v) => usd(v, cents));
-  useEffect(() => {
-    if (reduce) {
-      mv.set(to);
-      return;
-    }
-    if (!start) return;
-    const c = animate(mv, to, { duration, delay, ease: [0.45, 0, 0.2, 1] });
-    return () => c.stop();
-  }, [start, to, delay, duration, reduce, mv]);
-  return <motion.span className="tabular-nums">{text}</motion.span>;
-}
-
-export function BrandIcon({ icon, color, className = 'size-5' }: { icon: SimpleIcon; color?: string; className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill={color ?? `#${icon.hex}`}>
-      <path d={icon.path} />
-    </svg>
-  );
-}
 
 // The landing page's parts in Hairline, the dashboard's look (see src/dashboard/dashboard.css), so the
 // page and the app read as one product. Colours are the dashboard's tokens only.
@@ -39,9 +12,6 @@ export function BrandIcon({ icon, color, className = 'size-5' }: { icon: SimpleI
 export const FRAME = 'rounded-[14px] bg-strip p-1 hairline';
 /** The darker panel inside a FRAME, holding the rows. */
 export const PANEL = 'rounded-[10px] bg-panel hairline';
-/** A surface on its own, one step up from the page: a window, a price card. */
-export const RAISED = 'rounded-[14px] bg-shell hairline';
-
 /** The line at the top of a FRAME: a title, and quiet notes or a count at the right. */
 export function CardHead({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <div className={cn('flex min-h-10 items-center gap-2 px-3 py-1.5 text-[14px] font-medium text-ink', className)}>{children}</div>;
@@ -81,8 +51,8 @@ export function SectionHead({ eyebrow, title, lead, center = false }: { eyebrow:
   return (
     <div className={center ? 'mx-auto max-w-2xl text-center' : 'max-w-2xl'}>
       <Caps className="text-ink-3">{eyebrow}</Caps>
-      <h2 className="mt-4 text-3xl font-semibold tracking-[-0.028em] text-ink sm:text-[2.75rem] sm:leading-[1.08]">{title}</h2>
-      {lead && <p className="mt-5 text-lg leading-relaxed text-ink-3">{lead}</p>}
+      <h2 className="mt-4 text-balance text-3xl font-semibold tracking-[-0.028em] text-ink sm:text-[2.75rem] sm:leading-[1.08]">{title}</h2>
+      {lead && <p className="mt-5 text-pretty text-lg leading-relaxed text-ink-3">{lead}</p>}
     </div>
   );
 }

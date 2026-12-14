@@ -30,7 +30,7 @@ export default function Hero() {
           <source media="(width < 40rem), (aspect-ratio < 1/1)" srcSet="/mergelight-coast-portrait.webp" />
           <img src="/mergelight-coast.webp" alt="" fetchPriority="high" className="size-full" />
         </picture>
-        <motion.div className="hero-beacon" style={{ rotate: bearing }} />
+        <motion.div className="hero-beacon" style={{ rotate: reduce ? 0 : bearing }} />
         <div className="hero-surf" />
       </div>
       <div aria-hidden="true" className="hero-sky pointer-events-none absolute inset-0 -z-10">
@@ -45,8 +45,7 @@ export default function Hero() {
       )}
 
       <p className="mx-auto mt-5 max-w-[31em] text-balance text-[17px] leading-[1.5] tracking-[-0.01em] text-white/85 max-[360px]:text-base sm:mt-6 sm:text-xl">
-        Mergelight uses your <span className="font-medium text-white">Claude</span> or <span className="font-medium text-white">ChatGPT</span> subscription to review
-        every pull&nbsp;request.{' '}
+        Review GitHub pull requests with your <span className="font-medium text-white">Claude</span>, <span className="font-medium text-white">ChatGPT</span> or <span className="whitespace-nowrap font-medium text-white">Google AI</span> plan.{' '}
         <a href="#bills" className="underline decoration-white/25 underline-offset-4 hover:text-white hover:decoration-white/70 max-sm:block">
           No per-review or per-file fees.
         </a>
@@ -58,7 +57,7 @@ export default function Hero() {
             as="a" href={SETUP} color="#ffffff" radius={8} backgroundColor="var(--color-action)" textColor="var(--color-action-ink)"
             className="group h-11 px-4 py-0 text-sm highlight max-[360px]:px-2.5 sm:h-12 sm:px-6 sm:text-base"
           >
-            Get started <ArrowRightIcon className="size-4 motion-safe:transition-transform group-hover:translate-x-0.5 sm:size-5" />
+            Start free <ArrowRightIcon className="size-4 motion-safe:transition-transform group-hover:translate-x-0.5 sm:size-5" />
           </StarBorder>
         </Magnet>
         <a

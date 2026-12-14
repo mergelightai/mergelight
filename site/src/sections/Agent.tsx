@@ -13,10 +13,10 @@ const output = [
 ];
 
 const tools = [
-  ['list_findings', 'Returns the open findings as data, already sorted into what to fix, what is your call and what to leave.'],
-  ['list_findings · review', 'Says if the review matches your latest commit, so your agent knows when to come back.'],
-  ['mark_finding_handled · fixed', 'Records that the fix is pushed. The next review checks it and closes the thread.'],
-  ['mark_finding_handled · wont_fix', 'Records a finding you chose to leave, with the reason. The next review reads it.'],
+  ['list_findings', 'Your agent gets each finding with its location, impact and smallest fix, grouped by what to fix, ask about or leave.'],
+  ['list_findings · review', 'Your agent can tell whether a review is running and whether it covers the latest commit.'],
+  ['mark_finding_handled · fixed', 'After a push, your agent marks the fix. The next review checks the code before changing the verdict.'],
+  ['mark_finding_handled · wont_fix', 'Record a decision to leave a finding and explain why. The next review checks that the reason still holds.'],
 ];
 
 export default function Agent() {
@@ -38,20 +38,20 @@ export default function Agent() {
     <section id="agent" className="relative border-t border-line py-28 sm:py-36">
       <Container>
         <SectionHead
-          eyebrow="Fixes happen where you work"
-          title="Your agent fixes. Mergelight judges."
-          lead="Mergelight never pushes code to your PR. It hands findings to the agent you already use, so every fix runs with your tests, your linter and your rules."
+          eyebrow="Coding agents"
+          title="Send the findings straight to your coding agent."
+          lead="Connect Claude Code, Codex, Cursor or Antigravity with one command. Ask your agent to fix bugs and run your tests without copying comments out of GitHub."
         />
 
         <div className="mt-14 grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
-          <div ref={term} className={`flex flex-col ${FRAME}`}>
+          <div ref={term} className={`flex min-w-0 flex-col ${FRAME}`}>
             <CardHead>
               <span className="size-2.5 rounded-full bg-track-strong" />
               <span className="size-2.5 rounded-full bg-track-strong" />
               <span className="size-2.5 rounded-full bg-track-strong" />
               <span className="ml-2 font-mono text-xs font-normal text-ink-4">~/your-repo</span>
             </CardHead>
-            <div className={`min-h-[260px] flex-1 p-5 font-mono text-[13.5px] leading-7 sm:p-6 sm:text-sm ${PANEL}`}>
+            <div className={`min-h-[260px] min-w-0 flex-1 break-words p-4 font-mono text-[13.5px] leading-7 sm:p-6 sm:text-sm ${PANEL}`}>
               <div className="flex gap-2">
                 <span className="text-ink-4">$</span>
                 <TextType
@@ -72,7 +72,7 @@ export default function Agent() {
                     <Check className="size-4 text-safe" /> {line}
                   </p>
                 ))}
-                <p className="pt-3 text-ink-4">Now ask your agent: "Handle the Mergelight findings on this PR."</p>
+                <p className="pt-3 text-ink-3">“Handle the Mergelight findings on this PR.”</p>
               </div>
             </div>
           </div>
@@ -80,7 +80,7 @@ export default function Agent() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
             {tools.map(([name, desc]) => (
               <SpotlightCard key={name} spotlightColor="rgba(143, 171, 246, 0.14)" className="rounded-[14px] p-6">
-                <p className="font-mono text-[13px] text-ink">{name}</p>
+                <p className="break-words font-mono text-[13px] text-ink">{name}</p>
                 <p className="mt-2.5 text-[15px] leading-relaxed text-ink-3">{desc}</p>
               </SpotlightCard>
             ))}
@@ -88,7 +88,7 @@ export default function Agent() {
         </div>
 
         <p className="mt-10 max-w-3xl text-lg leading-relaxed text-ink-3">
-          The skill teaches your agent the routine: <span className="text-ink">fix what is worth fixing, ask you about what is your call, leave hardening alone,</span> and never grow the PR beyond what it set out to do.
+          The local MCP server reads findings without calling a model. The included skill tells your agent when to fix an issue and when to ask you. <a href="/docs/agents/" className="text-action hover:underline">Connect your agent</a>
         </p>
       </Container>
     </section>

@@ -32,8 +32,9 @@ export default function Nav() {
           Mergelight
         </a>
         <nav className="hidden items-center gap-1 text-sm font-medium text-white/85 md:flex lg:gap-3">
-          <a href="#triage" className={LINK}>Why Mergelight</a>
+          <a href="#bills" className={LINK}>Savings</a>
           <a href="#how" className={LINK}>How it works</a>
+          <a href="#features" className={LINK}>For teams</a>
           <a href="#pricing" className={LINK}>Pricing</a>
           <a href={DOCS} className={LINK}>Docs</a>
         </nav>

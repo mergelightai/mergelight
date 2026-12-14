@@ -74,7 +74,7 @@ function Num({ value }: { value: number }) {
 
 export default function TriageFlow() {
   const ref = useRef<HTMLDivElement>(null);
-  const inView = useInView(ref, { amount: 0.3 });
+  const inView = useInView(ref, { amount: 0.15 });
   const reduce = useReducedMotion();
   const [step, setStep] = useState(0);
 
@@ -99,12 +99,12 @@ export default function TriageFlow() {
   return (
     <div ref={ref} className={`mt-14 ${FRAME}`}>
       <div className="grid gap-1 lg:grid-cols-2">
-        {/* What a typical reviewer posts */}
+        {/* Candidate findings before the checker weighs them */}
         <div className="flex flex-col">
           <CardHead>
-            <h3>A typical AI reviewer</h3>
+            <h3>Raw findings</h3>
             <span className="ml-auto text-[13px] font-normal text-ink-4">
-              <span className="font-mono tabular-nums text-ink-2">{N}</span> comments
+              <span className="font-mono tabular-nums text-ink-2">{N}</span> candidates
             </span>
           </CardHead>
 
@@ -138,12 +138,12 @@ export default function TriageFlow() {
           </ol>
         </div>
 
-        {/* What Mergelight posts: one PR comment */}
+        {/* The summary comment, with the most important findings first */}
         <div className="flex flex-col">
           <CardHead>
             <h3>Mergelight</h3>
             <span className="ml-auto text-[13px] font-normal text-ink-4">
-              <span className="font-mono tabular-nums text-safe-ink">1</span> comment
+              <span className="font-mono tabular-nums text-safe-ink">1</span> summary
             </span>
           </CardHead>
 
@@ -179,11 +179,11 @@ export default function TriageFlow() {
               <div className="flex flex-1 flex-col px-4 pt-4 pb-3.5">
                 <Slot landed={done} bars={['64%']}>
                   <p className="text-[15px] font-medium text-ink">
-                    Fix 2 bugs, then it's <span className="text-safe-ink">safe to merge</span>.
+                    <span className="text-blocked-ink">Blocked</span> · Fix 2 bugs and decide on 1 risk.
                   </p>
                 </Slot>
 
-                <h4 className="mt-6 text-[13px] font-medium text-ink-3">Fix before merging</h4>
+                <h4 className="mt-6 text-[13px] font-medium text-ink-3">To fix</h4>
                 <div className="mt-2.5 space-y-3 border-l-2 pl-4 transition-colors duration-500" style={{ borderColor: bugs.length ? 'rgb(211 134 125 / 0.65)' : 'rgb(255 255 255 / 0.08)' }}>
                   {BUGS.map((f) => (
                     <Slot key={f.file} landed={bugs.includes(f)}>

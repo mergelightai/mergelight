@@ -1,4 +1,4 @@
-import { siClaude, siCursor, siGithub, siGithubactions, siModelcontextprotocol } from 'simple-icons';
+import { siClaude, siGooglegemini, siCursor, siGithub, siGithubactions, siModelcontextprotocol } from 'simple-icons';
 import LogoLoop from '../components/reactbits/LogoLoop';
 import { CODEX_PATH } from '../brandIcons';
 import { Caps } from '../ui';
@@ -8,6 +8,7 @@ type Tool = { name: string; path?: string; hex?: string; glyph?: string; evenodd
 const tools: Tool[] = [
   { name: 'Claude Code', path: siClaude.path, hex: '#D97757' },
   { name: 'Codex', path: CODEX_PATH, hex: '#d8d8d8', evenodd: true },
+  { name: 'Antigravity', path: siGooglegemini.path, hex: '#8fabf6' },
   { name: 'Cursor', path: siCursor.path, hex: '#d8d8d8' },
   { name: 'GitHub', path: siGithub.path, hex: '#d8d8d8' },
   { name: 'GitHub Actions', path: siGithubactions.path, hex: '#2088FF' },
@@ -37,7 +38,7 @@ export default function Works() {
   return (
     <section className="border-y border-line bg-panel py-10">
       <p className="mb-7 text-center">
-        <Caps>Works with the tools you already use</Caps>
+        <Caps className="text-ink-3">Works with your tools</Caps>
       </p>
       <LogoLoop
         logos={tools.map((t) => ({ node: <ToolMark t={t} />, title: t.name }))}

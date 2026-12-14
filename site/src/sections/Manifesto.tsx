@@ -1,13 +1,17 @@
 import { lazy, Suspense, useRef } from 'react';
 import { useInView } from 'motion/react';
+import mark from '../../../brand/mergelight-mark.svg';
 import ScrollReveal from '../components/reactbits/ScrollReveal';
 import GradientText from '../components/reactbits/GradientText';
 import StarBorder from '../components/reactbits/StarBorder';
 import { GITHUB, SETUP } from '../links';
 import { BUTTON, Container, GitHubIcon } from '../ui';
 
-const Scanner = lazy(() => import('../components/reactbits/Scanner'));
-const DitherVeil = lazy(() => import('../components/reactbits/DitherVeil'));
+// An old tab can outlive a deployment. Missing decorative chunks must never unmount the page.
+const Scanner = lazy(() => import('../components/reactbits/Scanner').catch(() => ({ default: () => <></> })));
+const DitherVeil = lazy(() => import('../components/reactbits/DitherVeil').catch(() => ({
+  default: () => <img src={mark} className="size-full" alt="" />,
+})));
 
 export default function Manifesto() {
   const section = useRef<HTMLElement>(null);
@@ -47,17 +51,17 @@ export default function Manifesto() {
             baseRotation={2}
             containerClassName="max-w-3xl text-4xl font-semibold leading-[1.12] tracking-[-0.03em] text-ink sm:text-6xl"
           >
-            Not every edge case deserves a table lock.
+            Try it on your next pull request.
           </ScrollReveal>
           <p className="mt-6 max-w-xl text-xl leading-relaxed text-ink-3">
-            Mergelight is the code reviewer that{' '}
+            Connect one repository and{' '}
             <GradientText colors={['#8fabf6', '#d8d8d8', '#8fbe9a', '#8fabf6']} animationSpeed={6} className="font-medium">
-              knows when to stop.
+              start reviewing for free.
             </GradientText>
           </p>
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
             <StarBorder as="a" href={SETUP} color="#ffffff" radius={8} backgroundColor="#8fabf6" textColor="#141e1e" className="h-11 px-5 py-0 text-[15px] highlight">
-              Get started
+              Start free
             </StarBorder>
             <a href={GITHUB} className={BUTTON.outline}>
               <GitHubIcon /> Star on GitHub

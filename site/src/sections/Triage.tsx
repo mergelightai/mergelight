@@ -2,8 +2,6 @@ import TriageFlow from './TriageFlow';
 import LoopChart from './LoopChart';
 import { Caps, CardHead, Container, FRAME, PANEL, Pill, SectionHead } from '../ui';
 
-const rules = ['Later rounds only check the fixes', 'Severity only goes down', 'Scope alarm when a PR balloons'];
-
 const body = `${PANEL} p-5 sm:p-7`;
 
 export default function Triage() {
@@ -11,43 +9,41 @@ export default function Triage() {
     <section id="triage" className="relative py-28 sm:py-36">
       <Container>
         <SectionHead
-          eyebrow="Reviews that know when to stop"
-          title="Every finding says whether it's worth fixing."
-          lead="Most AI reviewers are built to find more. Mergelight weighs each finding, posts what matters and drops the rest."
+          eyebrow="Inside a review"
+          title="See what needs a fix before you merge."
+          lead="Reviewers check permissions, data, payments and behavior in parallel. Workflow and dependency changes get an extra review pass. A checker tries to disprove each finding, removes duplicates and picks up to three for inline comments."
         />
 
         <TriageFlow />
 
-        <div className="mt-5 grid gap-5 lg:grid-cols-2">
+        <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
           <div className={`flex flex-col ${FRAME}`}>
             <CardHead>
-              Review rounds
-              <span className="ml-auto text-[13px] font-normal text-ink-4">Lines changed per round</span>
+              Follow-up reviews
+              <span className="ml-auto text-[13px] font-normal text-ink-3">Example</span>
             </CardHead>
             <div className={`flex-1 ${body}`}>
-              <h3 className="text-xl font-semibold tracking-[-0.02em] text-ink sm:text-2xl">Breaks the review loop.</h3>
+              <h3 className="text-xl font-semibold tracking-[-0.02em] text-ink sm:text-2xl">Spend less of your plan on rechecks.</h3>
               <p className="mt-3 leading-relaxed text-ink-3">
-                A reviewer flags something unlikely, the fix adds locks, the next round flags the locks. Mergelight converges instead.
+                The first review reads the whole pull request. Later pushes usually check just the files that changed, the code they affect and unresolved issues that could hold up the merge.
               </p>
               <div className="mt-6">
                 <LoopChart />
               </div>
               <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-ink-3">
-                <span className="flex items-center gap-2"><span className="h-0.5 w-5 rounded-full bg-gradient-to-r from-ink-4 to-blocked" /> Typical AI review</span>
+                <span className="flex items-center gap-2"><span className="h-0.5 w-5 rounded-full bg-gradient-to-r from-ink-4 to-blocked" /> Fixing every suggestion</span>
                 <span className="flex items-center gap-2"><span className="h-0.5 w-5 rounded-full bg-safe" /> Mergelight</span>
               </div>
-              <div className="mt-6 flex flex-wrap gap-2">
-                {rules.map((r) => (
-                  <Pill key={r}>{r}</Pill>
-                ))}
-              </div>
+              <p className="mt-6 text-sm leading-relaxed text-ink-3">
+                From round four, only likely problems, major bugs and major security issues can keep the review from going green.
+              </p>
             </div>
           </div>
 
           <div className={`flex flex-col ${FRAME}`}>
             <CardHead>
               One finding
-              <span className="ml-auto text-[13px] font-normal text-ink-3">How we weigh it</span>
+              <span className="ml-auto text-[13px] font-normal text-ink-3">Example verdict</span>
             </CardHead>
             <div className={`flex-1 ${body}`}>
               <h3 className="text-xl font-semibold tracking-[-0.02em] text-ink sm:text-2xl">Every note comes with a verdict.</h3>
@@ -55,10 +51,10 @@ export default function Triage() {
                 How it would actually happen, what breaks, and what the fix costs. Then a straight answer on whether to bother.
               </p>
               <article className="mt-6 overflow-hidden rounded-[10px] bg-shell hairline">
-                <header className="flex items-center gap-2.5 border-b border-line px-4 py-2.5 text-sm">
+                <header className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2.5 text-sm sm:px-4">
                   <img src="/logo.png" alt="" width={20} height={20} className="size-5 rounded-[5px]" />
                   <span className="font-medium text-ink">mergelight-ai</span>
-                  <span className="rounded-[5px] px-1.5 text-[11px] leading-[18px] text-ink-4 hairline">bot</span>
+                  <span className="rounded-[5px] max-[380px]:hidden px-1.5 text-[11px] leading-[18px] text-ink-4 hairline">bot</span>
                   <Pill className="ml-auto">Hardening</Pill>
                 </header>
                 <div className="p-4 sm:p-5">
@@ -79,7 +75,7 @@ export default function Triage() {
                   <div className="mt-6 border-l-2 border-safe/60 pl-4">
                     <Caps>Verdict</Caps>
                     <p className="mt-1 font-medium text-ink">
-                      The fix is bigger than the problem. <span className="text-safe-ink">Leave it.</span>
+                      A lock would cost more than the occasional retry. <span className="text-safe-ink">Leave it.</span>
                     </p>
                   </div>
                 </div>
@@ -87,6 +83,11 @@ export default function Triage() {
             </div>
           </div>
         </div>
+        <p className="mt-8 max-w-3xl leading-relaxed text-ink-3">
+          Reply with <span className="font-mono text-sm text-ink">@mergelight-ai</span> to request another review if you have push access.
+          Mergelight checks your explanation against the code, updates the same summary and explains any finding that still stands.{' '}
+          <a href="/docs/how-it-works/" className="text-action hover:underline">How reviews work</a>
+        </p>
       </Container>
     </section>
   );
