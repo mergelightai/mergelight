@@ -3,7 +3,7 @@ import { LegalPage, List, P, linkClass, mail, type Section } from '../legal/Lega
 
 // Every sentence here must stay true to the code. When a change touches what the token server,
 // the server, the Action or the pages send or keep, change this page in the same pull request.
-const UPDATED = 'November 28, 2026';
+const UPDATED = 'December 14, 2026';
 
 const SECTIONS: Section[] = [
   {
@@ -24,7 +24,7 @@ const SECTIONS: Section[] = [
         items={[
           'Your code, your diffs and your AI login never reach Mergelight.',
           'Reviews run in your own GitHub Actions runner, and talk to OpenAI, Anthropic or Google directly, under your own account.',
-          'This website has no analytics, no ads and no tracking.',
+          'This website uses Google Analytics to measure visits and page views. No ads.',
           'We only keep data for an organization that uses the Mergelight dashboard. The list of what we keep is below.',
           'We never sell data, and we never use it to train AI.',
         ]}
@@ -136,10 +136,10 @@ const SECTIONS: Section[] = [
             'GitHub hosts this website (GitHub Pages), the sign-in and the Mergelight apps, in the United States. GitHub can log visits to this website, under GitHub\'s own privacy statement.',
             'Like any host, Render can log the requests that reach our servers, under its own terms. We do not use those logs to track anyone.',
             'Paddle sells the paid plans, as our reseller. When an owner buys, the checkout sends Paddle the organization\'s GitHub name and id with the order, and Paddle collects the payment details itself, under its own privacy policy.',
-            'We use no other services for your data: no analytics, no error tracking and no ad networks. Fonts are served from this website.',
+            'Google Analytics measures visits and page views on this website, under Google\'s privacy policy. We use no other services for your data: no error tracking and no ad networks. Fonts are served from this website.',
           ]}
         />
-        <P>Data about people in the EU is sent to the United States. For that, we rely on the safeguards in GitHub's and Render's data protection terms.</P>
+        <P>Data about people in the EU is sent to the United States. For that, we rely on the safeguards in GitHub's, Render's and Google's data protection terms.</P>
       </>
     ),
   },

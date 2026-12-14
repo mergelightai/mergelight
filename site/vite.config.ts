@@ -1,15 +1,35 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { docsPlugin, writeDocs } from './docgen/build.ts';
 
 const root = decodeURIComponent(new URL('.', import.meta.url).pathname);
+const GA_MEASUREMENT_ID = 'G-CGF35P1FG0';
+
+const analyticsPlugin = (): Plugin => ({
+  name: 'mergelight-analytics',
+  apply: 'build',
+  transformIndexHtml() {
+    return [
+      {
+        tag: 'script',
+        attrs: { async: true, src: `https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}` },
+        injectTo: 'head',
+      },
+      {
+        tag: 'script',
+        children: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${GA_MEASUREMENT_ID}');`,
+        injectTo: 'head',
+      },
+    ];
+  },
+});
 
 export default defineConfig(async () => {
   // The docs pages are made from the Markdown files in docs/, one level up, before Vite builds them.
   const docs = await writeDocs(root);
   return {
-    plugins: [react(), tailwindcss(), docsPlugin(root)],
+    plugins: [react(), tailwindcss(), docsPlugin(root), analyticsPlugin()],
     resolve: { alias: { '@': `${root}src` } },
     // The setup page uses the real workflow files from examples/, and the docs pages the files in docs/, one level up.
     server: { fs: { allow: ['..'] } },
