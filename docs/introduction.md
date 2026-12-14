@@ -11,8 +11,8 @@ AI code review often comes with two problems.
 
 ## How it works
 
-- **It runs in your GitHub Actions,** GitHub's own place to run jobs for a repository. It uses your own Claude or ChatGPT login, or an API key.
-- **It looks, then checks.** One AI looks for problems. Then it, or a second AI if you connect both, tries to disprove each finding and drops the ones that don't hold up.
+- **It runs in your GitHub Actions,** GitHub's own place to run jobs for a repository. Use your Claude, ChatGPT or Google AI plan, or an API key from Anthropic, OpenAI or Google.
+- **It looks, then checks.** The reviewer checks each finding against the code and drops the ones it can disprove. You can connect another AI to do that check instead.
 - **It posts in three places:** one summary comment that stays up to date on every push, at most 3 inline comments for the findings a senior reviewer would hold the merge for, and a live check called **Mergelight** with a green, yellow or red light. A check is the status line GitHub shows in a pull request's merge box.
 - **Fixes happen in your own coding agent.** Mergelight's MCP server and skill let Claude Code, Codex, Cursor or Antigravity read the findings and fix them with your own tests. An MCP server is a small program your agent can call for data. See [Your coding agent](agents.md).
 
@@ -40,7 +40,7 @@ With the optional dashboard on, a run also sends the review's numbers and the fi
 
 ## Who it is for
 
-- Developers and teams on GitHub who already pay for Claude or ChatGPT.
+- Solo developers and teams on GitHub who already pay for Claude, ChatGPT or Google AI.
 - Teams that want a reviewer that knows when to stop, not one that adds rounds.
 - Developers who fix code with a coding agent: Claude Code, Codex, Cursor or Antigravity.
 - Teams that want their code and AI login to stay in their own CI.

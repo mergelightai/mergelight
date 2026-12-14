@@ -21,7 +21,7 @@ The review runs on your GitHub Actions runner, with your own AI login: a Claude,
 1. **It shows that it started.** A summary comment that says "Reviewing" and a check named **Mergelight** appear on the pull request.
 2. **It reads the change.** It checks out the pull request and its diff. Your team's rules and instruction files, such as `AGENTS.md`, come from the base branch, so a pull request can't change the rules of its own review.
 3. **Several AI reviewers look for problems.** They run side by side, one per area: who can see and do what, money and data, and whether the code does what the pull request says. A fourth looks at CI and supply chain when workflows, build files or dependencies change. One more pass reads the changed files that none of them mentioned, except tests and docs.
-4. **A checker tries to disprove each finding.** It reads each one in the code and drops the ones it can show can't happen. It merges duplicates, rates the rest, and picks at most 3 that a senior reviewer would hold the merge for. It also checks every finding from earlier reviews of this pull request again.
+4. **A checker tries to disprove each finding.** It reads each one in the code and drops the ones it can show can't happen. It merges duplicates, rates the rest, and picks at most 3 that a senior reviewer would hold the merge for. On later rounds it rechecks the findings that could still hold up the merge. See [Every push is a new round](#every-push-is-a-new-round).
 5. **It posts the result.** It updates the summary, adds inline comments, finishes the check, and approves the pull request or takes its approval back.
 
 When a pull request changes a workflow that runs Mergelight, the review checks each Mergelight version it runs against Mergelight's release tags. A version that isn't a release gets a finding: GitHub can run a commit from a fork of Mergelight's repository under Mergelight's name. A pull request that sets up or updates Mergelight runs the new version on itself, the way GitHub runs every workflow a pull request changes, and the review doesn't report that. When that pull request goes into another branch than your default branch, such as a release branch, comment reviews and scheduled jobs get the change only once it reaches your default branch: GitHub runs them from that branch only. The review doesn't report that either, and the pull request says it.
@@ -30,10 +30,10 @@ A review never reports style, naming, formatting, what a linter or type checker 
 
 ### Two AIs: one reviews, the other checks
 
-The reviewers and the checker can be different AIs: Claude (Claude Code) or Codex (OpenAI's coding agent, with a ChatGPT login or an OpenAI API key).
+Claude Code, Codex and Antigravity can each review or check findings. For example, Codex can review a pull request and Antigravity can check the findings.
 
-- `provider` sets who reviews. Left empty: Claude when the repository has only a Claude login, and Codex otherwise.
-- `verify-with` sets who checks. Left empty: when both AIs have a login, the one that doesn't review, so two AIs look at every finding. With one login, the reviewer checks its own findings.
+- `provider` sets who reviews. By default the Action uses Codex if connected, then Claude, then Antigravity. With no login, it starts setup for Codex.
+- `verify-with` sets who checks. By default the Action picks another connected AI, looking for Claude first, then Codex, then Antigravity. With one login, the reviewer checks its own findings.
 
 If the checker can't run, for example because it has no login yet or its plan hit its limit, the reviewer checks instead and the top of the summary says so. The last line of the summary names the AI that reviewed and the AI that checked. See [Two AIs](github-action.md#two-ais-one-reviews-the-other-checks) for how to connect the second login.
 

@@ -1,6 +1,6 @@
 # Get started
 
-Turn on Mergelight for one GitHub repository and see its first review on a real pull request. It all happens in your browser, on the setup page at [mergelight.dev/setup](https://mergelight.dev/setup/).
+Turn on Mergelight for one GitHub repository and see its first review on a real pull request. Start at [mergelight.dev/setup](https://mergelight.dev/setup/). If you connect a Google AI plan through Antigravity, the page also gives you one command to run on your computer.
 
 ## What you need
 

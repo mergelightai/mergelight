@@ -246,7 +246,7 @@ ${sections}
 /** The list of docs for AI tools, as llmstxt.org describes it: a title, a summary, then a link to each page's Markdown. */
 export function llmsTxt(docs: Doc[]): string {
   const lines = docs.map((d) => `- [${d.title}](${SITE}/docs/${d.slug}.md): ${d.description}`);
-  return `# Mergelight\n\n> Mergelight reviews every pull request with your own Claude or ChatGPT subscription, in your own GitHub Actions.\n\n## Docs\n\n${lines.join('\n')}\n`;
+  return `# Mergelight\n\n> Mergelight reviews GitHub pull requests in your own GitHub Actions with a Claude, ChatGPT or Google AI plan, or an API key.\n\n## Docs\n\n${lines.join('\n')}\n`;
 }
 
 /** XML sitemap covering the public landing, setup, legal and generated docs pages. */
