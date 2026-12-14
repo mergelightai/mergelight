@@ -136,7 +136,13 @@ ${markdownCopy ? `<link rel="alternate" type="text/markdown" href="${markdownCop
 <meta property="og:url" content="${SITE}${path}">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(description)}">
-<meta property="og:image" content="${SITE}/icon-192.png">
+<meta property="og:image" content="${SITE}/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${esc(title)}">
+<meta name="twitter:description" content="${esc(description)}">
+<meta name="twitter:image" content="${SITE}/og-image.png">
 <meta name="theme-color" content="#07060d">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
@@ -244,6 +250,13 @@ export function llmsTxt(docs: Doc[]): string {
   return `# Mergelight\n\n> Mergelight reviews every pull request with your own Claude or ChatGPT subscription, in your own GitHub Actions.\n\n## Docs\n\n${lines.join('\n')}\n`;
 }
 
+/** XML sitemap covering the public landing, setup, legal and generated docs pages. */
+export function sitemapXml(docs: Doc[]): string {
+  const paths = ['/', '/setup/', '/docs/', ...docs.map((d) => `/docs/${d.slug}/`), '/privacy/', '/terms/', '/refunds/'];
+  const urls = paths.map((p) => `  <url><loc>${SITE}${p}</loc></url>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
+}
+
 /**
  * Writes the overview and one page per doc to `<root>/docs/`, after removing what an earlier run wrote there, and
  * returns them as Vite's build inputs. `root` is the site's folder; the docs are read from the folder next to it.
@@ -283,6 +296,7 @@ export function docsPlugin(root: string): Plugin {
       const docs = await renderDocs(dir);
       for (const doc of docs) this.emitFile({ type: 'asset', fileName: `docs/${doc.slug}.md`, source: doc.raw });
       this.emitFile({ type: 'asset', fileName: 'llms.txt', source: llmsTxt(docs) });
+      this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemapXml(docs) });
     },
   };
 }
