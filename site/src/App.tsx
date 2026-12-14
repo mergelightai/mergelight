@@ -15,7 +15,7 @@ import Footer from './sections/Footer';
 
 export default function App() {
   return (
-    <ClickSpark sparkColor={['#3fe8b8', '#b89cff', '#f9a28c']} sparkSize={9} sparkRadius={20} sparkCount={9} duration={450}>
+    <ClickSpark sparkColor={['#8fabf6', '#d8d8d8', '#8fbe9a']} sparkSize={9} sparkRadius={20} sparkCount={9} duration={450}>
       <div className="relative min-h-screen overflow-x-clip">
         <Ambient />
         <Nav />

@@ -2,15 +2,16 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import { ArrowRight01Icon } from '@hugeicons/core-free-icons';
 import { AnimatePresence, motion, useInView, useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
-import { SURFACE, WELL } from '../ui';
+import { Caps, CardHead, FRAME, PANEL, Pill } from '../ui';
 
 type Kind = 'bug' | 'risk' | 'hardening' | 'noise';
 
-const VERDICT: Record<Kind, { label: string; tone: string }> = {
-  bug: { label: 'Bug', tone: 'text-bug' },
-  risk: { label: 'Risk', tone: 'text-risk' },
-  hardening: { label: 'Hardening', tone: 'text-lilac/80' },
-  noise: { label: 'Nitpick', tone: 'text-faint' },
+// The dashboard's lights: a bug blocks the merge, a risk needs a human, hardening is a plain tag, and a nitpick is only quiet text.
+const VERDICT: Record<Kind, { label: string; tone?: 'blocked' | 'human' | 'plain' }> = {
+  bug: { label: 'Bug', tone: 'blocked' },
+  risk: { label: 'Risk', tone: 'human' },
+  hardening: { label: 'Hardening', tone: 'plain' },
+  noise: { label: 'Nitpick' },
 };
 
 const FINDINGS: { file: string; text: string; kind: Kind }[] = [
@@ -28,15 +29,15 @@ const N = FINDINGS.length;
 const ease = [0.16, 1, 0.3, 1] as const;
 const BUGS = FINDINGS.filter((f) => f.kind === 'bug');
 const RISKS = FINDINGS.filter((f) => f.kind === 'risk');
-const SEGMENT: Record<Kind, string> = { bug: 'bg-bug', risk: 'bg-risk', hardening: 'bg-lilac/70', noise: 'bg-white/25' };
+const SEGMENT: Record<Kind, string> = { bug: 'bg-blocked', risk: 'bg-human', hardening: 'bg-ink-4', noise: 'bg-track-strong' };
 
 /** Placeholder lines that turn into the real text, so the comment keeps its shape while it is written. */
 function Slot({ landed, children, bars = ['78%', '5.5rem'] }: { landed: boolean; children: React.ReactNode; bars?: string[] }) {
   return (
     <div className="grid">
       <motion.div aria-hidden="true" className="col-start-1 row-start-1 pt-[5px]" animate={{ opacity: landed ? 0 : 1 }} transition={{ duration: 0.25 }}>
-        <div className="h-[11px] rounded-full bg-white/[0.07]" style={{ width: bars[0] }} />
-        {bars[1] && <div className="mt-[9px] h-[9px] rounded-full bg-white/[0.045]" style={{ width: bars[1] }} />}
+        <div className="h-[11px] rounded-full bg-track" style={{ width: bars[0] }} />
+        {bars[1] && <div className="mt-[9px] h-[9px] rounded-full bg-hover" style={{ width: bars[1] }} />}
       </motion.div>
       <motion.div
         className="col-start-1 row-start-1"
@@ -53,8 +54,8 @@ function Slot({ landed, children, bars = ['78%', '5.5rem'] }: { landed: boolean;
 function Finding({ text, file }: { text: string; file: string }) {
   return (
     <>
-      <p className="text-[14.5px] leading-snug text-fg">{text}</p>
-      <p className="mt-0.5 font-mono text-[11.5px] text-faint">{file}</p>
+      <p className="text-[14.5px] leading-snug text-ink">{text}</p>
+      <p className="mt-0.5 font-mono text-[11.5px] text-ink-4">{file}</p>
     </>
   );
 }
@@ -96,18 +97,18 @@ export default function TriageFlow() {
   const done = step >= N;
 
   return (
-    <div ref={ref} className={`mt-14 overflow-hidden ${SURFACE}`}>
-      <div className="grid lg:grid-cols-2">
+    <div ref={ref} className={`mt-14 ${FRAME}`}>
+      <div className="grid gap-1 lg:grid-cols-2">
         {/* What a typical reviewer posts */}
-        <div className="p-6 sm:p-8">
-          <div className="flex items-baseline justify-between gap-4">
-            <h3 className="text-[15px] font-medium text-muted">A typical AI reviewer</h3>
-            <p className="text-sm text-faint">
-              <span className="tabular-nums text-fg">{N}</span> comments
-            </p>
-          </div>
+        <div className="flex flex-col">
+          <CardHead>
+            A typical AI reviewer
+            <span className="ml-auto text-[13px] font-normal text-ink-4">
+              <span className="font-mono tabular-nums text-ink-2">{N}</span> comments
+            </span>
+          </CardHead>
 
-          <ol className="mt-5 space-y-2">
+          <ol className={`flex-1 overflow-hidden ${PANEL}`}>
             {FINDINGS.map((f, i) => {
               const weighed = i < step;
               const current = i === step && !done;
@@ -116,21 +117,17 @@ export default function TriageFlow() {
               return (
                 <li
                   key={f.file}
-                  className={`flex items-center gap-4 rounded-xl px-4 py-2.5 transition-[background-color,box-shadow] duration-300 ${
-                    current
-                      ? 'bg-white/[0.06] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.16)]'
-                      : 'bg-white/[0.025] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]'
-                  }`}
+                  className={`flex items-center gap-4 border-t border-line px-4 py-3 transition-colors duration-300 first:border-t-0 ${current ? 'bg-hover' : ''}`}
                 >
                   <div className={`min-w-0 flex-1 transition-opacity duration-500 ${dropped ? 'opacity-40' : ''}`}>
-                    <p className="text-[14.5px] leading-snug text-fg/90">{f.text}</p>
-                    <p className="mt-0.5 font-mono text-[11.5px] text-faint">{f.file}</p>
+                    <p className="text-[14.5px] leading-snug text-ink-2">{f.text}</p>
+                    <p className="mt-0.5 font-mono text-[11.5px] text-ink-4">{f.file}</p>
                   </div>
-                  <span className="w-20 shrink-0 text-right text-[13px] font-medium">
+                  <span className="flex w-24 shrink-0 justify-end">
                     <AnimatePresence>
                       {weighed && (
-                        <motion.span key="v" initial={{ opacity: 0, x: -4 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.3 }} className={v.tone}>
-                          {v.label}
+                        <motion.span key="v" initial={{ opacity: 0, x: -4 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.3 }}>
+                          {v.tone ? <Pill tone={v.tone}>{v.label}</Pill> : <span className="px-2 text-[12.5px] text-ink-4">{v.label}</span>}
                         </motion.span>
                       )}
                     </AnimatePresence>
@@ -142,81 +139,83 @@ export default function TriageFlow() {
         </div>
 
         {/* What Mergelight posts: one PR comment */}
-        <div className="flex flex-col border-t border-line p-6 sm:p-8 lg:border-l lg:border-t-0">
-          <div className="flex items-baseline justify-between gap-4">
-            <h3 className="text-[15px] font-medium text-fg">Mergelight</h3>
-            <p className="text-sm text-faint">
-              <span className="tabular-nums text-mint">1</span> comment
-            </p>
-          </div>
+        <div className="flex flex-col">
+          <CardHead>
+            Mergelight
+            <span className="ml-auto text-[13px] font-normal text-ink-4">
+              <span className="font-mono tabular-nums text-safe-ink">1</span> comment
+            </span>
+          </CardHead>
 
-          {/* One segment per finding, coloured by its verdict once weighed */}
-          <div className="mt-5" aria-live="polite">
-            <div className="flex gap-1">
-              {FINDINGS.map((f, i) => (
-                <div key={f.file} className="h-1 flex-1 overflow-hidden rounded-full bg-white/[0.07]">
-                  <motion.div
-                    className={`h-full origin-left rounded-full ${SEGMENT[f.kind]}`}
-                    initial={false}
-                    animate={{ scaleX: i < step ? 1 : 0 }}
-                    transition={{ duration: 0.4, ease }}
-                  />
-                </div>
-              ))}
-            </div>
-            <p className="mt-2.5 flex justify-between text-[13px] text-faint">
-              <span>{done ? 'All 8 weighed' : `Weighing ${Math.min(step + 1, N)} of ${N}`}</span>
-              <span className="tabular-nums">{bugs.length + risks.length} kept, {hardening + noise} held back</span>
-            </p>
-          </div>
-
-          <article className={`mt-5 flex flex-1 flex-col overflow-hidden ${WELL}`}>
-            <header className="flex items-center gap-2.5 border-b border-line bg-white/[0.02] px-5 py-3 text-sm">
-              <img src="/logo.png" alt="" width={22} height={22} className="size-[22px] rounded-md" />
-              <span className="font-medium text-fg">mergelight-ai</span>
-              <span className="rounded-full border border-line px-1.5 py-px text-[11px] text-faint">bot</span>
-              <span className="ml-auto text-[13px] text-faint">{done ? 'just now' : 'writing'}</span>
-            </header>
-
-            <div className="flex flex-1 flex-col px-5 pt-5 pb-4">
-              <Slot landed={done} bars={['64%']}>
-                <p className="text-[15px] font-medium text-fg">
-                  Fix 2 bugs, then it's <span className="text-mint">safe to merge</span>.
-                </p>
-              </Slot>
-
-              <h4 className="mt-6 text-[13px] font-medium text-muted">Fix before merging</h4>
-              <div className="mt-2.5 space-y-3 border-l-2 pl-4 transition-colors duration-500" style={{ borderColor: bugs.length ? 'rgb(255 107 122 / 0.6)' : 'rgb(255 255 255 / 0.08)' }}>
-                {BUGS.map((f) => (
-                  <Slot key={f.file} landed={bugs.includes(f)}>
-                    <Finding {...f} />
-                  </Slot>
+          <div className={`flex flex-1 flex-col p-4 sm:p-5 ${PANEL}`}>
+            {/* One segment per finding, coloured by its verdict once weighed */}
+            <div aria-live="polite">
+              <div className="flex gap-1">
+                {FINDINGS.map((f, i) => (
+                  <div key={f.file} className="h-[3px] flex-1 overflow-hidden rounded-full bg-track">
+                    <motion.div
+                      className={`h-full origin-left rounded-full ${SEGMENT[f.kind]}`}
+                      initial={false}
+                      animate={{ scaleX: i < step ? 1 : 0 }}
+                      transition={{ duration: 0.4, ease }}
+                    />
+                  </div>
                 ))}
               </div>
-
-              <h4 className="mt-6 text-[13px] font-medium text-muted">Your call</h4>
-              <div className="mt-2.5 border-l-2 pl-4 transition-colors duration-500" style={{ borderColor: risks.length ? 'rgb(245 196 81 / 0.6)' : 'rgb(255 255 255 / 0.08)' }}>
-                {RISKS.map((f) => (
-                  <Slot key={f.file} landed={risks.includes(f)} bars={['84%', '6rem']}>
-                    <Finding {...f} />
-                  </Slot>
-                ))}
-              </div>
-
-              <div className="mt-auto pt-6">
-                <div className="flex items-center gap-2 rounded-xl bg-white/[0.035] px-3 py-2.5 text-[14px] text-muted shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]">
-                  <HugeiconsIcon icon={ArrowRight01Icon} size={15} strokeWidth={1.8} className="text-faint" />
-                  <span>
-                    <Num value={hardening} /> hardening {hardening === 1 ? 'note' : 'notes'}
-                  </span>
-                  <span className="ml-auto text-[13px] text-faint">folded</span>
-                </div>
-                <p className="mt-2.5 px-3 text-[13px] text-faint">
-                  <Num value={noise} /> {noise === 1 ? 'nitpick' : 'nitpicks'} not posted
-                </p>
-              </div>
+              <p className="mt-2.5 flex justify-between gap-4">
+                <Caps>{done ? 'All 8 weighed' : `Weighing ${Math.min(step + 1, N)} of ${N}`}</Caps>
+                <Caps className="tabular-nums">{bugs.length + risks.length} kept · {hardening + noise} held back</Caps>
+              </p>
             </div>
-          </article>
+
+            <article className="mt-4 flex flex-1 flex-col overflow-hidden rounded-[10px] bg-shell hairline">
+              <header className="flex items-center gap-2.5 border-b border-line px-4 py-2.5 text-sm">
+                <img src="/logo.png" alt="" width={20} height={20} className="size-5 rounded-[5px]" />
+                <span className="font-medium text-ink">mergelight-ai</span>
+                <span className="rounded-[5px] px-1.5 text-[11px] leading-[18px] text-ink-4 hairline">bot</span>
+                <span className="ml-auto text-[13px] text-ink-4">{done ? 'just now' : 'writing'}</span>
+              </header>
+
+              <div className="flex flex-1 flex-col px-4 pt-4 pb-3.5">
+                <Slot landed={done} bars={['64%']}>
+                  <p className="text-[15px] font-medium text-ink">
+                    Fix 2 bugs, then it's <span className="text-safe-ink">safe to merge</span>.
+                  </p>
+                </Slot>
+
+                <h4 className="mt-6 text-[13px] font-medium text-ink-3">Fix before merging</h4>
+                <div className="mt-2.5 space-y-3 border-l-2 pl-4 transition-colors duration-500" style={{ borderColor: bugs.length ? 'rgb(211 134 125 / 0.65)' : 'rgb(255 255 255 / 0.08)' }}>
+                  {BUGS.map((f) => (
+                    <Slot key={f.file} landed={bugs.includes(f)}>
+                      <Finding {...f} />
+                    </Slot>
+                  ))}
+                </div>
+
+                <h4 className="mt-6 text-[13px] font-medium text-ink-3">Your call</h4>
+                <div className="mt-2.5 border-l-2 pl-4 transition-colors duration-500" style={{ borderColor: risks.length ? 'rgb(212 162 83 / 0.65)' : 'rgb(255 255 255 / 0.08)' }}>
+                  {RISKS.map((f) => (
+                    <Slot key={f.file} landed={risks.includes(f)} bars={['84%', '6rem']}>
+                      <Finding {...f} />
+                    </Slot>
+                  ))}
+                </div>
+
+                <div className="mt-auto pt-6">
+                  <div className="flex items-center gap-2 rounded-[8px] bg-strip px-3 py-2.5 text-[14px] text-ink-3 hairline">
+                    <HugeiconsIcon icon={ArrowRight01Icon} size={15} strokeWidth={1.8} className="text-ink-4" />
+                    <span>
+                      <Num value={hardening} /> hardening {hardening === 1 ? 'note' : 'notes'}
+                    </span>
+                    <span className="ml-auto text-[13px] text-ink-4">folded</span>
+                  </div>
+                  <p className="mt-2.5 px-3 text-[13px] text-ink-4">
+                    <Num value={noise} /> {noise === 1 ? 'nitpick' : 'nitpicks'} not posted
+                  </p>
+                </div>
+              </div>
+            </article>
+          </div>
         </div>
       </div>
     </div>

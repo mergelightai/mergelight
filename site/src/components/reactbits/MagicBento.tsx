@@ -122,23 +122,25 @@ interface CardState {
 type Spring = ['rx' | 'ry' | 'tx' | 'ty', 'vrx' | 'vry' | 'vtx' | 'vty'];
 
 const THEMES: Record<'dark' | 'light', Record<string, string | number>> = {
+  // Hairline, the dashboard's look: the shell grey with a hairline edge and no drop shadow, the darker panel as
+  // the well, and the dashboard's four text greys.
   dark: {
-    '--mb-surface': 'linear-gradient(180deg, #1a1820 0%, #121116 100%)',
-    '--mb-edge': 'rgba(255, 255, 255, 0.07)',
-    '--mb-highlight': 'rgba(255, 255, 255, 0.06)',
-    '--mb-shadow': '0 24px 48px -28px rgba(0, 0, 0, 0.85), 0 8px 18px -12px rgba(0, 0, 0, 0.6)',
-    '--mb-tile': 'linear-gradient(180deg, #3a3644 0%, #27242f 100%)',
+    '--mb-surface': '#222321',
+    '--mb-edge': 'rgba(255, 255, 255, 0.055)',
+    '--mb-highlight': 'rgba(255, 255, 255, 0)',
+    '--mb-shadow': '0 0 #0000',
+    '--mb-tile': '#282827',
     '--mb-tile-edge': 'rgba(255, 255, 255, 0.07)',
-    '--mb-tile-highlight': 'rgba(255, 255, 255, 0.12)',
-    '--mb-tile-shadow': '0 4px 10px -4px rgba(0, 0, 0, 0.7)',
-    '--mb-well': 'rgba(255, 255, 255, 0.03)',
-    '--mb-well-edge': 'rgba(255, 255, 255, 0.06)',
-    '--mb-ink': '#f4f4f5',
-    '--mb-muted': 'rgba(244, 244, 245, 0.6)',
-    '--mb-faint': 'rgba(244, 244, 245, 0.3)',
-    '--mb-line': 'rgba(244, 244, 245, 0.1)',
-    '--mb-secondary': '#a1a1aa',
-    '--mb-secondary-ink': '#121016',
+    '--mb-tile-highlight': 'rgba(255, 255, 255, 0)',
+    '--mb-tile-shadow': '0 0 #0000',
+    '--mb-well': '#1a1a1a',
+    '--mb-well-edge': 'rgba(255, 255, 255, 0.055)',
+    '--mb-ink': '#d8d8d8',
+    '--mb-muted': '#959593',
+    '--mb-faint': '#737372',
+    '--mb-line': 'rgba(255, 255, 255, 0.06)',
+    '--mb-secondary': '#959593',
+    '--mb-secondary-ink': '#1a1a1a',
     '--mb-cursor-stroke': 'rgba(18, 16, 22, 0.9)',
     '--mb-ring': 'rgba(18, 16, 22, 0.85)',
     '--mb-focus': 'rgba(244, 244, 245, 0.5)',
@@ -190,8 +192,9 @@ const RIM_CLASS =
   'pointer-events-none absolute inset-0 z-[3] rounded-[inherit] [box-shadow:inset_0_0_0_1px_var(--mb-edge),inset_0_1px_0_var(--mb-highlight)]';
 const BORDER_CLASS = 'pointer-events-none absolute inset-0 z-[4] box-border rounded-[inherit] p-px';
 const CONTENT_CLASS = 'relative z-[2] box-border flex min-h-0 flex-1 flex-col gap-4 p-[var(--mb-pad)]';
+// The card's label, as the dashboard's captions: small mono capitals.
 const HEADER_CLASS =
-  'flex min-w-0 items-center gap-2 text-[12px] leading-4 font-medium text-[color:var(--mb-muted)] [[data-image]_&]:text-[rgba(244,244,245,0.72)]';
+  'flex min-w-0 items-center gap-2 font-mono text-[11px] leading-4 uppercase tracking-[0.1em] text-[color:var(--mb-faint)] [[data-image]_&]:text-[rgba(244,244,245,0.72)]';
 const ICON_CLASS =
   'grid h-4 w-4 flex-none place-items-center text-[color:var(--mb-ink)] [[data-image]_&]:text-[#f4f4f5]';
 const LABEL_CLASS = 'overflow-hidden text-ellipsis whitespace-nowrap';

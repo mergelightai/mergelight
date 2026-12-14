@@ -56,8 +56,8 @@ const SECTIONS: Section[] = [
             'The token server checks the pass, asks GitHub for a short-lived token for that one repository, and sends it back to the run. It keeps nothing: it has no database and writes no files, its logs hold only the names of errors, and it does not read IP addresses.',
             'To keep your ChatGPT or Claude login fresh, the run saves it to your own repository secrets. An Antigravity login you save yourself, and the run doesn\'t save it back. For that, it first asks our token server for a short-lived token that can write your repository\'s secrets, with the same signed pass. A scheduled job in your repository does the same every few days. The login itself goes from your runner to GitHub, never to us.',
             'After you connect a ChatGPT login, the Action posts part of the account\'s email address on the pull request, so your team can see whose plan pays for reviews. That comment lives on GitHub, not with us.',
-            <>When your organization uses the dashboard, the Action's <code className="font-mono text-[0.92em] text-fg">server</code> input is set. Then each run also sends a pass that GitHub signs to our dashboard server, with the review's numbers and the findings your team declined (see <a href="#dashboard" className={linkClass}>The dashboard</a>).</>,
-            <>You can leave us out: set the Action's <code className="font-mono text-[0.92em] text-fg">token-server</code> and <code className="font-mono text-[0.92em] text-fg">server</code> inputs to empty in every Mergelight workflow in your repository, including the ones that refresh the login and approve pull requests. Reviews then post as github-actions[bot], and nothing at all reaches us.</>,
+            <>When your organization uses the dashboard, the Action's <code className="font-mono text-[0.92em] text-ink">server</code> input is set. Then each run also sends a pass that GitHub signs to our dashboard server, with the review's numbers and the findings your team declined (see <a href="#dashboard" className={linkClass}>The dashboard</a>).</>,
+            <>You can leave us out: set the Action's <code className="font-mono text-[0.92em] text-ink">token-server</code> and <code className="font-mono text-[0.92em] text-ink">server</code> inputs to empty in every Mergelight workflow in your repository, including the ones that refresh the login and approve pull requests. Reviews then post as github-actions[bot], and nothing at all reaches us.</>,
           ]}
         />
       </>
@@ -103,7 +103,7 @@ const SECTIONS: Section[] = [
           picked, and drafts of what you type into the dashboard's forms.
         </P>
         <P>
-          The dashboard sets one cookie, <code className="font-mono text-[0.92em] text-fg">sidebar_state</code>, which remembers for 7 days whether the
+          The dashboard sets one cookie, <code className="font-mono text-[0.92em] text-ink">sidebar_state</code>, which remembers for 7 days whether the
           menu is open. Profile pictures load from GitHub.
         </P>
       </>

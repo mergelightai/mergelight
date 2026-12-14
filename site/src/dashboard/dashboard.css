@@ -1,7 +1,8 @@
 /* The dashboard's own styles. shadcn's base (copied in as shadcn-tailwind.css), with the look of the
    reference picked on Nov 12 2026: quiet neutral greys with a faint warm tint, hairline borders
-   and one soft blue for actions: the Hairline look. The setup page uses it too, through
-   ../setup/setup.css. Kept apart from ../index.css, so the landing page keeps its own look. */
+   and one soft blue for actions: the Hairline look. Every page of the site uses it: the setup page
+   through ../setup/setup.css, and the landing page, the docs and the legal pages through ../index.css,
+   so the whole site looks like one product. */
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "./shadcn-tailwind.css";
@@ -33,6 +34,19 @@
   --color-human-ink: #e2b877;
   --color-blocked: #d3867d;
   --color-blocked-ink: #e59f95;
+  /* Edges, fills and states the setup page and the public pages use, with the dark values of the
+     Hairline skill. */
+  --color-action-hover: #a2b9f8;          /* the main button on hover */
+  --color-edge-strong: rgb(255 255 255 / 0.09); /* inputs, outline buttons */
+  --color-line: rgb(255 255 255 / 0.05);  /* dividers between rows and under headers */
+  --color-hover: rgb(255 255 255 / 0.05); /* hover on rows and ghost buttons */
+  --color-track: rgb(255 255 255 / 0.07); /* an empty step, a loading block */
+  --color-track-strong: rgb(255 255 255 / 0.14); /* a step not reached yet */
+}
+
+/* The main button's faint top highlight, as on the dashboard's button. */
+@utility highlight {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28);
 }
 
 @theme inline {

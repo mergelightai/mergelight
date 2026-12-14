@@ -1,6 +1,8 @@
 import { useEffect, type ReactNode } from 'react';
 import { animate, motion, useMotionValue, useReducedMotion, useTransform } from 'motion/react';
 import type { SimpleIcon } from 'simple-icons';
+import { LIGHTS } from './dashboard/format';
+import { cn } from './lib/utils';
 
 export const usd = (n: number, cents = false) =>
   '$' + n.toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
@@ -30,11 +32,46 @@ export function BrandIcon({ icon, color, className = 'size-5' }: { icon: SimpleI
   );
 }
 
-/** The MagicBento dark card: surface gradient, hairline edge, top highlight and drop shadow. */
-export const SURFACE =
-  'rounded-[22px] bg-[linear-gradient(180deg,#1a1820_0%,#121116_100%)] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07),inset_0_1px_0_rgb(255_255_255/0.06),0_24px_48px_-28px_rgb(0_0_0/0.85),0_8px_18px_-12px_rgb(0_0_0/0.6)]';
-/** A recessed panel inside a SURFACE card, like the bento's wells. */
-export const WELL = 'rounded-2xl bg-white/[0.03] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]';
+// The landing page's parts in Hairline, the dashboard's look (see src/dashboard/dashboard.css), so the
+// page and the app read as one product. Colours are the dashboard's tokens only.
+
+/** The dashboard's card: a strip-grey frame with a header line, holding a darker panel. */
+export const FRAME = 'rounded-[14px] bg-strip p-1 hairline';
+/** The darker panel inside a FRAME, holding the rows. */
+export const PANEL = 'rounded-[10px] bg-panel hairline';
+/** A surface on its own, one step up from the page: a window, a price card. */
+export const RAISED = 'rounded-[14px] bg-shell hairline';
+
+/** The line at the top of a FRAME: a title, and quiet notes or a count at the right. */
+export function CardHead({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <div className={cn('flex min-h-10 items-center gap-2 px-3 py-1.5 text-[14px] font-medium text-ink', className)}>{children}</div>;
+}
+
+/** Captions of numbers and sections, in small mono capitals, as on the dashboard's stat cards. */
+export function Caps({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <span className={cn('font-mono text-[11px] uppercase tracking-[0.1em] text-ink-4', className)}>{children}</span>;
+}
+
+/** The dashboard's buttons, one size up for a landing page: the soft blue main button, and the outline one. */
+export const BUTTON = {
+  primary:
+    'inline-flex h-11 items-center justify-center gap-2 rounded-[8px] bg-action px-5 text-[15px] font-medium text-action-ink highlight transition-colors hover:bg-action-hover',
+  outline:
+    'inline-flex h-11 items-center justify-center gap-2 rounded-[8px] bg-panel px-5 text-[15px] font-medium text-ink shadow-[inset_0_0_0_1px_var(--color-edge-strong)] transition-colors hover:bg-strip',
+};
+
+/** The dashboard's pills: the three lights of a review, a plain tag, and the action colour for Mergelight's own pick. */
+export const PILL = {
+  safe: LIGHTS.green.pill,
+  human: LIGHTS.yellow.pill,
+  blocked: LIGHTS.red.pill,
+  plain: 'bg-shell text-ink-2 hairline',
+  action: 'bg-action/[0.12] text-action shadow-[inset_0_0_0_1px_rgb(143_171_246/0.3)]',
+};
+
+export function Pill({ tone = 'plain', className = '', children }: { tone?: keyof typeof PILL; className?: string; children: ReactNode }) {
+  return <span className={cn('inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[12.5px]', PILL[tone], className)}>{children}</span>;
+}
 
 export function Container({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <div className={`mx-auto w-full max-w-6xl px-5 sm:px-8 ${className}`}>{children}</div>;
@@ -43,9 +80,9 @@ export function Container({ children, className = '' }: { children: ReactNode; c
 export function SectionHead({ eyebrow, title, lead, center = false }: { eyebrow: string; title: ReactNode; lead?: ReactNode; center?: boolean }) {
   return (
     <div className={center ? 'mx-auto max-w-2xl text-center' : 'max-w-2xl'}>
-      <p className="text-sm font-medium text-mint">{eyebrow}</p>
-      <h2 className="mt-3 text-3xl font-semibold tracking-[-0.03em] text-fg sm:text-[2.75rem] sm:leading-[1.08]">{title}</h2>
-      {lead && <p className="mt-5 text-lg leading-relaxed text-muted">{lead}</p>}
+      <Caps className="text-ink-3">{eyebrow}</Caps>
+      <h2 className="mt-4 text-3xl font-semibold tracking-[-0.028em] text-ink sm:text-[2.75rem] sm:leading-[1.08]">{title}</h2>
+      {lead && <p className="mt-5 text-lg leading-relaxed text-ink-3">{lead}</p>}
     </div>
   );
 }

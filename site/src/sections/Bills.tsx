@@ -14,7 +14,7 @@ import {
   MERGELIGHT_PER_DEV,
   REVIEW_BILLS,
 } from '../bills';
-import { BrandIcon, Container, Ticker, usd } from '../ui';
+import { BrandIcon, Caps, Container, Ticker, usd } from '../ui';
 
 type Line = [label: string, amount: string];
 
@@ -44,15 +44,15 @@ function Receipt({
 
   return (
     <div ref={ref}>
-      <div aria-hidden="true" className={`relative h-1.5 rounded-full ${winner ? 'bg-mint/40' : 'bg-white/10'}`} />
+      <div aria-hidden="true" className={`relative h-1.5 rounded-full ${winner ? 'bg-safe/45' : 'bg-well'}`} />
       <div className="-mt-0.5 overflow-hidden px-2">
         <motion.div
           initial={reduce ? false : { y: '-101%' }}
           animate={seen ? { y: 0 } : undefined}
           transition={{ duration: 1.05, delay, ease: [0.22, 1, 0.36, 1] }}
-          className={`receipt-edge px-5 pb-9 pt-6 sm:px-6 ${winner ? 'bg-[linear-gradient(180deg,#123029_0%,#0f1d1c_100%)]' : 'bg-[linear-gradient(180deg,#1c1a23_0%,#15141a_100%)]'}`}
+          className={`receipt-edge px-5 pb-9 pt-6 sm:px-6 ${winner ? 'bg-[linear-gradient(180deg,color-mix(in_oklab,var(--color-safe)_14%,var(--color-shell))_0%,var(--color-shell)_100%)]' : 'bg-shell'}`}
         >
-          <p className="flex items-center gap-2 text-[15px] font-medium text-fg">
+          <p className="flex items-center gap-2 text-[15px] font-medium text-ink">
             {icon}
             {name}
           </p>
@@ -60,19 +60,19 @@ function Receipt({
           <dl className="mt-6 space-y-2.5 font-mono text-[13px]">
             {lines.map(([label, amount]) => (
               <div key={label} className="flex items-baseline justify-between gap-4">
-                <dt className="text-muted">{label}</dt>
-                <dd className="tabular-nums text-fg/85">{amount}</dd>
+                <dt className="text-ink-3">{label}</dt>
+                <dd className="tabular-nums text-ink-2">{amount}</dd>
               </div>
             ))}
           </dl>
 
-          <div className="mt-6 border-t border-dashed border-white/15 pt-5">
-            <p className="text-[13px] text-muted">{totalLabel}</p>
+          <div className="mt-6 border-t border-dashed border-track-strong pt-5">
+            <Caps>{totalLabel}</Caps>
             <p
               className={
                 winner
-                  ? 'mt-1 text-7xl font-semibold tracking-tighter text-mint sm:text-8xl'
-                  : 'mt-1 text-[2.1rem] font-semibold leading-tight tracking-tight text-peach'
+                  ? 'mt-1 text-7xl font-semibold tracking-tighter text-safe-ink sm:text-8xl'
+                  : 'mt-1 text-[2.1rem] font-semibold leading-tight tracking-tight text-blocked-ink'
               }
             >
               <Ticker from={0} to={total} start={seen} cents={cents} delay={delay + 0.55} duration={1.6} />
@@ -90,10 +90,10 @@ function Together() {
 
   return (
     <div ref={ref} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-2 sm:col-span-2">
-      <p className="text-[15px] text-muted">
+      <p className="text-[15px] text-ink-3">
         Together, for {DEVELOPERS} developers, in 1 month
       </p>
-      <p className="text-4xl font-semibold tracking-tight text-peach sm:text-5xl">
+      <p className="text-4xl font-semibold tracking-tight text-blocked-ink sm:text-5xl">
         <Ticker from={0} to={REVIEW_BILLS} start={seen} cents delay={0.8} duration={2} />
       </p>
     </div>
@@ -102,13 +102,13 @@ function Together() {
 
 export default function Bills() {
   return (
-    <section id="bills" className="relative border-t border-line/70 py-24 sm:py-32">
+    <section id="bills" className="relative border-t border-line py-24 sm:py-32">
       <Container>
         <div className="max-w-2xl">
-          <h2 className="text-3xl font-semibold tracking-[-0.03em] text-fg sm:text-[2.75rem] sm:leading-[1.08]">
+          <h2 className="text-3xl font-semibold tracking-[-0.028em] text-ink sm:text-[2.75rem] sm:leading-[1.08]">
             We got these bills. So we built Mergelight.
           </h2>
-          <p className="mt-5 text-lg leading-relaxed text-muted">
+          <p className="mt-5 text-lg leading-relaxed text-ink-3">
             Copilot is listed at {usd(COPILOT_LIST)} a seat. It billed us {usd(COPILOT_BILL, true)}.
           </p>
         </div>
@@ -129,7 +129,7 @@ export default function Bills() {
           />
 
           <Receipt
-            icon={<BrandIcon icon={siGithubcopilot} color="#9b98b0" className="size-[18px]" />}
+            icon={<BrandIcon icon={siGithubcopilot} color="#959593" className="size-[18px]" />}
             name="GitHub Copilot"
             lines={[
               ['Listed price', usd(COPILOT_LIST, true)],
@@ -159,7 +159,7 @@ export default function Bills() {
               total={MERGELIGHT_BILL}
               delay={0.6}
             />
-            <p className="mt-4 px-2 text-[12.5px] leading-relaxed text-muted">
+            <p className="mt-4 px-2 text-[12.5px] leading-relaxed text-ink-4">
               Light price, before tax. Also uses your own AI plan's allowance, and about {usd(ACTIONS_ESTIMATE)} of GitHub Actions minutes at this volume (our estimate).
             </p>
           </div>

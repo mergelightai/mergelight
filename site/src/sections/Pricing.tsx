@@ -3,7 +3,7 @@ import CountUp from '../components/reactbits/CountUp';
 import PixelCard from '../components/reactbits/PixelCard';
 import { LIGHT_PER_DEV, PRO_PER_DEV } from '../bills';
 import { DASHBOARD, GITHUB } from '../links';
-import { Check, Container, GitHubIcon, SectionHead } from '../ui';
+import { BUTTON, Check, Container, GitHubIcon, Pill, SectionHead } from '../ui';
 
 type Item = { text: string; soon?: boolean };
 
@@ -33,11 +33,11 @@ function List({ items }: { items: Item[] }) {
   return (
     <ul className="mt-8 space-y-3.5 text-[15px]">
       {items.map(({ text, soon }) => (
-        <li key={text} className="flex items-start gap-3 text-muted">
-          <Check className={`mt-0.5 size-4 shrink-0 ${soon ? 'text-faint' : 'text-mint'}`} />
+        <li key={text} className="flex items-start gap-3 text-ink-3">
+          <Check className={`mt-0.5 size-4 shrink-0 ${soon ? 'text-ink-4' : 'text-safe'}`} />
           <span>
             {text}
-            {soon && <span className="ml-2 rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-faint">Soon</span>}
+            {soon && <Pill className="ml-2 h-5 px-1.5 align-[1px] text-[11px] text-ink-4">Soon</Pill>}
           </span>
         </li>
       ))}
@@ -45,10 +45,8 @@ function List({ items }: { items: Item[] }) {
   );
 }
 
-const outline =
-  'inline-flex w-full items-center justify-center gap-2 rounded-full border border-line px-5 py-3 text-[15px] font-medium transition-colors hover:border-white/25 hover:bg-white/[0.04]';
-const filled =
-  'inline-flex w-full items-center justify-center rounded-full bg-fg px-5 py-3 text-[15px] font-medium text-ink transition-colors hover:bg-white';
+const outline = `${BUTTON.outline} w-full`;
+const filled = `${BUTTON.primary} w-full`;
 
 function Plan({
   name,
@@ -82,19 +80,19 @@ function Plan({
       glowColor={glowColor}
       glow={featured ? 0.18 : 0.15}
       opacity={0.42}
-      radius={20}
+      radius={14}
       noFocus
-      className={`h-full w-full ${featured ? 'shadow-[0_30px_80px_-40px_rgb(63_232_184/0.45)] ring-1 ring-mint/30' : ''}`}
+      className={`h-full w-full ${featured ? 'shadow-[0_0_0_1px_rgb(143_171_246/0.45),0_30px_80px_-40px_rgb(143_171_246/0.5)]' : ''}`}
     >
       <div className="flex h-full flex-col p-8">
         <div className="flex items-center justify-between gap-3">
-          <p className="text-lg font-semibold">{name}</p>
-          {badge && <span className="rounded-full bg-mint/10 px-2.5 py-1 text-xs font-medium text-mint">{badge}</span>}
+          <p className="text-lg font-semibold text-ink">{name}</p>
+          {badge && <Pill tone="action">{badge}</Pill>}
         </div>
-        <p className="mt-1 text-sm text-muted">{tagline}</p>
+        <p className="mt-1 text-sm text-ink-3">{tagline}</p>
         <p className="mt-7 flex items-baseline gap-2">
-          <span className="text-5xl font-semibold tracking-tight">{price}</span>
-          <span className="text-muted">{unit}</span>
+          <span className="text-5xl font-semibold tracking-tight text-ink">{price}</span>
+          <span className="text-ink-4">{unit}</span>
         </p>
         <List items={items} />
         <div className="mt-auto pt-10">{cta}</div>
@@ -105,8 +103,8 @@ function Plan({
 
 export default function Pricing() {
   return (
-    <section id="pricing" className="relative border-t border-line/70 py-28 sm:py-36">
-      <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(45%_45%_at_70%_60%,rgb(63_232_184/0.06),transparent)]" />
+    <section id="pricing" className="relative border-t border-line py-28 sm:py-36">
+      <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(45%_45%_at_50%_60%,rgb(143_171_246/0.05),transparent)]" />
       <Container>
         <SectionHead
           center
@@ -122,8 +120,8 @@ export default function Pricing() {
             price="$0"
             unit="forever"
             items={free}
-            colors={['#1f2a30', '#2c3a42', '#46565f']}
-            glowColor="#c9d4da"
+            colors={['#2a2b29', '#383937', '#4d4e4c']}
+            glowColor="#b0b1b0"
             cta={
               <a href={GITHUB} className={outline}>
                 <GitHubIcon /> Star on GitHub
@@ -142,8 +140,8 @@ export default function Pricing() {
             badge="Free for public repos"
             items={light}
             featured
-            colors={['#134236', '#1d6a56', '#2a9a7a']}
-            glowColor="#3fe8b8"
+            colors={['#26345c', '#3a4f8a', '#6d89f3']}
+            glowColor="#8fabf6"
             cta={
               <a href={`${DASHBOARD}?plan=light`} className={filled}>
                 Get Light
@@ -160,8 +158,8 @@ export default function Pricing() {
             }
             unit="per developer / month, plus tax"
             items={pro}
-            colors={['#2e2850', '#41387c', '#6a5bb5']}
-            glowColor="#b89cff"
+            colors={['#30312f', '#454644', '#6a6b69']}
+            glowColor="#d8d8d8"
             cta={
               <a href={`${DASHBOARD}?plan=pro`} className={outline}>
                 Get Pro

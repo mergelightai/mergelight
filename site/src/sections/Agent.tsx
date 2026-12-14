@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import TextType from '../components/reactbits/TextType';
 import SpotlightCard from '../components/reactbits/SpotlightCard';
-import { Check, Container, SectionHead } from '../ui';
+import { CardHead, Check, Container, FRAME, PANEL, SectionHead } from '../ui';
 
 const COMMAND = 'npx @mergelight/cli init';
 
@@ -35,8 +35,7 @@ export default function Agent() {
     return () => { io.disconnect(); if (t) clearTimeout(t); };
   }, []);
   return (
-    <section id="agent" className="relative py-28 sm:py-36">
-      <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(50%_40%_at_20%_50%,rgb(184_156_255/0.07),transparent)]" />
+    <section id="agent" className="relative border-t border-line py-28 sm:py-36">
       <Container>
         <SectionHead
           eyebrow="Fixes happen where you work"
@@ -45,16 +44,16 @@ export default function Agent() {
         />
 
         <div className="mt-14 grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
-          <div ref={term} className="overflow-hidden rounded-2xl border border-line bg-[#0a0912] shadow-[0_30px_80px_-40px_rgb(0_0_0/0.8)]">
-            <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-              <span className="size-2.5 rounded-full bg-white/15" />
-              <span className="size-2.5 rounded-full bg-white/15" />
-              <span className="size-2.5 rounded-full bg-white/15" />
-              <span className="ml-3 font-mono text-xs text-faint">~/your-repo</span>
-            </div>
-            <div className="min-h-[260px] p-5 font-mono text-[13.5px] leading-7 sm:p-6 sm:text-sm">
+          <div ref={term} className={`flex flex-col ${FRAME}`}>
+            <CardHead>
+              <span className="size-2.5 rounded-full bg-track-strong" />
+              <span className="size-2.5 rounded-full bg-track-strong" />
+              <span className="size-2.5 rounded-full bg-track-strong" />
+              <span className="ml-2 font-mono text-xs font-normal text-ink-4">~/your-repo</span>
+            </CardHead>
+            <div className={`min-h-[260px] flex-1 p-5 font-mono text-[13.5px] leading-7 sm:p-6 sm:text-sm ${PANEL}`}>
               <div className="flex gap-2">
-                <span className="text-mint">$</span>
+                <span className="text-ink-4">$</span>
                 <TextType
                   text={COMMAND}
                   typingSpeed={60}
@@ -63,33 +62,33 @@ export default function Agent() {
                   startOnVisible
                   showCursor={!typed}
                   cursorCharacter="▍"
-                  cursorClassName="text-lilac"
-                  className="text-fg"
+                  cursorClassName="text-action"
+                  className="text-ink"
                 />
               </div>
               <div className={`mt-3 space-y-1 transition-opacity duration-700 ${typed ? 'opacity-100' : 'opacity-0'}`}>
                 {output.map((line, i) => (
-                  <p key={line} className="flex items-center gap-2 text-muted" style={{ transitionDelay: `${i * 120}ms` }}>
-                    <Check className="size-4 text-mint" /> {line}
+                  <p key={line} className="flex items-center gap-2 text-ink-3" style={{ transitionDelay: `${i * 120}ms` }}>
+                    <Check className="size-4 text-safe" /> {line}
                   </p>
                 ))}
-                <p className="pt-3 text-faint">Now ask your agent: "Handle the Mergelight findings on this PR."</p>
+                <p className="pt-3 text-ink-4">Now ask your agent: "Handle the Mergelight findings on this PR."</p>
               </div>
             </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
             {tools.map(([name, desc]) => (
-              <SpotlightCard key={name} spotlightColor="rgba(63, 232, 184, 0.14)" className="border border-line !bg-panel !p-6">
-                <p className="font-mono text-sm text-lilac">{name}</p>
-                <p className="mt-2.5 text-[15px] leading-relaxed text-muted">{desc}</p>
+              <SpotlightCard key={name} spotlightColor="rgba(143, 171, 246, 0.14)" className="rounded-[14px] p-6">
+                <p className="font-mono text-[13px] text-ink">{name}</p>
+                <p className="mt-2.5 text-[15px] leading-relaxed text-ink-3">{desc}</p>
               </SpotlightCard>
             ))}
           </div>
         </div>
 
-        <p className="mt-10 max-w-3xl text-lg leading-relaxed text-muted">
-          The skill teaches your agent the routine: <span className="text-fg">fix what is worth fixing, ask you about what is your call, leave hardening alone,</span> and never grow the PR beyond what it set out to do.
+        <p className="mt-10 max-w-3xl text-lg leading-relaxed text-ink-3">
+          The skill teaches your agent the routine: <span className="text-ink">fix what is worth fixing, ask you about what is your call, leave hardening alone,</span> and never grow the PR beyond what it set out to do.
         </p>
       </Container>
     </section>

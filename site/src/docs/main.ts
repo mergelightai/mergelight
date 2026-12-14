@@ -85,14 +85,14 @@ function note(text: string) {
   if (!list) return;
   list.replaceChildren();
   const p = document.createElement('p');
-  p.className = 'px-3 py-6 text-center text-sm text-faint';
+  p.className = 'px-3 py-6 text-center text-sm text-ink-4';
   p.textContent = text;
   list.append(p);
 }
 
 function skeleton() {
   if (!list) return;
-  list.innerHTML = Array.from({ length: 3 }, () => '<div class="m-1 h-14 animate-pulse rounded-xl bg-white/[0.04]"></div>').join('');
+  list.innerHTML = Array.from({ length: 3 }, () => '<div class="m-1 h-14 animate-pulse rounded-[10px] bg-track"></div>').join('');
 }
 
 function select(option: Element | null) {
@@ -132,12 +132,12 @@ async function search(query: string) {
       a.href = section?.url ?? page.url;
       a.setAttribute('role', 'option');
       a.setAttribute('aria-selected', 'false');
-      a.className = 'block rounded-xl px-3 py-2.5 aria-selected:bg-white/[0.06]';
+      a.className = 'block rounded-[10px] px-3 py-2.5 aria-selected:bg-hover';
       const title = document.createElement('span');
-      title.className = 'block text-sm font-medium text-fg';
+      title.className = 'block text-sm font-medium text-ink';
       title.textContent = section ? `${page.meta.title ?? ''} · ${section.title}` : (page.meta.title ?? page.url);
       const excerpt = document.createElement('span');
-      excerpt.className = 'mt-0.5 block text-[13px] leading-snug text-faint [&_mark]:bg-transparent [&_mark]:text-lilac';
+      excerpt.className = 'mt-0.5 block text-[13px] leading-snug text-ink-4 [&_mark]:bg-transparent [&_mark]:text-action';
       // Pagefind escapes the page's text and only adds <mark> around the words that matched.
       excerpt.innerHTML = section?.excerpt ?? page.excerpt;
       a.append(title, excerpt);
