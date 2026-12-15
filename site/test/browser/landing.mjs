@@ -44,17 +44,21 @@ try {
   assert.match(copy, /\$1,153\.86 × 12 months/);
   assert.match(await total(), /\$13,846\.32 less per year/);
   assert.match(await figures(), /\$1,163\.86.*\$443\.00.*\$720\.86.*Mergelight Light.*\$10\/mo/);
-  await page.click('#bills [aria-haspopup="dialog"]');
-  const dialog = await page.waitForSelector('[role=dialog]', { visible: true });
-  const charges = await dialog.evaluate(el => el.innerText);
+  async function readBillDetails() {
+    await page.click('#bills [aria-haspopup="dialog"]');
+    const dialog = await page.waitForSelector('[role=dialog]', { visible: true });
+    const text = await dialog.evaluate(el => el.innerText);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[role=dialog]', { hidden: true });
+    return text;
+  }
+  const charges = await readBillDetails();
   assert.match(charges, /Nov 5 to Dec 5, 2026/);
   assert.match(charges, /Cursor rule.*review after each push/);
   assert.doesNotMatch(charges, /GitHub Actions|7,000 minutes|\$42|2 seats/);
   assert.match(charges, /Oct 5 to Nov 5, 2026 · 1,292 units × \$0\.25/);
   assert.match(charges, /Oct 1 to 31, 2026/);
   assert.match(charges, /\$1,163\.86/);
-  await page.keyboard.press('Escape');
-  await page.waitForSelector('[role=dialog]', { hidden: true });
   const toggle = () => page.click('#bills button[aria-expanded]:not([aria-haspopup])');
   await toggle();
   const count = await page.waitForSelector('#bills input[inputmode=numeric]', { visible: true });
@@ -78,6 +82,10 @@ try {
   assert.match(await total(), /\$20,280 less per year/);
   assert.match(await figures(), /Your monthly spend/);
   assert.doesNotMatch(await figures(), /CodeRabbit|Copilot usage|November/);
+  const details = await readBillDetails();
+  assert.match(details, /Monthly difference × 12/);
+  assert.match(details, /exclude any Copilot charges you’ll keep/);
+  assert.match(await total(), /\$20,280 less per year/);
   await developers.evaluate(el => el.select());
   await page.keyboard.type('170');
   assert.match(await total(), /Same yearly cost/);

@@ -95,7 +95,7 @@ function BillDetails() {
         </p>
         <div className="border-t border-edge-strong pt-4 leading-relaxed text-ink-2">
           <h3 className="mb-1.5 font-medium text-ink">How it’s calculated</h3>
-          The comparison covers 12 months at these rates with the same AI plan. Prices exclude tax and third-party fees.
+          Monthly difference × 12, before tax and third-party fees. In <strong className="font-medium text-ink">Edit costs</strong>, exclude any Copilot charges you’ll keep.
         </div>
       </DialogContent>
     </Dialog>
