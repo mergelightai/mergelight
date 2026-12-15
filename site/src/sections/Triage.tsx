@@ -1,22 +1,16 @@
 import TriageFlow from './TriageFlow';
 import LoopChart from './LoopChart';
-import { Caps, CardHead, Container, FRAME, PANEL, Pill, SectionHead } from '../ui';
+import { Caps, CardHead, Container, FRAME, PANEL, Pill } from '../ui';
 
 const body = `${PANEL} p-5 sm:p-7`;
 
 export default function Triage() {
   return (
-    <section id="triage" className="relative py-28 sm:py-36">
+    <section id="triage" className="relative pt-16 pb-24 sm:pt-24 sm:pb-32">
       <Container>
-        <SectionHead
-          eyebrow="Inside a review"
-          title="See what needs a fix before you merge."
-          lead="Reviewers check permissions, data, payments and behavior in parallel. Workflow and dependency changes get an extra review pass. A checker tries to disprove each finding, removes duplicates and picks up to three for inline comments."
-        />
-
         <TriageFlow />
 
-        <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <div className="mt-14 grid grid-cols-1 gap-5 lg:grid-cols-2">
           <div className={`flex flex-col ${FRAME}`}>
             <CardHead>
               Follow-up reviews
@@ -83,11 +77,6 @@ export default function Triage() {
             </div>
           </div>
         </div>
-        <p className="mt-8 max-w-3xl leading-relaxed text-ink-3">
-          If you have push access, mention <span className="font-mono text-sm text-ink">@mergelight-ai</span> in a new top-level comment on the pull request to start another review.
-          Mergelight checks your explanation against the code, updates the same summary and explains any finding that still stands.{' '}
-          <a href="/docs/how-it-works/#answer-in-a-comment" className="text-action hover:underline">How to answer a finding</a>
-        </p>
       </Container>
     </section>
   );

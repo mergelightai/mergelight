@@ -1,0 +1,402 @@
+.grid {
+  container: features / inline-size;
+}
+
+.feature {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  position: relative;
+  container-type: inline-size;
+}
+
+.arrow {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 17px;
+  height: 17px;
+  color: var(--color-ink-4);
+}
+
+.copy {
+  padding: 0 clamp(18px, 8cqw, 28px) clamp(20px, 8cqw, 27px);
+}
+
+.copy h3 {
+  font-size: clamp(18px, 7cqw, 22px);
+  font-weight: 550;
+  line-height: 1.18;
+  letter-spacing: -0.035em;
+}
+
+.copy p {
+  margin-top: 7px;
+  font-size: clamp(14px, 5cqw, 15px);
+  line-height: 1.47;
+  letter-spacing: -0.012em;
+  color: var(--color-ink-2);
+  text-wrap: pretty;
+}
+
+.feature[data-layout='memory'] h3 {
+  font-size: clamp(26px, 6cqw, 34px);
+  letter-spacing: -0.045em;
+}
+
+.art {
+  min-width: 0;
+  min-height: 133px;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+}
+
+.art > div {
+  position: relative;
+}
+
+.art > div:not(.papers, .history) {
+  filter: drop-shadow(0 9px 9px #0004);
+}
+
+.art > :is(.papers, .ruler, .check, .badge, .book)::before,
+.art > :is(.papers, .ruler, .check, .book)::after {
+  content: '';
+  position: absolute;
+}
+
+.feature[data-layout='memory'] .art {
+  flex: 1;
+  min-height: clamp(226px, 62cqw, 310px);
+  background: radial-gradient(ellipse at 50% 46%, #eeb17117, transparent 70%);
+}
+
+.feature[data-layout='wide'] .art {
+  min-height: 149px;
+  padding-top: 4px;
+}
+
+/* A team decision, clipped to a stack of notes. */
+.papers {
+  width: min(61%, 300px);
+  aspect-ratio: 1.45;
+  container-type: inline-size;
+  rotate: -5deg;
+  isolation: isolate;
+}
+
+.papers::before, .papers::after {
+  inset: 3% 1%;
+  border-radius: 6px;
+  box-shadow: inset 0 1px #fff5, 0 3px 8px #0003;
+}
+
+.papers::before {
+  background: #e8ad76;
+  rotate: -6deg;
+}
+
+.papers::after {
+  background: linear-gradient(120deg, #c0d0ff, #87a6ee);
+  rotate: 13deg;
+}
+
+.note {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border-radius: 2cqw;
+  background:
+    repeating-linear-gradient(transparent 0 calc(10cqw - 1px), #90817124 calc(10cqw - 1px) 10cqw) 0 5cqw,
+    linear-gradient(140deg, #fff8e6, #ece1ca);
+  color: #363127;
+  box-shadow: 0 5px 16px #21160a44, inset 0 1px #fff9;
+  font-size: 9.2cqw;
+  font-weight: 575;
+  line-height: 1.12;
+  letter-spacing: -0.048em;
+}
+
+.clip {
+  position: absolute;
+  width: 11%;
+  top: -9%;
+  right: 12%;
+  rotate: 9deg;
+  filter: drop-shadow(1px 2px 1px #442a1638);
+}
+
+.note span {
+  position: relative;
+}
+
+.note span svg {
+  position: absolute;
+  width: 105%;
+  left: -3%;
+  bottom: -0.15em;
+}
+
+.note small {
+  position: absolute;
+  bottom: 8%;
+  right: 7%;
+  display: flex;
+  align-items: center;
+  gap: 1cqw;
+  font-size: max(11px, 4.65cqw);
+  color: #34694c;
+  letter-spacing: -0.015em;
+}
+
+.note small svg { width: 1.25em; }
+
+/* Small desk objects for the four team controls. */
+.ruler {
+  width: 117px;
+  height: 35px;
+  rotate: -23deg;
+  background: linear-gradient(155deg, #ffe59d, #f3bb62 70%, #efac4b);
+  border-radius: 4px;
+  box-shadow: inset 0 1px #fff9, 0 3px #be8037, 0 4px #815323;
+}
+
+.ruler::before {
+  inset: 0 7px;
+  background:
+    repeating-linear-gradient(90deg, #65411b 0 1.5px, transparent 1.5px 20px) top / 100% 14px no-repeat,
+    repeating-linear-gradient(90deg, #65411b 0 1px, transparent 1px 5px) top / 100% 8px no-repeat;
+}
+
+.ruler::after {
+  left: 9px;
+  bottom: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-shell);
+  box-shadow: inset 0 2px 1px #734609, 0 1px #fff8;
+}
+
+.check {
+  width: 70px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 25%;
+  rotate: 8deg;
+  background: linear-gradient(155deg, #a2edbf, #43ad78);
+  box-shadow: inset 0 2px 1px #fff7, inset 0 -3px 5px #1f8a5d44, 0 4px #297650, 0 5px #255a43;
+}
+
+.check svg {
+  width: 68%;
+  height: 68%;
+  color: #f5fff8;
+  filter: drop-shadow(0 2px 1px #2c805b88);
+}
+
+.check::before {
+  inset: 6px;
+  border-radius: 22%;
+  border: 1px solid #fff4;
+}
+
+.badge {
+  width: 94px;
+  height: 65px;
+  rotate: -8deg;
+  background: linear-gradient(140deg, #fef8ec, #e1dccc);
+  box-shadow: inset 0 1px 1px #fff9, 0 2px #bbb5a9;
+  border-radius: 9px;
+}
+
+.badge::before {
+  width: 24px;
+  height: 13px;
+  top: -6px;
+  left: 35px;
+  border-radius: 4px;
+  background: linear-gradient(#767676, #b2b4b1 30%, #e4e6e5 34%, #a5a6a4);
+  box-shadow: 0 2px 3px #0004;
+}
+
+.badge svg {
+  position: absolute;
+  width: 38px;
+  bottom: 11px;
+  left: 9px;
+}
+
+.badge span {
+  position: absolute;
+  left: 53px;
+  top: 25px;
+  width: 30px;
+  height: 4px;
+  border-radius: 4px;
+  background: #635d52;
+  box-shadow: 0 8px #aaa49b, 0 16px #aaa49b;
+}
+
+.book {
+  width: 61px;
+  height: 75px;
+  rotate: 11deg;
+  border-radius: 6px 9px 8px 6px;
+  background: linear-gradient(120deg, #c6bbff, #8b80cf);
+  box-shadow: inset 0 1px #fff9, 0 1px #655195, 0 5px #f4eedf, 0 6px #b6ad98, 0 8px #70579f;
+}
+
+.book::before {
+  inset: 0 auto 0 0;
+  width: 11px;
+  background: linear-gradient(90deg, #8772be, #b6a2f9 29%, #907ecb);
+  border-radius: 6px 0 0 6px;
+  box-shadow: 1px 0 #665095, 2px 0 #ffffff60;
+}
+
+.book::after {
+  width: 27px;
+  height: 3px;
+  left: 22px;
+  top: 21px;
+  background: #f9f0e2;
+  box-shadow: 0 6px #f9f0e2;
+  border-radius: 2px;
+}
+
+.book span {
+  position: absolute;
+  top: calc(100% + 1px);
+  right: 12px;
+  width: 10px;
+  height: 14px;
+  background: #f09c76;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
+}
+
+.history {
+  display: grid;
+  gap: 11px;
+  width: min(78%, 365px);
+  color: var(--color-ink-2);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.history > div {
+  display: grid;
+  grid-template-columns: 58px 1fr;
+  align-items: center;
+}
+
+.history span {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: clamp(2px, 0.8cqw, 5px);
+}
+
+.history i {
+  height: 17px;
+  border-radius: 2px;
+  box-shadow: inset 0 1px #fff3, inset 0 -3px 4px #0001;
+}
+
+.folders {
+  width: 110px;
+  height: 73px;
+  isolation: isolate;
+}
+
+.folders span {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(165deg, #97c5fa, #4776be);
+  border-radius: 7px;
+  box-shadow: inset 0 1px #fff6, 0 4px 12px #11264677;
+}
+
+.folders span::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: -8px;
+  width: 44%;
+  height: 14px;
+  border-radius: 6px 6px 0 0;
+  background: #96c4f9;
+  clip-path: polygon(0 0, 77% 0, 100% 100%, 0 100%);
+}
+
+.folders span::after {
+  content: '';
+  position: absolute;
+  inset: 10px -2px 0;
+  background: linear-gradient(164deg, #acd8ff, #619af2);
+  border-radius: 7px;
+  box-shadow: inset 0 1px #fffa, 0 -8px 0 -3px #e9f4fc, 0 2px #4c78c0;
+}
+
+.folders span:first-child { rotate: -13deg; translate: -38% 5%; filter: saturate(.72) brightness(.8); }
+.folders span:nth-child(2) { rotate: 13deg; translate: 38% 5%; filter: saturate(.8) brightness(.9); }
+
+.folders svg {
+  position: absolute;
+  bottom: 11px;
+  left: calc(50% - 19px);
+  width: 38px;
+  height: 38px;
+  color: #f5faff;
+  filter: drop-shadow(0 2px 2px #255a9077);
+}
+
+.grid a:is(:hover, :focus-visible) .arrow { color: var(--color-action-hover); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .art > div, .folders span, .arrow { transition: translate 300ms, rotate 350ms; }
+  .grid a:is(:hover, :focus-visible) .arrow { translate: 2px -2px; }
+  .grid a:is(:hover, :focus-visible) .art > div { translate: 0 -4px; }
+  .grid a:is(:hover, :focus-visible) :is(.papers, .book, .badge, .check) { rotate: 0deg; }
+  .grid a:is(:hover, :focus-visible) .ruler { rotate: -12deg; }
+  .grid a:is(:hover, :focus-visible) .folders span:first-child { translate: -50% 5%; rotate: -18deg; }
+  .grid a:is(:hover, :focus-visible) .folders span:nth-child(2) { translate: 50% 5%; rotate: 18deg; }
+}
+
+/* The wide cards can put the illustration beside the copy in the two-column layout. */
+@container features (620px <= width < 930px) {
+  .feature[data-layout] { flex-direction: row; align-items: center; }
+  .feature[data-layout] .art { flex: 0 0 47%; min-height: 186px; }
+  .feature[data-layout='memory'] .art { min-height: clamp(222px, 30cqw, 265px); }
+  .feature[data-layout='memory'] h3 { font-size: 30px; }
+  .feature[data-layout] .copy { padding: 26px 42px 26px 12px; }
+  .history { width: 84%; }
+}
+
+@container features (width < 620px) {
+  .feature[data-layout='memory'] .art { min-height: clamp(210px, 63cqw, 296px); }
+  .feature[data-layout] .copy { padding-inline: 21px; padding-bottom: 22px; }
+  .feature[data-layout='wide'] .copy h3 { font-size: 20px; }
+  .feature[data-layout='wide'] .art { min-height: 139px; }
+}
+
+@container features (width < 414px) {
+  .feature:not([data-layout]) {
+    flex-direction: row;
+    align-items: center;
+    min-height: 122px;
+  }
+  .feature:not([data-layout]) .art { min-height: 0; flex: 0 0 31%; grid-template-columns: minmax(0, 1fr); }
+  .feature:not([data-layout]) .art > div { scale: .7; }
+  .feature:not([data-layout]) .art > .ruler { scale: .57; }
+  .feature:not([data-layout]) .copy { padding: 21px 24px 21px 6px; }
+  .feature:not([data-layout]) h3 { font-size: 17px; }
+  .feature:not([data-layout]) p { font-size: 14px; }
+  .arrow { top: 11px; right: 11px; width: 15px; height: 15px; }
+  .history { width: 83%; }
+}
