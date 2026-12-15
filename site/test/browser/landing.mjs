@@ -142,6 +142,9 @@ try {
   assert.match(await page.$eval('#how h3', el => el.innerText), /Another 14 days free/);
   await page.click(action);
   await checkFixed();
+  await page.click(action);
+  await checkTrial('Needs a human', 'Day 15', '$0.00', 'Limit to new members');
+  assert.match(await page.$eval('#how h3', el => el.innerText), /Another 14 days free/);
   await page.click('#how button[aria-label="Blocked"]');
   await checkBlocked();
   await page.click('#how button[aria-label="Safe to merge"]');

@@ -72,8 +72,15 @@ function Receipt({ light }: { light: Light }) {
 }
 
 export default function How() {
-  const [light, setLight] = useState<Light>('red');
+  const [original, setOriginal] = useState<Exclude<Light, 'green'>>('red');
+  const [fixed, setFixed] = useState(false);
+  const light = fixed ? 'green' : original;
   const example = examples[light];
+
+  function selectLight(next: Light) {
+    if (next !== 'green') setOriginal(next);
+    setFixed(next === 'green');
+  }
 
   return (
     <section id="how" className="border-b border-line">
@@ -107,7 +114,7 @@ export default function How() {
           <div className={styles.trail}>
             <Receipt light={light} />
             <span className={styles.wire} aria-hidden="true" />
-            <ReviewLights value={light} onChange={setLight} />
+            <ReviewLights value={light} onChange={selectLight} />
             <span className={`${styles.wire} ${styles.outgoing}`} aria-hidden="true" />
             <div className={styles.finding}>
               <div className={styles.brand}>
@@ -121,7 +128,7 @@ export default function How() {
               </div>
               <Button
                 variant="link"
-                onClick={() => setLight(light === 'green' ? 'red' : 'green')}
+                onClick={() => setFixed(value => !value)}
                 className="group px-0 text-[clamp(13px,1.08vw,15px)] text-action-hover hover:text-white hover:no-underline"
               >
                 {example.action}
