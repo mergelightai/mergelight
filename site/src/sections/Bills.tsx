@@ -51,9 +51,10 @@ function Cost({ children, amount, scale, accent = false }: { children: ReactNode
 
 // Illustrative spending only. Changes stay in this tab, independently for each audience.
 type Audience = 'solo' | 'team';
-const examples: Record<Audience, Estimate> = {
+type Scenario = Estimate & { billEdited?: boolean };
+const examples: Record<Audience, Scenario> = {
+  team: { plan: 'Light', developers: '10', current: '1700', extra: '0' },
   solo: { plan: 'Free', developers: '1', current: '30', extra: '0' },
-  team: { plan: 'Light', developers: '10', current: '300', extra: '0' },
 };
 
 function planSummary(plan: Estimate['plan'], audience: Audience) {
@@ -63,7 +64,7 @@ function planSummary(plan: Estimate['plan'], audience: Audience) {
         ? 'Get another set of eyes on your pull requests and send findings to your coding agent. Mergelight’s reviewer and agent tools are free.'
         : 'Give your team automatic reviews and shared Markdown rules in each repository, with no Mergelight seat fees.';
     case 'Light':
-      return `Share rules and review history across your team. Light costs ${usd(prices.Light)} per developer a month for private repos, regardless of review volume.`;
+      return `Light costs ${usd(prices.Light)} per developer a month for private repos. Your Mergelight bill stays the same as your team opens more pull requests.`;
     case 'Light (public repos)':
       return 'Turn on Light for public repositories to get review memory, team rules and a dashboard at no charge.';
     case 'Pro':
@@ -77,10 +78,24 @@ const planOptions = Object.entries(prices).map(([name, price]) => ({
   label: `${name} · ${usd(price)}${price ? ' per developer' : ''}`,
 }));
 
-function yearlyDifference(annual: number, developers: number) {
+function AnnualImpact({ annual }: { annual?: number }) {
+  if (annual === undefined) return <>What could you save?</>;
+  if (annual === 0) return <>Your yearly cost stays the same.</>;
+  return (
+    <>
+      {annual > 0 ? 'You could save' : 'You’d pay'}{' '}
+      <span className="block">
+        <span className={annual > 0 ? 'text-action-hover' : 'text-ink'}>{money(Math.abs(annual))}</span>{' '}
+        {annual > 0 ? 'a year.' : 'more a year.'}
+      </span>
+    </>
+  );
+}
+
+function monthlyDifference(annual: number, developers: number) {
   const size = developers === 1 ? '' : ` for ${developers} developers`;
-  if (!annual) return `Same yearly cost${size}`;
-  return `${money(Math.abs(annual))} ${annual > 0 ? 'less' : 'more'} per year${size}`;
+  if (!annual) return `Same monthly cost${size}`;
+  return `${money(Math.abs(annual) / 12)} ${annual > 0 ? 'less' : 'more'} per month${size}`;
 }
 
 function EstimateFields({ value, change, solo }: { value: Estimate; change: (next: Estimate) => void; solo: boolean }) {
@@ -107,7 +122,7 @@ function EstimateFields({ value, change, solo }: { value: Estimate; change: (nex
   return (
     <Collapsible.Panel className="h-[var(--collapsible-panel-height)] overflow-hidden motion-safe:transition-[height] motion-safe:duration-300 data-ending-style:h-0 data-starting-style:h-0">
       <div className={cn('grid gap-5 px-1 pb-1 pt-6 sm:grid-cols-2', solo ? 'lg:grid-cols-3' : 'lg:grid-cols-4')}>
-        {field('current', 'Monthly bill before tax ($)')}
+        {field('current', 'Monthly review bill before tax ($)')}
         {!solo && field('developers', 'Developers opening PRs')}
         <div className="grid min-w-0 content-start gap-2">
           <span id="estimate-plan" className="text-sm text-ink-2">Mergelight plan</span>
@@ -131,13 +146,16 @@ function EstimateFields({ value, change, solo }: { value: Estimate; change: (nex
 }
 
 export default function Bills() {
-  const [audience, setAudience] = useState<Audience>('solo');
+  const [audience, setAudience] = useState<Audience>('team');
   const [entries, setEntries] = useState(examples);
   const value = entries[audience];
   const result = compareCosts(value);
   const scale = Math.max(result?.before ?? 0, result?.after ?? 0) || 1;
   const solo = audience === 'solo';
-  const example = value.current === examples[audience].current;
+  function updateEstimate(next: Estimate) {
+    const billEdited = value.billEdited || next.current !== value.current;
+    setEntries({ ...entries, [audience]: { ...next, billEdited } });
+  }
 
   return (
     <section id="bills" className="bg-panel pb-20 pt-16 sm:pb-32 sm:pt-28">
@@ -149,23 +167,23 @@ export default function Bills() {
             className="grid min-w-0 items-center gap-x-16 gap-y-0 lg:grid-cols-[1fr_1.16fr] xl:gap-x-28"
           >
             <div className="lg:self-end">
-              <h2 className="text-balance text-[clamp(2rem,8vw,2.875rem)] font-[550] leading-[1.07] tracking-[-0.04em] text-ink">
-                What could you save?
+              <h2 aria-live="polite" aria-atomic="true" className="min-h-[2.14em] text-balance text-[clamp(2rem,9vw,3rem)] font-[550] leading-[1.07] tracking-[-0.04em] text-ink [overflow-wrap:anywhere]">
+                <AnnualImpact annual={result?.annual} />
               </h2>
               <TabsList aria-label="Savings example" className="mt-6 rounded-[10px] bg-well p-1 hairline">
-                <TabsTrigger value="solo" className="rounded-[7px] dark:data-active:bg-panel">Solo developer</TabsTrigger>
                 <TabsTrigger value="team" className="rounded-[7px] dark:data-active:bg-panel">Team</TabsTrigger>
+                <TabsTrigger value="solo" className="rounded-[7px] dark:data-active:bg-panel">Solo developer</TabsTrigger>
               </TabsList>
             </div>
 
-            {(['solo', 'team'] as const).map(key => (
+            {(['team', 'solo'] as const).map(key => (
               <TabsContent key={key} value={key} className="col-start-1 mt-5 text-pretty text-[17px] leading-relaxed tracking-[-0.01em] text-ink-2">
                 {planSummary(entries[key].plan, key)}
               </TabsContent>
             ))}
 
             <figure className="mt-10 min-w-0 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:mt-0">
-              <Cost amount={result?.before} scale={scale}>{example ? 'Example review bill' : 'Current review bill'}</Cost>
+              <Cost amount={result?.before} scale={scale}>{value.billEdited ? 'Current review bill' : 'Example review bill'}</Cost>
               <div className="mt-6">
                 <Cost amount={result?.after} scale={scale} accent>
                   <img src={mark} width={30} height={30} alt="" className="-ml-1" />
@@ -173,8 +191,8 @@ export default function Bills() {
                 </Cost>
               </div>
               <figcaption className="mt-2 text-pretty text-sm leading-relaxed text-ink-3">
-                <p aria-live="polite" className="mb-1 text-[15px] font-medium text-ink">
-                  {result ? yearlyDifference(result.annual, Number(value.developers)) : 'Check the highlighted amounts in your estimate.'}
+                <p className="mb-1 text-[15px] font-medium text-ink">
+                  {result ? monthlyDifference(result.annual, Number(value.developers)) : 'Check the highlighted amounts in your estimate.'}
                 </p>
                 {result && (
                   <>
@@ -194,7 +212,7 @@ export default function Bills() {
               Edit estimate <ChevronDownIcon className="size-4 motion-safe:transition-transform group-aria-expanded:rotate-180" />
             </Collapsible.Trigger>
           </Tabs>
-          <EstimateFields solo={solo} value={value} change={next => setEntries({ ...entries, [audience]: next })} />
+          <EstimateFields solo={solo} value={value} change={updateEstimate} />
         </Collapsible.Root>
       </Container>
     </section>

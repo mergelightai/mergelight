@@ -35,20 +35,27 @@ try {
   const hero = await page.$eval('#top', el => el.innerText);
   for (const plan of ['Claude', 'ChatGPT', 'Google AI']) assert.ok(hero.includes(plan), plan);
 
-  const [solo, team] = await page.$$('#bills [role=tab]');
-  const total = () => page.$eval('#bills [aria-live]', el => el.textContent);
-  assert.match(await total(), /\$360 less/);
-  await team.click();
-  assert.match(await total(), /\$2,400 less/);
+  const [team, solo] = await page.$$('#bills [role=tab]');
+  const total = () => page.$eval('#bills h2', el => el.textContent);
+  assert.equal(await team.evaluate(el => el.getAttribute('aria-selected')), 'true');
+  assert.match(await total(), /save \$19,200 a year/);
+  assert.match(await page.$eval('#bills figcaption', el => el.textContent), /\$1,600 less per month for 10 developers/);
   await page.click('#bills [data-slot=button]');
-  const seats = await page.waitForSelector('#bills input[inputmode=numeric]', { visible: true });
+  const bill = await page.waitForSelector('#bills input[inputmode=decimal]', { visible: true });
+  await bill.evaluate(el => el.select());
+  await page.keyboard.type('$1,700');
+  assert.match(await total(), /save \$19,200 a year/);
+  const seats = await page.$('#bills input[inputmode=numeric]');
   await seats.evaluate(el => el.select());
-  await page.keyboard.type('40');
-  assert.match(await total(), /\$1,200 more/);
+  await page.keyboard.type('170');
+  assert.match(await total(), /stays the same/);
+  await seats.evaluate(el => el.select());
+  await page.keyboard.type('180');
+  assert.match(await total(), /\$1,200 more a year/);
   await solo.click();
-  assert.match(await total(), /\$360 less/);
+  assert.match(await total(), /save \$360 a year/);
   await team.click();
-  assert.match(await total(), /\$1,200 more/);
+  assert.match(await total(), /\$1,200 more a year/);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   console.log('ok: plan coverage, mobile layout and separate solo and team estimates');
 

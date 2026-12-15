@@ -10,20 +10,26 @@ export type Estimate = {
   extra: string;
 };
 
-// Allow a decimal comma on mobile keyboards as well as a decimal point.
-export function validField(key: Exclude<keyof Estimate, 'plan'>, value: string) {
-  if (key === 'developers') return /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 1000;
-  return /^(?:\d{1,9}(?:[.,]\d{0,2})?|[.,]\d{1,2})$/.test(value);
+// Accept the grouped USD amounts shown in the chart as well as a decimal comma on mobile.
+function cents(input: string) {
+  const value = input.trim().replace(/^\$\s*/, '');
+  const grouped = /^[1-9]\d{0,2}(?:,\d{3}){1,2}(?:\.\d{0,2})?$/.test(value);
+  const amount = grouped ? value.replaceAll(',', '') : value.replace(',', '.');
+  if (!/^(?:\d{1,9}(?:\.\d{0,2})?|\.\d{1,2})$/.test(amount)) return null;
+  return Math.round(Number(amount) * 100);
 }
 
-const cents = (value: string) => Math.round(Number(value.replace(',', '.')) * 100);
+export function validField(key: Exclude<keyof Estimate, 'plan'>, value: string) {
+  if (key === 'developers') return /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 1000;
+  return cents(value) !== null;
+}
 
 // Work in cents so the annual difference matches the monthly totals, including a cost increase.
 export function compareCosts({ plan, developers, current, extra }: Estimate) {
-  if (!validField('developers', developers) || !validField('current', current) || !validField('extra', extra)) return null;
   const before = cents(current);
-  const fees = prices[plan] * Number(developers) * 100;
   const added = cents(extra);
+  if (!validField('developers', developers) || before === null || added === null) return null;
+  const fees = prices[plan] * Number(developers) * 100;
   const after = fees + added;
   return { before: before / 100, after: after / 100, extra: added / 100, annual: (before - after) * 12 / 100 };
 }
