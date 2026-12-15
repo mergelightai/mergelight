@@ -10,6 +10,33 @@ export type Estimate = {
   extra: string;
 };
 
+// Public line items only. These are separate billing periods. Keep customer and payment details private.
+const seats = 2;
+const seatPrice = 60;
+const reviewUnits = 1292;
+const unitPrice = 0.25;
+const seatTotal = seats * seatPrice;
+const usageTotal = reviewUnits * unitPrice;
+const codeRabbit = seatTotal + usageTotal;
+const copilot = 720.86; // GitHub Copilot Usage only, not the full GitHub receipt.
+export const billed = {
+  seats, seatPrice, reviewUnits, unitPrice, seatTotal, usageTotal, codeRabbit, copilot,
+  total: Math.round((codeRabbit + copilot) * 100) / 100,
+};
+
+// Original runner budget for a month of high activity, not an invoiced charge.
+export const runnerBudget = { minutes: 7000, perMinute: 0.006 };
+export const defaults: Record<'team' | 'solo', Estimate> = {
+  team: {
+    plan: 'Light',
+    developers: String(seats),
+    current: billed.total.toFixed(2),
+    extra: String(runnerBudget.minutes * runnerBudget.perMinute),
+  },
+  // One seat at the invoiced rate, without assigning the team's usage to an individual.
+  solo: { plan: 'Free', developers: '1', current: String(seatPrice), extra: '0' },
+};
+
 // Accept the grouped USD amounts shown in the chart as well as a decimal comma on mobile.
 function cents(input: string) {
   const value = input.trim().replace(/^\$\s*/, '');
