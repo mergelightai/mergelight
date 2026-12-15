@@ -7,34 +7,25 @@ export type Estimate = {
   plan: keyof typeof prices;
   developers: string;
   current: string;
-  extra: string;
 };
 
 // Public line items only. These are separate billing periods. Keep customer and payment details private.
-const seats = 2;
-const seatPrice = 60;
+const subscription = 120; // Full CodeRabbit subscription charge on the invoice.
 const reviewUnits = 1292;
 const unitPrice = 0.25;
-const seatTotal = seats * seatPrice;
 const usageTotal = reviewUnits * unitPrice;
-const codeRabbit = seatTotal + usageTotal;
+const codeRabbit = subscription + usageTotal;
 const copilot = 720.86; // GitHub Copilot Usage only, not the full GitHub receipt.
 export const billed = {
-  seats, seatPrice, reviewUnits, unitPrice, seatTotal, usageTotal, codeRabbit, copilot,
+  subscription, reviewUnits, unitPrice, usageTotal, codeRabbit, copilot,
   total: Math.round((codeRabbit + copilot) * 100) / 100,
 };
 
-// Original runner budget for a month of high activity, not an invoiced charge.
-export const runnerBudget = { minutes: 7000, perMinute: 0.006 };
-export const defaults: Record<'team' | 'solo', Estimate> = {
-  team: {
-    plan: 'Light',
-    developers: String(seats),
-    current: billed.total.toFixed(2),
-    extra: String(runnerBudget.minutes * runnerBudget.perMinute),
-  },
-  // One seat at the invoiced rate, without assigning the team's usage to an individual.
-  solo: { plan: 'Free', developers: '1', current: String(seatPrice), extra: '0' },
+// Compare the full recorded charges with a single Light subscription.
+export const defaultEstimate: Estimate = {
+  plan: 'Light',
+  developers: '1',
+  current: billed.total.toFixed(2),
 };
 
 // Accept the grouped USD amounts shown in the chart as well as a decimal comma on mobile.
@@ -52,11 +43,10 @@ export function validField(key: Exclude<keyof Estimate, 'plan'>, value: string) 
 }
 
 // Work in cents so the annual difference matches the monthly totals, including a cost increase.
-export function compareCosts({ plan, developers, current, extra }: Estimate) {
+export function compareCosts({ plan, developers, current }: Estimate) {
   const before = cents(current);
-  const added = cents(extra);
-  if (!validField('developers', developers) || before === null || added === null) return null;
-  const fees = prices[plan] * Number(developers) * 100;
-  const after = fees + added;
-  return { before: before / 100, after: after / 100, extra: added / 100, annual: (before - after) * 12 / 100 };
+  if (!validField('developers', developers) || before === null) return null;
+  const after = prices[plan] * Number(developers) * 100;
+  const difference = before - after;
+  return { before: before / 100, after: after / 100, monthly: difference / 100, annual: difference * 12 / 100 };
 }
