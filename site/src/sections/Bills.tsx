@@ -74,7 +74,7 @@ function BillDetails() {
         <DialogHeader className="pr-9">
           <DialogTitle className="text-xl tracking-tight">November 2026 bills</DialogTitle>
           <DialogDescription className="leading-relaxed text-ink-2">
-            These charges come from one developer’s CodeRabbit invoice and GitHub receipt. The billing periods differ.
+            One developer’s CodeRabbit invoice and GitHub receipt.
           </DialogDescription>
         </DialogHeader>
         <dl className="divide-y divide-line rounded-[10px] bg-panel px-4 hairline">
@@ -91,12 +91,11 @@ function BillDetails() {
           </div>
         </dl>
         <p className="leading-relaxed text-ink-2">
-          GitHub groups reviews with other Copilot usage. This comparison includes the entire Copilot usage line and excludes unrelated GitHub charges.
+          A Cursor rule requested a review after each push. GitHub groups reviews with other Copilot usage.
         </p>
         <div className="border-t border-edge-strong pt-4 leading-relaxed text-ink-2">
-          <h3 className="mb-1.5 font-medium text-ink">How the estimate works</h3>
-          The starting comparison uses one Mergelight Light subscription at {usd(prices.Light)} a month. The annual
-          figure assumes you can replace the full billed amount every month on your existing AI plan. Taxes and third-party fees are excluded.
+          <h3 className="mb-1.5 font-medium text-ink">How it’s calculated</h3>
+          The comparison covers 12 months at these rates with the same AI plan. Prices exclude tax and third-party fees.
         </div>
       </DialogContent>
     </Dialog>
@@ -106,7 +105,7 @@ function BillDetails() {
 function BilledTools() {
   return (
     <div className="mt-1 flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink-2">
-      {([[siCoderabbit, 'CodeRabbit', billed.codeRabbit], [siGithubcopilot, 'Copilot usage', billed.copilot]] as const).map(([icon, name, amount]) => (
+      {([[siCoderabbit, 'CodeRabbit', billed.codeRabbit], [siGithubcopilot, 'All Copilot usage', billed.copilot]] as const).map(([icon, name, amount]) => (
         <span key={name} className="flex items-center gap-2">
           <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 fill-current"><path d={icon.path} /></svg>
           {name} <span className="font-medium tabular-nums text-ink">{usd(amount, true)}</span>
@@ -118,26 +117,18 @@ function BilledTools() {
 
 const money = (value: number) => usd(value, !Number.isInteger(value));
 
-function monthlyDifference(monthly: number) {
-  if (!monthly) return 'Same monthly cost';
-  return `${money(Math.abs(monthly))} ${monthly > 0 ? 'less' : 'more'} per month`;
-}
-
 const planOptions = Object.entries(prices).map(([name, price]) => ({
   value: name as Estimate['plan'],
   label: `${name} · ${usd(price)}${price ? ' per developer' : ''}`,
 }));
 
 function AnnualImpact({ annual }: { annual?: number }) {
-  if (annual === undefined) return <>What could you save?</>;
-  if (annual === 0) return <>Your yearly cost stays the same.</>;
+  if (annual === undefined) return <>Compare costs</>;
+  if (annual === 0) return <>Same yearly cost.</>;
   return (
     <>
-      {annual > 0 ? 'You could save' : 'You’d pay'}{' '}
-      <span className="block">
-        <span className={annual > 0 ? 'text-action-hover' : 'text-ink'}>{money(Math.abs(annual))}</span>{' '}
-        {annual > 0 ? 'a year.' : 'more a year.'}
-      </span>
+      <span className={annual > 0 ? 'block text-action-hover' : 'block'}>{money(Math.abs(annual))}</span>{' '}
+      {annual > 0 ? 'less per year.' : 'more per year.'}
     </>
   );
 }
@@ -170,7 +161,7 @@ function EstimateFields({ value, change, reset }: {
   return (
     <Collapsible.Panel className="h-[var(--collapsible-panel-height)] overflow-hidden motion-safe:transition-[height] motion-safe:duration-300 data-ending-style:h-0 data-starting-style:h-0">
       <div className="grid gap-5 px-1 pb-1 pt-6 sm:grid-cols-2 lg:grid-cols-3">
-        {field('current', 'Monthly spend you’d replace before tax ($)')}
+        {field('current', 'Monthly spend to replace ($ before tax)')}
         {field('developers', 'Developers opening PRs')}
         <div className="grid min-w-0 content-start gap-2">
           <span id="estimate-plan" className="text-sm text-ink-2">Mergelight plan</span>
@@ -188,7 +179,7 @@ function EstimateFields({ value, change, reset }: {
           </Select>
         </div>
       </div>
-      <Button variant="link" onClick={reset} className="mt-2 px-1 text-ink-2 hover:text-ink">Reset estimate</Button>
+      <Button variant="link" onClick={reset} className="mt-2 px-1 text-ink-2 hover:text-ink">Reset costs</Button>
     </Collapsible.Panel>
   );
 }
@@ -210,16 +201,15 @@ export default function Bills() {
               <h2 aria-live="polite" aria-atomic="true" className="min-h-[2.14em] text-balance text-[clamp(2rem,9vw,3rem)] font-[550] leading-[1.07] tracking-[-0.04em] text-ink [overflow-wrap:anywhere]">
                 <AnnualImpact annual={result?.annual} />
               </h2>
-              <p className="mt-5 text-pretty text-[17px] leading-relaxed tracking-[-0.01em] text-ink-2">
-                {recorded
-                  ? 'A Cursor rule requested a Copilot review after every push. The November bill includes all Copilot usage, so any usage you keep reduces the savings.'
-                  : 'Compare the monthly spending you can replace with the cost of your Mergelight plan. Opening more pull requests won’t change the seat price.'}
-              </p>
+              {result && result.monthly !== 0 && (
+                <p className="mt-4 text-base text-ink-2">{money(Math.abs(result.monthly))} × 12 months</p>
+              )}
+              {!result && <p className="mt-4 text-sm text-ink-2" role="alert">Check the highlighted amounts.</p>}
             </div>
 
             <figure className="mt-10 min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0">
               <Cost amount={before} scale={scale} historical={recorded}>
-                {recorded ? 'Billed in November 2026' : 'Your review bill'}
+                {recorded ? 'Billed in November 2026' : 'Your monthly spend'}
               </Cost>
               {recorded && <BilledTools />}
               <div className="mt-7">
@@ -228,14 +218,6 @@ export default function Bills() {
                   <span>Mergelight {value.plan}{seats > 1 && ` · ${seats} seats`}</span>
                 </Cost>
               </div>
-              <figcaption className="mt-2 text-pretty text-sm leading-relaxed text-ink-3">
-                {result ? (
-                  <>
-                    <p className="mb-1 font-medium text-ink">{monthlyDifference(result.monthly)}</p>
-                    Assumes you can replace the full amount each month on your existing AI plan. Excludes tax and third-party fees.
-                  </>
-                ) : <p role="alert">Check the highlighted amounts in your estimate.</p>}
-              </figcaption>
             </figure>
 
             <div className="mt-5 flex flex-wrap items-center gap-x-6 lg:self-start">
@@ -244,7 +226,7 @@ export default function Bills() {
                 render={<Button variant="link" />}
                 className="group gap-2 px-0 text-[15px] text-action hover:text-action-hover hover:no-underline"
               >
-                Edit estimate <ChevronDownIcon className="size-4 motion-safe:transition-transform group-aria-expanded:rotate-180" />
+                Edit costs <ChevronDownIcon className="size-4 motion-safe:transition-transform group-aria-expanded:rotate-180" />
               </Collapsible.Trigger>
             </div>
           </div>
