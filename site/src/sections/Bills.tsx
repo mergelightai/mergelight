@@ -11,30 +11,49 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { ChevronDownIcon, ScrollTextIcon } from '../lib/icons';
 import { Container, usd } from '../ui';
 
-// Each beam uses the same scale, from zero to the higher of the monthly totals.
-function Cost({ children, amount, scale, accent = false, historical = false }: {
+function Cost({ children, amount, accent = false, historical = false }: {
   children: ReactNode;
   amount?: number;
-  scale: number;
   accent?: boolean;
   historical?: boolean;
 }) {
-  const reduce = useReducedMotion();
-  const width = `${100 * (amount ?? 0) / scale}%`;
   return (
-    <div>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <h3 className="flex items-center gap-1.5 text-sm font-medium tracking-tight text-ink sm:gap-2 sm:text-base">
-          {children}
-        </h3>
-        <p className={`whitespace-nowrap text-xl font-medium tracking-[-0.035em] sm:text-[2rem] ${accent ? 'text-action-hover' : 'text-ink'}`}>
-          {amount === undefined ? '—' : money(amount)}
-          {!historical && <span className="ml-1 text-[13px] font-normal tracking-normal text-ink-3">/mo</span>}
-        </p>
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <h3 className="flex items-center gap-1.5 text-sm font-medium tracking-tight text-ink sm:gap-2 sm:text-base">
+        {children}
+      </h3>
+      <p className={`whitespace-nowrap text-xl font-medium tracking-[-0.035em] sm:text-[2rem] ${accent ? 'text-action-hover' : 'text-ink-2'}`}>
+        {amount === undefined ? '—' : money(amount)}
+        {!historical && <span className="ml-1 text-[13px] font-normal tracking-normal text-ink-3">/mo</span>}
+      </p>
+    </div>
+  );
+}
+
+// Only a free plan eliminates the entire bill, even when rounding would show 100%.
+function savedLabel(percent: number) {
+  if (percent === 0) return 'No savings';
+  if (percent < 0.1) return '<0.1% saved';
+  if (percent > 99.9 && percent < 100) return '>99.9% saved';
+  return `${percent.toLocaleString('en-US', { maximumFractionDigits: 1 })}% saved`;
+}
+
+function Savings({ result }: { result: ReturnType<typeof compareCosts> }) {
+  const reduce = useReducedMotion();
+  const percent = result && result.monthly > 0 ? (result.monthly / result.before) * 100 : 0;
+  return (
+    <figcaption className="mt-4">
+      <div className="flex min-h-5 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm text-ink-2">
+        {result && (
+          <>
+            <span><span className="sr-only">Monthly difference </span>{money(Math.abs(result.monthly))} × 12 months</span>
+            <span className={percent > 0 ? 'font-medium text-action-hover' : undefined}>{savedLabel(percent)}</span>
+          </>
+        )}
       </div>
       <motion.div
         aria-hidden="true"
-        className={`relative mt-3 h-8 sm:mt-4 sm:h-9 ${accent ? 'text-action' : 'text-ink-2'}`}
+        className="relative mt-3 h-8 text-action sm:h-9"
         initial={reduce ? false : 'start'}
         whileInView="end"
         viewport={{ once: true }}
@@ -42,17 +61,17 @@ function Cost({ children, amount, scale, accent = false, historical = false }: {
         <div className="absolute inset-x-0 top-0 h-px bg-track-strong" />
         <div className="absolute inset-0 bg-linear-to-b from-track-strong to-transparent [mask-image:repeating-linear-gradient(90deg,black_0_1px,transparent_1px_8px)]" />
         <motion.div
-          className="relative h-full bg-linear-to-b from-current/15 to-transparent"
-          style={{ width, opacity: amount ? 1 : 0 }}
-          variants={{ start: { width: '0%' }, end: { width } }}
+          className="relative h-full bg-linear-to-b from-current/20 to-transparent motion-safe:transition-[width] motion-safe:duration-300"
+          style={{ width: `${percent}%`, opacity: percent > 0 ? 1 : 0 }}
+          variants={{ start: { maxWidth: '0%' }, end: { maxWidth: '100%' } }}
           transition={{ duration: reduce ? 0 : 1, ease: [0.22, 1, 0.36, 1] }}
         >
-          <div className="absolute inset-0 bg-linear-to-b from-current/50 to-transparent [mask-image:repeating-linear-gradient(90deg,black_0_1px,transparent_1px_8px)]" />
-          <div className="absolute inset-x-0 top-0 h-0.5 bg-linear-to-r from-current/30 to-current" />
+          <div className="absolute inset-0 bg-linear-to-b from-current/60 to-transparent [mask-image:repeating-linear-gradient(90deg,black_0_1px,transparent_1px_8px)]" />
+          <div className="absolute inset-x-0 top-0 h-0.5 bg-linear-to-r from-current/40 to-current" />
           <div className="absolute right-0 -top-0.5 h-1.5 w-0.5 bg-white shadow-[0_0_4px_currentColor,0_0_16px_4px_currentColor]" />
         </motion.div>
       </motion.div>
-    </div>
+    </figcaption>
   );
 }
 
@@ -91,7 +110,7 @@ function BillDetails() {
           </div>
         </dl>
         <p className="leading-relaxed text-ink-2">
-          A Cursor rule requested a review after each push. GitHub groups reviews with other Copilot usage.
+          A Cursor rule requested a Copilot review after each push. GitHub groups reviews with other Copilot usage.
         </p>
         <div className="border-t border-edge-strong pt-4 leading-relaxed text-ink-2">
           <h3 className="mb-1.5 font-medium text-ink">How it’s calculated</h3>
@@ -107,7 +126,7 @@ function BilledTools() {
     <div className="mt-1 flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink-2">
       {([[siCoderabbit, 'CodeRabbit', billed.codeRabbit], [siGithubcopilot, 'All Copilot usage', billed.copilot]] as const).map(([icon, name, amount]) => (
         <span key={name} className="flex items-center gap-2">
-          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 fill-current"><path d={icon.path} /></svg>
+          <svg aria-hidden="true" viewBox="0 0 24 24" className={icon === siCoderabbit ? 'size-4 fill-blocked-ink' : 'size-4 fill-current'}><path d={icon.path} /></svg>
           {name} <span className="font-medium tabular-nums text-ink">{usd(amount, true)}</span>
         </span>
       ))}
@@ -121,6 +140,21 @@ const planOptions = Object.entries(prices).map(([name, price]) => ({
   value: name as Estimate['plan'],
   label: `${name} · ${usd(price)}${price ? ' per developer' : ''}`,
 }));
+
+function BillStory() {
+  return (
+    <p className="mt-5 text-pretty text-base leading-relaxed tracking-[-0.015em] text-ink-2 sm:text-lg">
+      I asked Copilot to review every push.<br />
+      Turns out I push{' '}
+      <em className="relative inline-block font-medium text-ink not-italic">
+        a lot.
+        <svg aria-hidden="true" viewBox="0 0 52 10" className="absolute -bottom-1 -left-[5%] w-[115%] text-human-ink" fill="none">
+          <path d="M2 7 Q22 1 50 2 M15 9 Q29 5 44 5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+        </svg>
+      </em>
+    </p>
+  );
+}
 
 function AnnualImpact({ annual }: { annual?: number }) {
   if (annual === undefined) return <>Compare costs</>;
@@ -189,11 +223,11 @@ export default function Bills() {
   const result = compareCosts(value);
   const recorded = !value.billEdited;
   const before = recorded ? billed.total : result?.before;
-  const scale = Math.max(before ?? 0, result?.after ?? 0) || 1;
   const seats = validField('developers', value.developers) ? Number(value.developers) : 0;
 
   return (
-    <section id="bills" className="bg-panel pb-20 pt-16 sm:pb-32 sm:pt-28">
+    <section id="bills" className="relative isolate bg-panel pb-20 pt-16 sm:pb-32 sm:pt-28">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_32%_35%_at_87%_64%,var(--color-action),transparent),radial-gradient(ellipse_31%_32%_at_7%_55%,var(--color-human-ink),transparent)] opacity-[0.065]" />
       <Container>
         <Collapsible.Root id="compare" className="scroll-mt-24">
           <div className="grid min-w-0 items-center gap-x-16 lg:grid-cols-[1fr_1.16fr] xl:gap-x-28">
@@ -201,23 +235,22 @@ export default function Bills() {
               <h2 aria-live="polite" aria-atomic="true" className="min-h-[2.14em] text-balance text-[clamp(2rem,9vw,3rem)] font-[550] leading-[1.07] tracking-[-0.04em] text-ink [overflow-wrap:anywhere]">
                 <AnnualImpact annual={result?.annual} />
               </h2>
-              {result && result.monthly !== 0 && (
-                <p className="mt-4 text-base text-ink-2">{money(Math.abs(result.monthly))} × 12 months</p>
-              )}
+              {recorded && <BillStory />}
               {!result && <p className="mt-4 text-sm text-ink-2" role="alert">Check the highlighted amounts.</p>}
             </div>
 
             <figure className="mt-10 min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0">
-              <Cost amount={before} scale={scale} historical={recorded}>
+              <Cost amount={before} historical={recorded}>
                 {recorded ? 'Billed in November 2026' : 'Your monthly spend'}
               </Cost>
               {recorded && <BilledTools />}
-              <div className="mt-7">
-                <Cost amount={result?.after} scale={scale} accent>
+              <div className="mt-6 border-t border-edge-strong pt-5">
+                <Cost amount={result?.after} accent={(result?.monthly ?? 0) > 0}>
                   <img src={mark} width={30} height={30} alt="" className="-ml-1" />
                   <span>Mergelight {value.plan}{seats > 1 && ` · ${seats} seats`}</span>
                 </Cost>
               </div>
+              <Savings result={result} />
             </figure>
 
             <div className="mt-5 flex flex-wrap items-center gap-x-6 lg:self-start">

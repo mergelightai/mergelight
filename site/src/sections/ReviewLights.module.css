@@ -1,0 +1,194 @@
+.lights[data-light='red'],
+.housing [data-light='red'] {
+  --tint: var(--color-blocked-ink);
+  --lamp: #ff6054;
+}
+.lights[data-light='amber'],
+.housing [data-light='amber'] {
+  --tint: var(--color-human-ink);
+  --lamp: #ffc143;
+}
+.lights[data-light='green'],
+.housing [data-light='green'] {
+  --tint: var(--color-safe-ink);
+  --lamp: #52ed9e;
+}
+.tower {
+  width: 100%;
+  max-width: 101px;
+  margin-inline: auto;
+}
+.housing {
+  display: grid;
+  container-type: inline-size;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  aspect-ratio: 1 / 2.95;
+  align-items: center;
+  gap: 5%;
+  width: 100%;
+  margin: 0 auto;
+  padding: 29% 18%;
+  border-radius: 23% / 8%;
+  isolation: isolate;
+  position: relative;
+  background: linear-gradient(180deg, #454649 0%, #292a2c 4%, #1d1e20 54%, #151617 96%, #252527);
+  box-shadow:
+    0 1px 0 #ffffff60 inset,
+    1px 0 1px #ffffff28 inset,
+    -1px 0 1px #ffffff26 inset,
+    0 3px 4px #0005,
+    0 7px 0 #111,
+    0 8px 0 #fff1,
+    0 17px 30px -5px #000a,
+    0 30px 60px -26px #0009;
+}
+.housing:before {
+  content: '';
+  position: absolute;
+  inset: 1.55% 4.2%;
+  border-radius: 20% / 7.2%;
+  box-shadow:
+    inset 0 0 0 1px #0007,
+    0 1px 0 #ffffff13;
+  background: repeating-linear-gradient(130deg, #fff1, transparent 1px, transparent 3px);
+  opacity: 0.48;
+  pointer-events: none;
+}
+.rim {
+  border-radius: 50%;
+  aspect-ratio: 1;
+  width: 100%;
+  background: linear-gradient(155deg, #535458 0%, #18181a 30%, #060609 80%, #343538);
+  box-shadow:
+    0 1px 1px #ffffff42 inset,
+    0 2px 5px #000,
+    0 -1px 2px #000,
+    0 2px 1px #fff3;
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.rim:before {
+  content: '';
+  position: absolute;
+  inset: 5%;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 3px 4px #000,
+    0 -1px 1px #000,
+    0 1px 1px #ffffff26;
+  background: #0c0d0f;
+}
+.lens {
+  width: 81%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  position: relative;
+  isolation: isolate;
+  border-radius: 50%;
+  color: color-mix(in srgb, var(--lamp) 76%, #222);
+  background: radial-gradient(
+    ellipse at 50% 30%,
+    color-mix(in srgb, var(--lamp) 26%, #191919),
+    color-mix(in srgb, var(--lamp) 14%, #080909)
+  );
+  box-shadow:
+    0 0 0 1px #000,
+    0 2px 4px #000b inset,
+    0 -1px 2px #fff1 inset;
+}
+.lens:before,
+.lens:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.lens:before {
+  background:
+    radial-gradient(#0006 0.65px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(#fff3 0.6px, transparent 1px) 2px 2px / 4px 4px;
+  opacity: 0.85;
+}
+.lens:after {
+  background: radial-gradient(ellipse 80% 47% at 43% 0%, #fff5, transparent 80%), linear-gradient(176deg, #ffffff06 43%, transparent 44%);
+  box-shadow:
+    0 1px 1px #ffffff4d inset,
+    0 -2px 2px #fff2 inset;
+}
+.lens > span,
+.lens > svg {
+  position: absolute;
+  z-index: 1;
+}
+.housing button[aria-pressed='false']:hover .lens {
+  color: var(--lamp);
+  box-shadow: 0 0 22px -4px color-mix(in srgb, var(--lamp) 32%, transparent);
+}
+.housing button[aria-pressed='true'] .lens {
+  background: radial-gradient(
+    ellipse at 48% 42%,
+    color-mix(in srgb, var(--lamp) 56%, #fff),
+    var(--lamp) 57%,
+    color-mix(in srgb, var(--lamp) 51%, #111) 100%
+  );
+  color: color-mix(in srgb, var(--lamp) 16%, #121212);
+  box-shadow:
+    inset 0 0 5px #fffa,
+    0 0 9px color-mix(in srgb, var(--lamp) 80%, transparent),
+    0 0 22px color-mix(in srgb, var(--lamp) 45%, transparent),
+    0 0 80px color-mix(in srgb, var(--lamp) 34%, transparent);
+}
+.housing button[aria-pressed='true'] .lens:before {
+  opacity: 0.55;
+}
+.housing i {
+  width: 6.5%;
+  aspect-ratio: 1;
+  position: absolute;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #515256, #191a1c);
+  box-shadow:
+    0 1px 1px #fff3,
+    inset 0 -1px #000,
+    0 -1px 1px #000;
+}
+.housing i:before {
+  content: '';
+  position: absolute;
+  left: 15%;
+  right: 15%;
+  top: 44%;
+  height: 13%;
+  background: #0009;
+  rotate: 43deg;
+}
+.housing i:nth-of-type(odd) {
+  left: 12%;
+}
+.housing i:nth-of-type(even) {
+  right: 12%;
+  rotate: 81deg;
+}
+.housing i:nth-of-type(-n + 2) {
+  top: 4.7%;
+}
+.housing i:nth-of-type(n + 3) {
+  bottom: 4.7%;
+  rotate: 114deg;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lens {
+    transition:
+      box-shadow 0.3s,
+      color 0.3s;
+  }
+}
+
+@media (width < 660px) {
+  .tower {
+    max-width: 80px;
+  }
+}

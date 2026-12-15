@@ -1,0 +1,27 @@
+.team-mark {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  width: 14.5%;
+  aspect-ratio: 1;
+  border-radius: 29%;
+  background: linear-gradient(152deg, var(--color-strip), var(--color-panel));
+  box-shadow:
+    0 16px 31px -10px rgb(0 0 0 / 60%),
+    inset 0 0 0 1px var(--color-track-strong),
+    inset 0 2px 3px -2px var(--color-ink-3),
+    0 0 50px -6px color-mix(in srgb, var(--color-action) 26%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .team-pulse { animation: team-pulse 3.2s ease-out infinite; }
+}
+
+@keyframes team-pulse {
+  0% { stroke-dashoffset: 15; opacity: 0; }
+  15%, 62% { opacity: 1; }
+  78%, 100% { stroke-dashoffset: -100; opacity: 0; }
+}

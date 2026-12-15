@@ -24,7 +24,7 @@ export default function Nav() {
       }`}
     >
       <div className={cn(
-        'mx-auto flex h-16 max-w-7xl items-center justify-between px-5 sm:px-8 lg:grid lg:w-[86%] lg:grid-cols-[1fr_auto_1fr] lg:px-0 motion-safe:transition-[height] motion-safe:duration-300',
+        'mx-auto flex h-16 max-w-7xl items-center justify-between px-5 max-[310px]:px-2.5 sm:px-8 lg:grid lg:w-[86%] lg:grid-cols-[1fr_auto_1fr] lg:px-0 motion-safe:transition-[height] motion-safe:duration-300',
         !scrolled && 'sm:h-20 lg:h-22',
       )}>
         <a href="#top" className="flex w-fit items-center gap-1.5 text-lg font-semibold tracking-[-0.035em] text-white sm:text-xl">

@@ -1,0 +1,178 @@
+.flow {
+  display: grid;
+  grid-template-columns: 31% 29% 40%;
+  align-items: center;
+  margin-top: clamp(24px, 3vw, 40px);
+  text-align: left;
+}
+
+.notes {
+  display: grid;
+  grid-auto-rows: 1fr;
+  min-height: clamp(216px, 21vw, 276px);
+  font-size: clamp(12px, 1.15vw, 15px);
+  letter-spacing: -0.02em;
+  color: var(--color-ink-3);
+}
+
+.notes li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.notes li::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--color-ink-4);
+}
+
+.notes li::after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: var(--color-track-strong);
+}
+
+.notes .selected {
+  color: var(--color-ink);
+}
+.notes .selected::before {
+  background: var(--color-blocked-ink);
+}
+
+.notes[aria-hidden='true'] {
+  mask-image: linear-gradient(to left, black, transparent 85%);
+}
+.notes[aria-hidden='true'] li {
+  flex-direction: row-reverse;
+  gap: 0;
+}
+
+.count {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  background: radial-gradient(ellipse 55% 60% at 50% 50%, var(--color-panel) 10%, transparent);
+}
+
+.connections {
+  position: relative;
+  align-self: stretch;
+}
+.connections svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+
+.connections path {
+  stroke: var(--color-track-strong);
+  vector-effect: non-scaling-stroke;
+}
+
+.connections .pulse {
+  stroke-dasharray: 13 100;
+  stroke: var(--color-ink-2);
+  opacity: 0.6;
+}
+
+.connections .selected {
+  stroke: var(--color-action);
+}
+.selected path {
+  stroke: inherit;
+  opacity: 0.5;
+}
+
+.selected .pulse {
+  stroke: var(--color-action-hover);
+  filter: drop-shadow(0 0 5px var(--color-action));
+  opacity: 1;
+  stroke-width: 2;
+}
+
+@keyframes travel {
+  from {
+    stroke-dashoffset: 14;
+  }
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .connections[data-visible='true'] .pulse {
+    animation: travel 2.45s linear infinite;
+  }
+}
+
+.logo {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: clamp(50px, 5.6vw, 75px);
+  aspect-ratio: 1;
+  border-radius: 28%;
+  background: linear-gradient(150deg, #2c2d33, var(--color-panel));
+  display: grid;
+  place-items: center;
+  box-shadow:
+    0 10px 24px #0006,
+    0 0 32px #8fabf633,
+    inset 0 1px 1px #fff3,
+    inset 0 0 0 1px #ffffff12;
+}
+
+@media (width < 660px) {
+  .flow {
+    grid-template-columns: 1fr 1fr;
+    margin-top: 20px;
+  }
+  .notes {
+    min-height: 125px;
+    font-size: 13px;
+  }
+  .count {
+    align-items: flex-start;
+    padding-left: 12%;
+    background: radial-gradient(ellipse at 34% 50%, var(--color-panel) 31%, transparent 73%);
+  }
+  .connections svg {
+    width: 112%;
+    left: -12%;
+  }
+  .connections svg g:last-child {
+    display: none;
+  }
+  .connections::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    bottom: -10px;
+    left: 44%;
+    width: 1px;
+    background: var(--color-action);
+  }
+  .logo {
+    left: 44%;
+    width: 46px;
+    z-index: 1;
+  }
+  .flow[data-expanded='true'] {
+    display: block;
+  }
+  .flow[data-expanded='true'] .notes {
+    grid-auto-rows: minmax(24px, auto);
+  }
+  .flow[data-expanded='true'] .notes li::after,
+  .flow[data-expanded='true'] .connections {
+    display: none;
+  }
+}

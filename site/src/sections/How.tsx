@@ -1,239 +1,148 @@
-import { AnimatePresence, motion, useInView, useReducedMotion } from 'motion/react';
-import { useEffect, useRef, useState } from 'react';
-import { Check, Container, Pill, SectionHead } from '../ui';
+import { useState } from 'react';
+import mark from '../../../brand/mergelight-mark.svg';
+import { Button } from '../components/ui/button';
+import { ArrowRightIcon, ArrowUpRightIcon, RotateCwIcon } from '../lib/icons';
+import { SETUP } from '../links';
+import { Container } from '../ui';
+import ReviewLights, { verdicts, type Light } from './ReviewLights';
+import lights from './ReviewLights.module.css';
+import styles from './How.module.css';
 
-const LOOP = 13500;
-const FINAL = 12000;
-const PHASE = { s1: 0, b1: 2600, s2: 3400, lock: 4700, badge: 4950, b2: 5400, s3: 6200, reviewed: 8600, triage: 8800, queued: 9300, posted: 9800 };
+const examples = {
+  red: {
+    offer: 'Try it free for 14 days',
+    detail: 'The trial says “free” but checkout charges $29 today.',
+    action: 'See the fix',
+  },
+  amber: {
+    offer: 'Another 14 days free',
+    detail: 'Returning members get another trial. Is that intentional?',
+    action: 'Limit to new members',
+  },
+  green: {
+    offer: 'Try it free for 14 days',
+    detail: 'New members pay nothing until day 15.',
+    action: 'Show original',
+  },
+};
 
-const YAML: [string, string][] = [
-  ['- uses', ' mergelightai/mergelight@v0'],
-  ['  with', ''],
-  ['    provider', ' codex'],
-  ['    verify-with', ' antigravity'],
-  ['    auto-approve', ' true'],
-];
-
-const STEPS = [
-  { n: '1', title: 'Choose a repository', desc: 'Pick the branches to review. Setup opens a pull request with your GitHub Actions workflows.' },
-  { n: '2', title: 'Connect your AI', desc: 'Connect a subscription or save an API key. GitHub Actions stores your login as a repository secret.' },
-  { n: '3', title: 'See the first review', desc: 'Mergelight reviews the setup pull request itself. Merge it to turn on automatic reviews.' },
-];
-
-const connections = [
-  ['Claude Code', 'Claude', 'Anthropic'],
-  ['Codex', 'ChatGPT', 'OpenAI'],
-  ['Antigravity', 'Google AI', 'Gemini'],
-];
-
-function useClock(active: boolean, reduce: boolean | null) {
-  const [t, setT] = useState(0);
-  useEffect(() => {
-    if (reduce) {
-      setT(FINAL);
-      return;
-    }
-    if (!active) return;
-    let raf = 0;
-    let last = performance.now();
-    let acc = 0;
-    let lastPaint = 0;
-    const tick = (now: number) => {
-      acc = (acc + (now - last)) % LOOP;
-      last = now;
-      if (now - lastPaint > 33) {
-        lastPaint = now;
-        setT(acc);
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [active, reduce]);
-  return t;
-}
-
-const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
-
-function Card({ active, children, label }: { active: boolean; children: React.ReactNode; label: string }) {
+function Receipt({ light }: { light: Light }) {
+  const chargedToday = light === 'red';
   return (
-    // The dashboard's card: a strip-grey frame with a header line and a darker panel. The step that runs now gets
-    // the action colour's edge and a soft glow.
-    <div
-      className={`relative flex h-full min-h-[260px] flex-col rounded-[14px] bg-strip p-1 transition-shadow duration-500 ${
-        active ? 'shadow-[inset_0_0_0_1px_rgb(143_171_246/0.5),0_20px_60px_-24px_rgb(143_171_246/0.4)]' : 'hairline'
-      }`}
-    >
-      <div className="flex min-h-9 items-center gap-2 px-3">
-        <span className="size-2 rounded-full bg-track-strong" />
-        <span className="size-2 rounded-full bg-track-strong" />
-        <span className="size-2 rounded-full bg-track-strong" />
-        <span className="ml-2 truncate font-mono text-[11px] text-ink-3">{label}</span>
+    <div className={styles.receipt}>
+      <div className={styles.merchant}>
+        <span className="inline-flex items-center gap-[0.38em] text-[1.04em] font-[650] tracking-[-0.04em]">
+          <svg aria-hidden="true" viewBox="0 0 22 22" className="size-[1.5em] fill-[#655ccd]">
+            <path d="M1 18 10 3l9 15h-5l-4-7-4 7z" />
+            <circle cx="18" cy="5" r="2.4" />
+          </svg>
+          Summit
+        </span>
+        <span className="text-[0.87em] tracking-[-0.015em] text-[#6b6259] max-[375px]:sr-only">Sample checkout</span>
       </div>
-      <div className="flex-1 rounded-[10px] bg-panel p-4 hairline">{children}</div>
+      <h3>{examples[light].offer}</h3>
+      <dl>
+        <div>
+          <dt>Monthly plan</dt>
+          <dd>$29.00</dd>
+        </div>
+        <div>
+          <dt>First charge</dt>
+          <dd>{chargedToday ? 'Today' : 'Day 15'}</dd>
+        </div>
+        <div className={styles.total}>
+          <dt>Due today</dt>
+          <dd>
+            {chargedToday ? '$29.00' : '$0.00'}
+            {chargedToday && (
+              <svg aria-hidden="true" viewBox="0 0 100 48" preserveAspectRatio="none" fill="none">
+                <path
+                  d="M65 6 C17 -4 -10 19 8 35 C21 49 90 44 96 24 C100 9 83 4 51 3"
+                  stroke="#bd4732"
+                  strokeLinecap="round"
+                  strokeWidth="1.8"
+                />
+              </svg>
+            )}
+          </dd>
+        </div>
+      </dl>
     </div>
   );
 }
 
-function Lock({ closed }: { closed: boolean }) {
-  return (
-    <svg viewBox="0 0 16 16" className="size-4" fill="none" aria-hidden="true">
-      <rect x="3" y="7" width="10" height="7" rx="1.8" fill="currentColor" />
-      <motion.path
-        d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        animate={{ y: closed ? 0 : -1.6 }}
-        transition={{ type: 'spring', stiffness: 400, damping: 18 }}
-      />
-    </svg>
-  );
-}
-
 export default function How() {
-  const ref = useRef<HTMLDivElement>(null);
-  const inView = useInView(ref, { amount: 0.15 });
-  const reduce = useReducedMotion();
-  const t = useClock(inView, reduce);
-
-  const active = t < PHASE.s2 ? 0 : t < PHASE.s3 ? 1 : 2;
-  const beam = t < PHASE.b1 ? 0 : t < PHASE.s2 ? clamp((t - PHASE.b1) / (PHASE.s2 - PHASE.b1)) : t < PHASE.b2 ? 1 : t < PHASE.s3 ? 1 + clamp((t - PHASE.b2) / (PHASE.s3 - PHASE.b2)) : 2;
-  const lines = clamp(Math.floor(t / 240) + 1, 1, YAML.length);
-  const locked = t >= PHASE.lock;
-  const files = t < PHASE.s3 ? 0 : clamp(Math.floor((t - PHASE.s3) / 200) + 1, 1, 12);
-  const reviewed = t >= PHASE.reviewed;
+  const [light, setLight] = useState<Light>('red');
+  const example = examples[light];
 
   return (
-    <section id="how" className="relative border-t border-line py-28 sm:py-36">
-      <Container>
-        <SectionHead
-          eyebrow="How it works"
-          title="Choose who reviews your code."
-          lead="Run Claude Code, Codex or Antigravity in GitHub Actions. Pick one to review and a second to double-check, or let the same AI do both. Your provider bills API keys by usage."
-        />
+    <section id="how" className="border-b border-line">
+      <div id="lights" data-light={light} className={`${lights.lights} ${styles.section} scroll-mt-[88px]`}>
+        <Container>
+          <h2 className={styles.question}>
+            Would you ship{' '}
+            <span className="relative inline-block">
+              this?
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 165 17"
+                fill="none"
+                preserveAspectRatio="none"
+                className="absolute -bottom-[0.21em] -left-[1%] h-[0.3em] w-[102%] text-(--tint)"
+              >
+                <path
+                  d="M3 13Q69 -1 161 5 Q110 4 41 15"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
+          </h2>
+          <p className="mt-5 text-[clamp(14px,1.42vw,18px)] leading-[1.56] tracking-[-0.015em] text-balance text-ink-2 sm:mt-[22px]">
+            Pick a light to see what Mergelight flags in GitHub.
+          </p>
 
-        <div ref={ref} className="relative mt-16">
-          {/* Beam track (desktop) */}
-          <div aria-hidden="true" className="absolute inset-x-[16.6%] top-5 hidden h-px bg-track lg:block">
-            <div className="h-full bg-gradient-to-r from-action/0 via-action/70 to-action" style={{ width: `${(beam / 2) * 100}%` }} />
-            <div
-              className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-action shadow-[0_0_14px_4px_rgb(143_171_246/0.6)]"
-              style={{ left: `${(beam / 2) * 100}%`, opacity: t > FINAL - 100 && !reduce ? 0 : 1 }}
-            />
-          </div>
-
-          <div className="grid gap-10 lg:grid-cols-3 lg:gap-6">
-            {STEPS.map((s, i) => (
-              <div key={s.n} className={`flex min-w-0 flex-col transition-opacity duration-500 ${active === i || reduce ? 'opacity-100' : 'lg:opacity-80'}`}>
-                <div className="flex items-center gap-3 lg:flex-col lg:items-center lg:text-center">
-                  <span
-                    className={`relative z-10 grid size-10 shrink-0 place-items-center rounded-full font-mono text-sm transition-[color,background-color,box-shadow] duration-500 ${
-                      active > i
-                        ? 'bg-[color-mix(in_oklab,var(--color-safe)_14%,var(--color-panel))] text-safe-ink shadow-[inset_0_0_0_1px_rgb(112_160_124/0.45)]'
-                        : active === i
-                          ? 'bg-[color-mix(in_oklab,var(--color-action)_14%,var(--color-panel))] text-action shadow-[inset_0_0_0_1px_rgb(143_171_246/0.5)]'
-                          : 'bg-panel text-ink-4 hairline'
-                    }`}
-                  >
-                    {active > i ? <Check className="size-4" /> : s.n}
-                  </span>
-                  <h3 className="text-lg font-semibold tracking-tight text-ink lg:mt-4">{s.title}</h3>
-                </div>
-                <p className="mt-2 text-[15px] leading-relaxed text-ink-3 lg:mx-auto lg:min-h-[76px] lg:max-w-[300px] lg:text-center">{s.desc}</p>
-
-                <div className="mt-6 flex-1">
-                  {i === 0 && (
-                    <Card active={active === 0} label="Workflow excerpt">
-                      <div className="font-mono text-[12.5px] leading-[22px]">
-                        {YAML.map(([k, v], li) => (
-                          <motion.p
-                            key={li}
-                            className="whitespace-pre-wrap break-words"
-                            animate={{ opacity: li < lines ? 1 : 0, x: li < lines ? 0 : -6 }}
-                            transition={{ duration: 0.25 }}
-                          >
-                            <span className="text-ink-3">{k}</span>
-                            <span className="text-ink-4">:</span>
-                            <span className={v.includes('mergelight') ? 'text-action' : 'text-ink'}>{v}</span>
-                          </motion.p>
-                        ))}
-                      </div>
-                      <p className="mt-4 text-[13px] leading-relaxed text-ink-3">The setup page pins a release commit in place of @v0. You decide when to update.</p>
-                    </Card>
-                  )}
-
-                  {i === 1 && (
-                    <Card active={active === 1} label="Plan or API key">
-                      <div className="space-y-2.5">
-                        {connections.map(([agent, plan, api]) => (
-                          <div key={agent} className="flex items-center gap-3 text-[13px]">
-                            <span className={locked ? 'text-safe-ink' : 'text-ink-3'}><Lock closed={locked} /></span>
-                            <div>
-                              <p className="font-medium text-ink">{agent}</p>
-                              <p className="text-ink-3">{plan} plan or {api} API key</p>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                      <motion.p animate={{ opacity: t >= PHASE.badge ? 1 : 0 }} className="mt-3 text-xs text-safe-ink">
-                        Stored in GitHub Actions secrets
-                      </motion.p>
-                    </Card>
-                  )}
-
-                  {i === 2 && (
-                    <Card active={active === 2} label="Pull request #482">
-                      <ul className="space-y-2.5 text-[13.5px]">
-                        <li className="flex items-center gap-3">
-                          {reviewed ? (
-                            <span className="grid size-4 shrink-0 place-items-center rounded-full bg-safe text-panel"><Check className="size-3" /></span>
-                          ) : (
-                            <span className={`size-4 shrink-0 rounded-full border-2 ${files ? 'animate-spin border-human/30 border-t-human' : 'border-ink-4/40'}`} />
-                          )}
-                          <span className="shrink-0 font-medium text-ink">Codex</span>
-                          <span className="truncate text-ink-3">{reviewed ? 'Reviewed 12 files' : files ? `Reviewing ${files} of 12 files` : 'Waiting for the PR'}</span>
-                        </li>
-                        <motion.li className="flex items-center gap-3" animate={{ opacity: t >= PHASE.triage ? 1 : 0.25 }}>
-                          <span className={`grid size-4 shrink-0 place-items-center rounded-full ${t >= PHASE.triage ? 'bg-safe text-panel' : 'border-2 border-ink-4/40'}`}>
-                            {t >= PHASE.triage && <Check className="size-3" />}
-                          </span>
-                          <span className="shrink-0 font-medium text-ink">Antigravity</span>
-                          <span className="truncate text-ink-3">{t >= PHASE.triage ? 'Checked findings' : 'Queued'}</span>
-                        </motion.li>
-                        <motion.li className="flex items-center gap-3" animate={{ opacity: t >= PHASE.queued ? 1 : 0.25 }}>
-                          <span className="size-4 shrink-0 rounded-full border-2 border-ink-4/50" />
-                          <span className="shrink-0 font-medium text-ink">Next push</span>
-                          <span className="truncate text-ink-3">Recheck changes</span>
-                        </motion.li>
-                      </ul>
-                      <AnimatePresence>
-                        {t >= PHASE.posted && (
-                          <motion.div
-                            initial={{ opacity: 0, y: 8, scale: 0.98 }}
-                            animate={{ opacity: 1, y: 0, scale: 1 }}
-                            exit={{ opacity: 0 }}
-                            className="mt-4 flex items-center gap-2.5 rounded-[8px] bg-shell px-3 py-2.5 hairline"
-                          >
-                            <img src="/logo.png" alt="" width={18} height={18} className="size-[18px] rounded" />
-                            <span className="text-[13px] text-ink">Summary updated</span>
-                            <Pill tone="blocked" className="ml-auto h-5 text-[11.5px]">1 bug</Pill>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </Card>
-                  )}
-                </div>
+          <div className={styles.trail}>
+            <Receipt light={light} />
+            <span className={styles.wire} aria-hidden="true" />
+            <ReviewLights value={light} onChange={setLight} />
+            <span className={`${styles.wire} ${styles.outgoing}`} aria-hidden="true" />
+            <div className={styles.finding}>
+              <div className={styles.brand}>
+                <img src={mark} width={26} height={26} alt="" className="-ml-[0.2em] size-[1.68em]" /> Mergelight
               </div>
-            ))}
+              <div role="status" aria-atomic="true">
+                <h3 key={light} className="motion-safe:animate-in motion-safe:slide-in-from-bottom-1">
+                  {verdicts[light]}
+                </h3>
+                <p>{example.detail}</p>
+              </div>
+              <Button
+                variant="link"
+                onClick={() => setLight(light === 'green' ? 'red' : 'green')}
+                className="group px-0 text-[clamp(13px,1.08vw,15px)] text-action-hover hover:text-white hover:no-underline"
+              >
+                {example.action}
+                {light === 'green' ? (
+                  <RotateCwIcon />
+                ) : (
+                  <ArrowRightIcon className="motion-safe:transition-transform group-hover:translate-x-0.5" />
+                )}
+              </Button>
+            </div>
           </div>
-        </div>
-        <p className="mt-8 max-w-3xl text-[15px] leading-relaxed text-ink-3">
-          Your code goes from your runner to your chosen AI provider. Mergelight never receives your source code or AI login.
-          For a Google AI plan, setup gives you one command to run locally.{' '}
-          <a className="text-action hover:underline" href="/docs/quickstart/">Read the setup guide</a>
-        </p>
-      </Container>
+
+          <a
+            href={SETUP}
+            className="group mt-2.5 inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-action hover:text-action-hover min-[660px]:mt-[clamp(26px,3.8vw,52px)] lg:text-[15px]"
+          >
+            Get my first review{' '}
+            <ArrowUpRightIcon className="size-4 motion-safe:transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+          </a>
+        </Container>
+      </div>
     </section>
   );
 }
