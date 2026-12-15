@@ -170,7 +170,7 @@ function EstimateFields({ value, change, reset }: {
   return (
     <Collapsible.Panel className="h-[var(--collapsible-panel-height)] overflow-hidden motion-safe:transition-[height] motion-safe:duration-300 data-ending-style:h-0 data-starting-style:h-0">
       <div className="grid gap-5 px-1 pb-1 pt-6 sm:grid-cols-2 lg:grid-cols-3">
-        {field('current', 'Monthly review bill before tax ($)')}
+        {field('current', 'Monthly spend you’d replace before tax ($)')}
         {field('developers', 'Developers opening PRs')}
         <div className="grid min-w-0 content-start gap-2">
           <span id="estimate-plan" className="text-sm text-ink-2">Mergelight plan</span>
@@ -196,8 +196,10 @@ function EstimateFields({ value, change, reset }: {
 export default function Bills() {
   const [value, setValue] = useState<Scenario>(defaultEstimate);
   const result = compareCosts(value);
-  const scale = Math.max(result?.before ?? 0, result?.after ?? 0) || 1;
   const recorded = !value.billEdited;
+  const before = recorded ? billed.total : result?.before;
+  const scale = Math.max(before ?? 0, result?.after ?? 0) || 1;
+  const seats = validField('developers', value.developers) ? Number(value.developers) : 0;
 
   return (
     <section id="bills" className="bg-panel pb-20 pt-16 sm:pb-32 sm:pt-28">
@@ -210,27 +212,27 @@ export default function Bills() {
               </h2>
               <p className="mt-5 text-pretty text-[17px] leading-relaxed tracking-[-0.01em] text-ink-2">
                 {recorded
-                  ? 'A solo developer set Cursor to request a review after every push. This worst-case estimate includes all Copilot usage because GitHub doesn’t itemize reviews.'
-                  : 'Compare what you spend on code review with your Mergelight plan. The price stays the same as you open more pull requests.'}
+                  ? 'A Cursor rule requested a Copilot review after every push. The November bill includes all Copilot usage, so any usage you keep reduces the savings.'
+                  : 'Compare the monthly spending you can replace with the cost of your Mergelight plan. Opening more pull requests won’t change the seat price.'}
               </p>
             </div>
 
             <figure className="mt-10 min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0">
-              <Cost amount={result?.before} scale={scale} historical={recorded}>
+              <Cost amount={before} scale={scale} historical={recorded}>
                 {recorded ? 'Billed in November 2026' : 'Your review bill'}
               </Cost>
               {recorded && <BilledTools />}
               <div className="mt-7">
                 <Cost amount={result?.after} scale={scale} accent>
                   <img src={mark} width={30} height={30} alt="" className="-ml-1" />
-                  Mergelight {value.plan}
+                  <span>Mergelight {value.plan}{seats > 1 && ` · ${seats} seats`}</span>
                 </Cost>
               </div>
               <figcaption className="mt-2 text-pretty text-sm leading-relaxed text-ink-3">
                 {result ? (
                   <>
                     <p className="mb-1 font-medium text-ink">{monthlyDifference(result.monthly)}</p>
-                    Assumes you can replace the full bill each month on your existing AI plan. Excludes tax and third-party fees.
+                    Assumes you can replace the full amount each month on your existing AI plan. Excludes tax and third-party fees.
                   </>
                 ) : <p role="alert">Check the highlighted amounts in your estimate.</p>}
               </figcaption>
