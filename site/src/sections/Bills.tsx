@@ -1,18 +1,24 @@
 import { Collapsible } from '@base-ui/react/collapsible';
 import { motion, useReducedMotion } from 'motion/react';
 import { useState, type ReactNode } from 'react';
+import { siCoderabbit, siGithubcopilot } from 'simple-icons';
 import mark from '../../../brand/mergelight-mark.svg';
-import { compareCosts, prices, validField, type Estimate } from '../bills';
+import { billed, compareCosts, defaultEstimate, prices, validField, type Estimate } from '../bills';
 import { Button } from '../components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
 import { Input } from '../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
-import { ChevronDownIcon } from '../lib/icons';
-import { cn } from '../lib/utils';
+import { ChevronDownIcon, ScrollTextIcon } from '../lib/icons';
 import { Container, usd } from '../ui';
 
 // Each beam uses the same scale, from zero to the higher of the monthly totals.
-function Cost({ children, amount, scale, accent = false }: { children: ReactNode; amount?: number; scale: number; accent?: boolean }) {
+function Cost({ children, amount, scale, accent = false, historical = false }: {
+  children: ReactNode;
+  amount?: number;
+  scale: number;
+  accent?: boolean;
+  historical?: boolean;
+}) {
   const reduce = useReducedMotion();
   const width = `${100 * (amount ?? 0) / scale}%`;
   return (
@@ -22,7 +28,8 @@ function Cost({ children, amount, scale, accent = false }: { children: ReactNode
           {children}
         </h3>
         <p className={`whitespace-nowrap text-xl font-medium tracking-[-0.035em] sm:text-[2rem] ${accent ? 'text-action-hover' : 'text-ink'}`}>
-          {amount === undefined ? '—' : money(amount)} <span className="text-[13px] font-normal tracking-normal text-ink-3">/mo</span>
+          {amount === undefined ? '—' : money(amount)}
+          {!historical && <span className="ml-1 text-[13px] font-normal tracking-normal text-ink-3">/mo</span>}
         </p>
       </div>
       <motion.div
@@ -49,42 +56,98 @@ function Cost({ children, amount, scale, accent = false }: { children: ReactNode
   );
 }
 
-// Illustrative spending only. Changes stay in this tab, independently for each audience.
-type Audience = 'solo' | 'team';
-const examples: Record<Audience, Estimate> = {
-  solo: { plan: 'Free', developers: '1', current: '30', extra: '0' },
-  team: { plan: 'Light', developers: '10', current: '300', extra: '0' },
-};
+type Scenario = Estimate & { billEdited?: boolean };
 
-function planSummary(plan: Estimate['plan'], audience: Audience) {
-  switch (plan) {
-    case 'Free':
-      return audience === 'solo'
-        ? 'Get another set of eyes on your pull requests and send findings to your coding agent. Mergelight’s reviewer and agent tools are free.'
-        : 'Give your team automatic reviews and shared Markdown rules in each repository, with no Mergelight seat fees.';
-    case 'Light':
-      return `Share rules and review history across your team. Light costs ${usd(prices.Light)} per developer a month for private repos, regardless of review volume.`;
-    case 'Light (public repos)':
-      return 'Turn on Light for public repositories to get review memory, team rules and a dashboard at no charge.';
-    case 'Pro':
-      return `Automate recurring tasks like updating translations with Jobs. Pro includes Light and costs ${usd(prices.Pro)} per developer a month.`;
-  }
+const monthlyCharges = [
+  ['CodeRabbit subscription', 'Nov 5 to Dec 5, 2026', '', billed.subscription],
+  ['CodeRabbit usage-based reviews', 'Oct 5 to Nov 5, 2026', `${billed.reviewUnits.toLocaleString('en-US')} units × ${usd(billed.unitPrice, true)}`, billed.usageTotal],
+  ['GitHub Copilot usage', 'Oct 1 to 31, 2026', '', billed.copilot],
+] as const;
+
+function BillDetails() {
+  return (
+    <Dialog>
+      <DialogTrigger render={<Button variant="link" />} className="gap-1.5 px-0 text-[15px] text-ink-2 hover:text-ink hover:no-underline">
+        <ScrollTextIcon className="size-4" /> Bill details
+      </DialogTrigger>
+      <DialogContent className="max-h-[85dvh] gap-5 overflow-y-auto rounded-[14px] p-5 sm:max-w-lg sm:p-6">
+        <DialogHeader className="pr-9">
+          <DialogTitle className="text-xl tracking-tight">November 2026 bills</DialogTitle>
+          <DialogDescription className="leading-relaxed text-ink-2">
+            These charges come from one developer’s CodeRabbit invoice and GitHub receipt. The billing periods differ.
+          </DialogDescription>
+        </DialogHeader>
+        <dl className="divide-y divide-line rounded-[10px] bg-panel px-4 hairline">
+          {monthlyCharges.map(([name, dates, detail, amount]) => (
+            <div key={name} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 py-3.5">
+              <dt className="font-medium">{name}</dt>
+              <dd className="font-mono tabular-nums">{usd(amount, true)}</dd>
+              <dd className="col-span-2 mt-1 text-[13px] leading-relaxed text-ink-3">{dates}{detail && ` · ${detail}`}</dd>
+            </div>
+          ))}
+          <div className="flex items-center justify-between gap-2 py-4 font-medium">
+            <dt>Total billed</dt>
+            <dd className="tabular-nums">{usd(billed.total, true)}</dd>
+          </div>
+        </dl>
+        <p className="leading-relaxed text-ink-2">
+          GitHub groups reviews with other Copilot usage. This comparison includes the entire Copilot usage line and excludes unrelated GitHub charges.
+        </p>
+        <div className="border-t border-edge-strong pt-4 leading-relaxed text-ink-2">
+          <h3 className="mb-1.5 font-medium text-ink">How the estimate works</h3>
+          The starting comparison uses one Mergelight Light subscription at {usd(prices.Light)} a month. The annual
+          figure assumes you can replace the full billed amount every month on your existing AI plan. Taxes and third-party fees are excluded.
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function BilledTools() {
+  return (
+    <div className="mt-1 flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink-2">
+      {([[siCoderabbit, 'CodeRabbit', billed.codeRabbit], [siGithubcopilot, 'Copilot usage', billed.copilot]] as const).map(([icon, name, amount]) => (
+        <span key={name} className="flex items-center gap-2">
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 fill-current"><path d={icon.path} /></svg>
+          {name} <span className="font-medium tabular-nums text-ink">{usd(amount, true)}</span>
+        </span>
+      ))}
+    </div>
+  );
 }
 
 const money = (value: number) => usd(value, !Number.isInteger(value));
+
+function monthlyDifference(monthly: number) {
+  if (!monthly) return 'Same monthly cost';
+  return `${money(Math.abs(monthly))} ${monthly > 0 ? 'less' : 'more'} per month`;
+}
+
 const planOptions = Object.entries(prices).map(([name, price]) => ({
   value: name as Estimate['plan'],
   label: `${name} · ${usd(price)}${price ? ' per developer' : ''}`,
 }));
 
-function yearlyDifference(annual: number, developers: number) {
-  const size = developers === 1 ? '' : ` for ${developers} developers`;
-  if (!annual) return `Same yearly cost${size}`;
-  return `${money(Math.abs(annual))} ${annual > 0 ? 'less' : 'more'} per year${size}`;
+function AnnualImpact({ annual }: { annual?: number }) {
+  if (annual === undefined) return <>What could you save?</>;
+  if (annual === 0) return <>Your yearly cost stays the same.</>;
+  return (
+    <>
+      {annual > 0 ? 'You could save' : 'You’d pay'}{' '}
+      <span className="block">
+        <span className={annual > 0 ? 'text-action-hover' : 'text-ink'}>{money(Math.abs(annual))}</span>{' '}
+        {annual > 0 ? 'a year.' : 'more a year.'}
+      </span>
+    </>
+  );
 }
 
-function EstimateFields({ value, change, solo }: { value: Estimate; change: (next: Estimate) => void; solo: boolean }) {
-  function field(key: 'current' | 'extra' | 'developers', label: string) {
+function EstimateFields({ value, change, reset }: {
+  value: Estimate;
+  change: (next: Estimate) => void;
+  reset: () => void;
+}) {
+  function field(key: 'current' | 'developers', label: string) {
     return (
       <label className="grid min-w-0 content-start gap-2 text-sm text-ink-2">
         {label}
@@ -106,9 +169,9 @@ function EstimateFields({ value, change, solo }: { value: Estimate; change: (nex
   }
   return (
     <Collapsible.Panel className="h-[var(--collapsible-panel-height)] overflow-hidden motion-safe:transition-[height] motion-safe:duration-300 data-ending-style:h-0 data-starting-style:h-0">
-      <div className={cn('grid gap-5 px-1 pb-1 pt-6 sm:grid-cols-2', solo ? 'lg:grid-cols-3' : 'lg:grid-cols-4')}>
-        {field('current', 'Monthly bill before tax ($)')}
-        {!solo && field('developers', 'Developers opening PRs')}
+      <div className="grid gap-5 px-1 pb-1 pt-6 sm:grid-cols-2 lg:grid-cols-3">
+        {field('current', 'Monthly spend you’d replace before tax ($)')}
+        {field('developers', 'Developers opening PRs')}
         <div className="grid min-w-0 content-start gap-2">
           <span id="estimate-plan" className="text-sm text-ink-2">Mergelight plan</span>
           <Select
@@ -124,77 +187,72 @@ function EstimateFields({ value, change, solo }: { value: Estimate; change: (nex
             </SelectContent>
           </Select>
         </div>
-        {field('extra', 'Extra Actions or API costs ($/mo)')}
       </div>
+      <Button variant="link" onClick={reset} className="mt-2 px-1 text-ink-2 hover:text-ink">Reset estimate</Button>
     </Collapsible.Panel>
   );
 }
 
 export default function Bills() {
-  const [audience, setAudience] = useState<Audience>('solo');
-  const [entries, setEntries] = useState(examples);
-  const value = entries[audience];
+  const [value, setValue] = useState<Scenario>(defaultEstimate);
   const result = compareCosts(value);
-  const scale = Math.max(result?.before ?? 0, result?.after ?? 0) || 1;
-  const solo = audience === 'solo';
-  const example = value.current === examples[audience].current;
+  const recorded = !value.billEdited;
+  const before = recorded ? billed.total : result?.before;
+  const scale = Math.max(before ?? 0, result?.after ?? 0) || 1;
+  const seats = validField('developers', value.developers) ? Number(value.developers) : 0;
 
   return (
     <section id="bills" className="bg-panel pb-20 pt-16 sm:pb-32 sm:pt-28">
       <Container>
         <Collapsible.Root id="compare" className="scroll-mt-24">
-          <Tabs
-            value={audience}
-            onValueChange={next => { if (next === 'solo' || next === 'team') setAudience(next); }}
-            className="grid min-w-0 items-center gap-x-16 gap-y-0 lg:grid-cols-[1fr_1.16fr] xl:gap-x-28"
-          >
+          <div className="grid min-w-0 items-center gap-x-16 lg:grid-cols-[1fr_1.16fr] xl:gap-x-28">
             <div className="lg:self-end">
-              <h2 className="text-balance text-[clamp(2rem,8vw,2.875rem)] font-[550] leading-[1.07] tracking-[-0.04em] text-ink">
-                What could you save?
+              <h2 aria-live="polite" aria-atomic="true" className="min-h-[2.14em] text-balance text-[clamp(2rem,9vw,3rem)] font-[550] leading-[1.07] tracking-[-0.04em] text-ink [overflow-wrap:anywhere]">
+                <AnnualImpact annual={result?.annual} />
               </h2>
-              <TabsList aria-label="Savings example" className="mt-6 rounded-[10px] bg-well p-1 hairline">
-                <TabsTrigger value="solo" className="rounded-[7px] dark:data-active:bg-panel">Solo developer</TabsTrigger>
-                <TabsTrigger value="team" className="rounded-[7px] dark:data-active:bg-panel">Team</TabsTrigger>
-              </TabsList>
+              <p className="mt-5 text-pretty text-[17px] leading-relaxed tracking-[-0.01em] text-ink-2">
+                {recorded
+                  ? 'A Cursor rule requested a Copilot review after every push. The November bill includes all Copilot usage, so any usage you keep reduces the savings.'
+                  : 'Compare the monthly spending you can replace with the cost of your Mergelight plan. Opening more pull requests won’t change the seat price.'}
+              </p>
             </div>
 
-            {(['solo', 'team'] as const).map(key => (
-              <TabsContent key={key} value={key} className="col-start-1 mt-5 text-pretty text-[17px] leading-relaxed tracking-[-0.01em] text-ink-2">
-                {planSummary(entries[key].plan, key)}
-              </TabsContent>
-            ))}
-
-            <figure className="mt-10 min-w-0 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:mt-0">
-              <Cost amount={result?.before} scale={scale}>{example ? 'Example review bill' : 'Current review bill'}</Cost>
-              <div className="mt-6">
+            <figure className="mt-10 min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0">
+              <Cost amount={before} scale={scale} historical={recorded}>
+                {recorded ? 'Billed in November 2026' : 'Your review bill'}
+              </Cost>
+              {recorded && <BilledTools />}
+              <div className="mt-7">
                 <Cost amount={result?.after} scale={scale} accent>
                   <img src={mark} width={30} height={30} alt="" className="-ml-1" />
-                  {result && result.extra > 0 ? 'With ' : ''}Mergelight {value.plan === 'Light (public repos)' ? 'Light' : value.plan}
+                  <span>Mergelight {value.plan}{seats > 1 && ` · ${seats} seats`}</span>
                 </Cost>
               </div>
               <figcaption className="mt-2 text-pretty text-sm leading-relaxed text-ink-3">
-                <p aria-live="polite" className="mb-1 text-[15px] font-medium text-ink">
-                  {result ? yearlyDifference(result.annual, Number(value.developers)) : 'Check the highlighted amounts in your estimate.'}
-                </p>
-                {result && (
+                {result ? (
                   <>
-                    Before tax, assuming you keep your AI plan.{' '}
-                    {result.extra > 0
-                      ? `Includes ${money(result.extra)} a month in added Actions or API costs.`
-                      : 'Edit the estimate to include extra Actions or API costs.'}
+                    <p className="mb-1 font-medium text-ink">{monthlyDifference(result.monthly)}</p>
+                    Assumes you can replace the full amount each month on your existing AI plan. Excludes tax and third-party fees.
                   </>
-                )}
+                ) : <p role="alert">Check the highlighted amounts in your estimate.</p>}
               </figcaption>
             </figure>
 
-            <Collapsible.Trigger
-              render={<Button variant="link" />}
-              className="group mt-5 w-fit justify-self-start gap-2 px-0 text-[15px] text-action hover:text-action-hover hover:no-underline lg:self-start"
-            >
-              Edit estimate <ChevronDownIcon className="size-4 motion-safe:transition-transform group-aria-expanded:rotate-180" />
-            </Collapsible.Trigger>
-          </Tabs>
-          <EstimateFields solo={solo} value={value} change={next => setEntries({ ...entries, [audience]: next })} />
+            <div className="mt-5 flex flex-wrap items-center gap-x-6 lg:self-start">
+              <BillDetails />
+              <Collapsible.Trigger
+                render={<Button variant="link" />}
+                className="group gap-2 px-0 text-[15px] text-action hover:text-action-hover hover:no-underline"
+              >
+                Edit estimate <ChevronDownIcon className="size-4 motion-safe:transition-transform group-aria-expanded:rotate-180" />
+              </Collapsible.Trigger>
+            </div>
+          </div>
+          <EstimateFields
+            value={value}
+            change={next => setValue({ ...next, billEdited: value.billEdited || next.current !== value.current })}
+            reset={() => setValue(defaultEstimate)}
+          />
         </Collapsible.Root>
       </Container>
     </section>
