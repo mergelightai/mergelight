@@ -71,7 +71,7 @@ const fromConfig = (c: OrgAiConfig | null | undefined): Draft => ({
   effort: c?.effort ?? AUTO,
 });
 
-const configKey = (c: OrgAiConfig | null | undefined): string =>
+const configKey = (c: Pick<OrgAiConfig, 'provider' | 'model' | 'verify_with' | 'verify_model' | 'effort'> | null | undefined): string =>
   `${c?.provider ?? ''}|${c?.model ?? ''}|${c?.verify_with ?? ''}|${c?.verify_model ?? ''}|${c?.effort ?? ''}`;
 
 const toPayload = (repoId: number | null, d: Draft): AiSettingsInput => {
@@ -458,15 +458,17 @@ export function AiSettingsCard({
   // another owner updated org settings in the meantime, keep the draft and let draftConflict warn before saving.
   useEffect(() => {
     if (prevOrgKey.current === savedOrgKey) return;
+    const prevKey = prevOrgKey.current;
     prevOrgKey.current = savedOrgKey;
-    if (justSavedOrg.current || !dirty || sameConfig(toPayload(null, draft), settings.org)) {
+    const draftKeyNow = configKey(toPayload(null, draft));
+    if (justSavedOrg.current || draftKeyNow === prevKey || draftKeyNow === savedOrgKey) {
       justSavedOrg.current = false;
       writeDraft(orgDraftKey, null);
       setDraft(fromConfig(settings.org));
       setDraftBaseKey(savedOrgKey);
       setError(null);
     }
-  }, [savedOrgKey, orgDraftKey, settings.org, dirty, draft]);
+  }, [savedOrgKey, orgDraftKey, settings.org, draft]);
 
   // Persist unsaved org edits alongside the saved settings key they started from; clear once clean.
   useEffect(() => {

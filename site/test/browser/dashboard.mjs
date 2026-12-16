@@ -1171,14 +1171,14 @@ const done = async (t) => {
   await wait(250);
   await t.page.type('[role=dialog] [aria-label="Reviewer model"]', 'sonnet');
   await t.click('[role=dialog] button', 'Save override');
-  await wait(1600);
+  await t.page.waitForFunction(() => /Your review AI settings couldn't load/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 10000 }).catch(() => null);
   expect(t.renewals.length === 1 && t.aiSaves.length === 0, 'expired session on AI save renews sign-in without saving');
   expect(/Your review AI settings couldn't load/.test(await t.text()), 'failed load after sign-in shows LoadError instead of dropping recovery');
   await t.click('main button', 'Try again');
-  await wait(500);
+  await t.page.waitForFunction(() => /Still could not load review AI settings/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 5000 }).catch(() => null);
   expect(/Still could not load review AI settings/.test(await t.text()), 'a second failed AI settings load shows explicit retry failure feedback');
   await t.click('main button', 'Try again');
-  await wait(600);
+  await t.page.waitForFunction(() => document.querySelector('[role=dialog] [aria-label="Reviewer model"]')?.value === 'sonnet', { timeout: 5000 }).catch(() => null);
   const restoredModel = await t.page.evaluate(() => document.querySelector('[role=dialog] [aria-label="Reviewer model"]')?.value);
   expect(restoredModel === 'sonnet', `after retry succeeds, the override dialog still re-opens with the draft intact (${restoredModel})`);
   await t.click('[role=dialog] button', 'Save override');
@@ -1188,20 +1188,28 @@ const done = async (t) => {
 }
 
 {
-  // An old org draft must not silently overwrite newer org settings saved by another owner.
+  // An old org draft must not silently overwrite newer org settings, and switching orgs must not erase a draft.
   const t = await open('review-ai-stale-draft');
   await t.signIn();
   await wait(400);
   await t.view('Settings');
   await wait(300);
-  await t.page.click('[aria-label="Reasoning effort"]');
+  // Make an unsaved Claude draft on acme, switch to fresh (whose saved reviewer is Claude) and back.
+  t.aiState['4004'].org = { provider: 'claude', model: null, verify_with: null, verify_model: null, effort: null, by: 'bob', updated_at: new Date().toISOString() };
+  await t.page.click('[aria-label="Who reviews"]');
   await wait(300);
-  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('High'))?.click());
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Claude'))?.click());
   await wait(250);
-  // Another owner updates org AI settings to Codex (gpt-5.4) while this owner holds an unsaved effort draft.
+  await t.menu('Switch org', 'fresh');
+  await t.page.waitForFunction(() => /Only an owner of fresh/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 5000 }).catch(() => null);
+  await t.menu('Switch org', 'acme');
+  await t.page.waitForFunction(() => /Choose which AI reviews pull requests.*acme/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 5000 }).catch(() => null);
+  const keptAfterSwitch = await t.page.evaluate(() => document.querySelector('[aria-label="Who reviews"]')?.textContent ?? '');
+  expect(/Claude/.test(keptAfterSwitch), `switching orgs and returning preserves unsaved org AI draft (${keptAfterSwitch})`);
+  // Another owner updates org AI settings to Codex (gpt-5.4) while this owner holds an unsaved draft.
   t.aiState['1001'].org = { provider: 'codex', model: 'gpt-5.4', verify_with: 'claude', verify_model: null, effort: null, by: 'bob', updated_at: new Date().toISOString() };
   await t.page.reload({ waitUntil: 'networkidle2' });
-  await wait(600);
+  await t.page.waitForFunction(() => /Organization AI settings changed since you started this draft/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 5000 }).catch(() => null);
   const conflictText = await t.text();
   expect(/Organization AI settings changed since you started this draft/.test(conflictText) && /Reviews with Codex \(gpt-5\.4\)/.test(conflictText), 'warns when an older org draft conflicts with newer saved settings');
   const saveDisabled = await t.page.evaluate(() => [...document.querySelectorAll('main button')].find((b) => b.textContent.trim() === 'Save')?.disabled);
@@ -1229,17 +1237,17 @@ const done = async (t) => {
   await wait(300);
   expect(/Your review AI settings couldn't load/.test(await t.text()), 'failed initial load shows an explicit error instead of hiding Review AI');
   await t.click('main button', 'Try again');
-  await wait(500);
+  await t.page.waitForFunction(() => /Review AI/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 5000 }).catch(() => null);
   expect(/Review AI/.test(await t.text()), 'retrying initial load shows the Review AI card');
   await t.page.click('[aria-label="Who reviews"]');
   await wait(300);
   await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Claude'))?.click());
   await wait(250);
   await t.click('main button', 'Save');
-  await wait(600);
+  await t.page.waitForFunction(() => /Your changes were saved, but the displayed settings could not be refreshed/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 5000 }).catch(() => null);
   expect(/Your changes were saved, but the displayed settings could not be refreshed/.test(await t.text()), 'failed post-save refresh shows explicit stale warning');
   await t.click('main button', 'Retry');
-  await wait(600);
+  await t.page.waitForFunction(() => /Reset to automatic/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 5000 }).catch(() => null);
   const recovered = await t.text();
   expect(!/could not be refreshed/.test(recovered) && /Reset to automatic/.test(recovered), 'retrying refresh loads the saved settings and clears the warning');
   await done(t);

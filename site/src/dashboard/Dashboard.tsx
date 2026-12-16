@@ -235,7 +235,7 @@ export default function Dashboard() {
     );
   }
 
-  const ready = view.kind === 'ready' ? view : null;
+  const ready = view.kind === 'ready' && view.overview.org.id === org.id ? view : null;
   return (
     <AppShell
       user={session.user}
@@ -258,7 +258,7 @@ export default function Dashboard() {
         setSession(null);
       }}
     >
-      {view.kind === 'loading' && <Spinning>Loading reviews</Spinning>}
+      {(view.kind === 'loading' || (view.kind === 'ready' && !ready)) && <Spinning>Loading reviews</Spinning>}
       {view.kind === 'off' && (
         <NotOn org={org}>
           {view.billing?.paddle && (
