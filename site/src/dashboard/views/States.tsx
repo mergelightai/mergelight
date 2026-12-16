@@ -185,15 +185,18 @@ export function NothingYet({ org, publicOnly = false }: { org: Org; publicOnly?:
         title="Reviews"
         lead={
           hostedDefault
-            ? `The dashboard is on for ${org.login}. Repositories on @v0 report here automatically; on an older or pinned version, add one line to ${which}'s workflow.`
-            : `The dashboard is on for ${org.login}. Add one line to the Mergelight step in ${which}'s workflow, and its next review shows up here.`
+            ? `The dashboard is on for ${org.login}. Repositories on @v0 with id-token: write report here automatically; on an older or pinned version, add one line to ${which}'s workflow.`
+            : `The dashboard is on for ${org.login}. Add id-token: write and one line to the Mergelight step in ${which}'s workflow, and its next review shows up here.`
         }
       />
       <div className="grid max-w-3xl gap-5">
         <GlassCard label="No reviews to show yet">
           <pre className="overflow-x-auto rounded-2xl bg-shell px-5 py-4 font-mono text-[13px] leading-6 text-muted-foreground">
-            {`- uses: mergelightai/mergelight@v0\n  with:\n    `}
+            {`permissions:\n  `}
+            <span className="text-safe-ink">{`id-token: write`}</span>
+            {`\n\n- uses: mergelightai/mergelight@v0\n  with:\n    `}
             <span className="text-safe-ink">{`server: ${SERVER}`}</span>
+            {hostedDefault ? '  # automatic on @v0' : ''}
           </pre>
           <p className="mt-4 text-[13px] leading-relaxed text-muted-foreground">A review then sends its numbers: the light, how many findings, which AI ran it and how long it took. It also sends the findings your team declined, with who declined each one and why. It never sends code.</p>
         </GlassCard>

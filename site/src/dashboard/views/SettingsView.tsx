@@ -51,20 +51,24 @@ function ConnectedReposCard({ org, overview, aiSettings, publicOnly }: { org: Or
     });
   }, [aiSettings, overview.repos]);
 
-  const reporting = repos.filter((r) => r.reviews > 0).length;
+  const paused = overview.plan_ended === true;
+  const withHistory = repos.filter((r) => r.reviews > 0).length;
+  const reporting = paused ? 0 : withHistory;
   const outdatedCount = repos.filter((r) => r.actionPinned === true && isOlderVersion(r.actionVersion, overview.latest_version)).length;
 
   return (
     <GlassCard label="Connected repositories" icon={<GitBranchIcon className="size-4" />}>
       <p className="text-[14px] leading-relaxed text-ink-3">
         Repositories where the Mergelight AI app is installed for {org.login}.{' '}
-        {hostedDefault ? (
+        {paused ? (
+          <>Reporting is paused while the plan is inactive; stored review history stays visible below.</>
+        ) : hostedDefault ? (
           <>
-            Workflows on <Code>@v0</Code> report to <Code>{host}</Code> automatically.
+            Workflows on <Code>@v0</Code> with <Code>id-token: write</Code> report to <Code>{host}</Code> automatically.
           </>
         ) : (
           <>
-            Set <Code>{`server: ${SERVER}`}</Code> in each workflow to report to <Code>{host}</Code>.
+            Set <Code>{`server: ${SERVER}`}</Code> with <Code>id-token: write</Code> in each workflow to report to <Code>{host}</Code>.
           </>
         )}
       </p>
@@ -72,8 +76,9 @@ function ConnectedReposCard({ org, overview, aiSettings, publicOnly }: { org: Or
         <ul className="mt-4 divide-y divide-white/[0.06] rounded-[10px] bg-shell hairline">
           {repos.map((r) => {
             const outdated = r.actionPinned === true && isOlderVersion(r.actionVersion, overview.latest_version);
-            const active = r.reviews > 0;
-            const dot = outdated ? 'bg-human' : active ? 'bg-safe' : 'bg-white/20';
+            const hasHistory = r.reviews > 0;
+            const active = !paused && hasHistory;
+            const dot = paused ? 'bg-white/20' : outdated ? 'bg-human' : active ? 'bg-safe' : 'bg-white/20';
             return (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-3">
                 <div className="flex min-w-0 items-center gap-2.5">
@@ -84,7 +89,7 @@ function ConnectedReposCard({ org, overview, aiSettings, publicOnly }: { org: Or
                       <ArrowUpRightIcon className="size-3.5 shrink-0 text-ink-4" />
                     </a>
                     <p className="mt-0.5 text-[12.5px] text-ink-3">
-                      {active ? (
+                      {hasHistory ? (
                         <>
                           {plural(r.reviews, 'review')} · last {ago(r.lastReviewAt)}
                           {r.actionVersion && (
@@ -97,13 +102,13 @@ function ConnectedReposCard({ org, overview, aiSettings, publicOnly }: { org: Or
                       ) : (
                         <>
                           No reviews reported yet
-                          {publicOnly && <span className="text-ink-4"> · private repos need a plan</span>}
+                          {publicOnly && !paused && <span className="text-ink-4"> · private repos need a plan</span>}
                         </>
                       )}
                     </p>
                   </div>
                 </div>
-                {outdated ? <Tag tone="human">Outdated</Tag> : active ? <Tag>Reporting</Tag> : <Tag>Waiting</Tag>}
+                {paused ? <Tag>Paused</Tag> : outdated ? <Tag tone="human">Outdated</Tag> : active ? <Tag>Reporting</Tag> : <Tag>Waiting</Tag>}
               </li>
             );
           })}
@@ -113,12 +118,20 @@ function ConnectedReposCard({ org, overview, aiSettings, publicOnly }: { org: Or
       )}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-4">
         <span className="text-[12.5px] text-ink-4">
-          {reporting} of {plural(repos.length, 'repository', 'repositories')} reporting
-          {outdatedCount > 0 ? ` · ${outdatedCount} behind ${overview.latest_version}` : ''}
+          {paused ? (
+            <>
+              Reporting paused · {withHistory} of {plural(repos.length, 'repository', 'repositories')} with past reviews
+            </>
+          ) : (
+            <>
+              {reporting} of {plural(repos.length, 'repository', 'repositories')} reporting
+              {outdatedCount > 0 ? ` · ${outdatedCount} behind ${overview.latest_version}` : ''}
+            </>
+          )}
         </span>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" className="gap-1.5" nativeButton={false} render={<a href="/setup/" target="_blank" rel="noreferrer" />}>
-            {outdatedCount > 0 || reporting < repos.length ? 'Update workflows in setup' : 'Open setup'}
+            {!paused && (outdatedCount > 0 || reporting < repos.length) ? 'Update workflows in setup' : 'Open setup'}
             <ExternalLinkIcon className="size-3.5" />
           </Button>
           <Button variant="ghost" size="sm" className="gap-1.5" nativeButton={false} render={<a href={ADD_REPOS_URL} target="_blank" rel="noreferrer" />}>

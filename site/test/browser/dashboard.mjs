@@ -825,7 +825,7 @@ const done = async (t) => {
   expect(/Only an admin of a repository can pick its skills\./.test(await t.text()) && !/New skill/.test(await t.text()), 'someone who is no admin sees no skill form, and is told who can');
   expect(/Only an admin of a repository can write its skills\./.test(await t.text()) && !/Write a skill/.test(await t.text()), `and no form to write a skill (${(await t.text()).slice(-400)})`);
   await t.view('Reviews');
-  expect(/No reviews to show yet/.test(await t.text()) && /repositories this sign-in can't see/.test(await t.text()) && (await t.text()).includes(`server: ${SERVER}`) && /It never sends code/.test(await t.text()), 'an org with no reviews yet shows the one line to add, and what a review sends');
+  expect(/No reviews to show yet/.test(await t.text()) && /id-token: write/.test(await t.text()) && /repositories this sign-in can't see/.test(await t.text()) && (await t.text()).includes(`server: ${SERVER}`) && /It never sends code/.test(await t.text()), 'an org with no reviews yet shows id-token: write, the server line, and what a review sends');
   await t.shot('3-nothing-yet');
 
   await t.page.evaluate(() => { window.location.hash = 'checks'; });
@@ -1156,6 +1156,7 @@ const done = async (t) => {
   await wait(500);
   page = await t.text();
   expect(/The Light plan for acme ended\./.test(page) && /Buy Light/.test(page), 'Pick a plan goes to Settings, where an owner can buy again');
+  expect(/Reporting paused · 2 of 2 repositories with past reviews/.test(page) && /Paused/.test(page) && !/2 of 2 repositories reporting/.test(page) && /2 reviews/.test(page), 'Connected repositories shows reporting as paused while keeping past review counts when the plan ended');
   delete OVERVIEWS[1001].plan_ended;
   await done(t);
 }

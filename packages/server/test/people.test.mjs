@@ -1429,7 +1429,8 @@ test("admin API: disabled without ADMIN_IDS, gated by permanent numeric user ID,
   await deleteOrg(pool, 9999);
 });
 
-test("deleting data for an org with a DB operator grant keeps its dashboard connected and preserves grant_only", async () => {
+test("deleting data for an org with a DB operator grant keeps its dashboard connected and preserves public opt-in choice", async () => {
+  // 1. Grant-only org (public_only = true, grant_only = true) stays grant_only = true.
   await withOrg(pool, ACME.id, (db) => db.query("update orgs set public_only = true, grant_only = true where id = $1", [ACME.id]));
   await withAdmin(pool, (db) =>
     db.query("insert into operator_grants (org_id, org_login, plan, granted_by) values ($1, 'acme', 'pro', 'ada')", [ACME.id]),
@@ -1439,8 +1440,34 @@ test("deleting data for an org with a DB operator grant keeps its dashboard conn
   const ov = await (await call(`/v1/orgs/${ACME.id}/overview`, { token: ada })).json();
   assert.deepEqual(ov.repos, []);
   assert.deepEqual(ov.reviews, []);
-  const row = (await withOrgRows(ACME.id, "select public_only, grant_only, data_deleted_at from orgs"))[0];
+  let row = (await withOrgRows(ACME.id, "select public_only, grant_only, data_deleted_at from orgs"))[0];
   assert.equal(row.public_only, true);
   assert.equal(row.grant_only, true);
   assert.ok(row.data_deleted_at);
+
+  // 2. Legacy operator-connected org (public_only = false, grant_only = false) that also received a grant
+  // must NOT silently turn on free public coverage when deleted and later revoked.
+  await withOrg(pool, ACME.id, (db) => db.query("update orgs set public_only = false, grant_only = false where id = $1", [ACME.id]));
+  assert.equal((await call(`/v1/orgs/${ACME.id}`, { method: "DELETE", token: ada, body: JSON.stringify({ confirm: "acme" }) })).status, 204);
+  row = (await withOrgRows(ACME.id, "select public_only, grant_only, data_deleted_at from orgs"))[0];
+  assert.equal(row.public_only, true);
+  assert.equal(row.grant_only, true);
+  await withAdmin(pool, (db) => db.query("delete from operator_grants where org_id = $1", [ACME.id]));
+  const legacyAfterRevoke = await (await call(`/v1/orgs/${ACME.id}/billing`, { token: ada })).json();
+  assert.equal(legacyAfterRevoke.covers, "none");
+  assert.equal(legacyAfterRevoke.ended, true);
+
+  // 3. Public-opted-in org (public_only = true, grant_only = false) with a grant preserves its public opt-in after delete + revoke.
+  await withOrg(pool, ACME.id, (db) => db.query("update orgs set public_only = true, grant_only = false where id = $1", [ACME.id]));
+  await withAdmin(pool, (db) =>
+    db.query("insert into operator_grants (org_id, org_login, plan, granted_by) values ($1, 'acme', 'light', 'ada')", [ACME.id]),
+  );
+  assert.equal((await call(`/v1/orgs/${ACME.id}`, { method: "DELETE", token: ada, body: JSON.stringify({ confirm: "acme" }) })).status, 204);
+  row = (await withOrgRows(ACME.id, "select public_only, grant_only from orgs"))[0];
+  assert.equal(row.public_only, true);
+  assert.equal(row.grant_only, false);
+  await withAdmin(pool, (db) => db.query("delete from operator_grants where org_id = $1", [ACME.id]));
+  const publicAfterRevoke = await (await call(`/v1/orgs/${ACME.id}/billing`, { token: ada })).json();
+  assert.equal(publicAfterRevoke.covers, "public");
+  assert.equal(publicAfterRevoke.ended, false);
 });

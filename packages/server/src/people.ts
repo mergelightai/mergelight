@@ -11,7 +11,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { HttpError } from "../../token-server/dist/token.js";
 import { checkoutData, paddleCall, readSubscription, type PaddleConfig } from "./billing.js";
-import { deleteOrg, isId, MEMORY_DAYS, withAdmin, withOrg, type Db, type Pool } from "./db.js";
+import { isId, MEMORY_DAYS, withAdmin, withOrg, type Db, type Pool } from "./db.js";
 import { DEFAULT_SIGN_IN_APP, lookUp, looksLikePersonToken, type Person, type Reach } from "./github.js";
 import { computePlan, NO_GRANTS, planOf, WORKING, type Grants, type PlanName } from "./plan.js";
 import { hiddenCharacter, isCheckName, isLineOfText, isModelName, isPathPattern, isSkillPath, isSkillText, plainEmoji, SKILL_TEXT_MAX } from "./validate.js";
@@ -387,19 +387,26 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
     if (grants.dashboard.has(orgId)) {
       throw new HttpError(409, "kept_on", `This server turns the dashboard on for ${reach.login} each time it starts, so its data would come back. Write to hello@mergelight.dev, and we delete it.`);
     }
-    const before = await withOrg(pool, orgId, async (db) => ({
-      plan: await planOf(db, orgId, grants),
-      grantOnly: (await db.query<{ grant_only: boolean }>("select grant_only from orgs where id = $1", [orgId])).rows[0]?.grant_only ?? false,
-    }));
-    if (!(await deleteOrg(pool, orgId))) throw new HttpError(404, "not_connected", "This org hasn't turned the Mergelight dashboard on.");
-    // An org that pays or holds an operator grant keeps its dashboard, empty: a paid plan runs until canceled at Paddle,
-    // and an operator grant stays active until revoked. The time of the delete stays with it, so earlier decisions can't come back.
-    if (before.plan.paid || before.plan.dbGranted) {
-      const keepGrantOnly = !before.plan.paid && before.grantOnly;
-      await withOrg(pool, orgId, (db) =>
-        db.query("insert into orgs (id, login, public_only, grant_only, data_deleted_at) values ($1, $2, true, $3, now()) on conflict (id) do update set login = excluded.login, public_only = true, grant_only = excluded.grant_only, data_deleted_at = now()", [orgId, reach.login, keepGrantOnly]),
-      );
-    }
+    const deleted = await withOrg(pool, orgId, async (db) => {
+      // Lock the org row first so a concurrent grant or subscription update serializes cleanly against delete and recreation.
+      const plan = await planOf(db, orgId, grants, { lock: true });
+      if (!plan.connected) return false;
+      const orgRow = (await db.query<{ public_only: boolean; grant_only: boolean }>("delete from orgs where id = $1 returning public_only, grant_only", [orgId])).rows[0];
+      if (!orgRow) return false;
+      // An org that pays or holds an operator grant keeps its dashboard, empty: a paid plan runs until canceled at Paddle,
+      // and an operator grant stays active until revoked. The time of the delete stays with it, so earlier decisions can't come back.
+      if (plan.paid || plan.dbGranted) {
+        // Paid plans include free public coverage; unpaid granted orgs only keep free public coverage if they had opted into it earlier.
+        const hadPublicOptIn = orgRow.public_only && !orgRow.grant_only;
+        const keepGrantOnly = !plan.paid && !hadPublicOptIn;
+        await db.query(
+          "insert into orgs (id, login, public_only, grant_only, data_deleted_at) values ($1, $2, true, $3, now())",
+          [orgId, reach.login, keepGrantOnly],
+        );
+      }
+      return true;
+    });
+    if (!deleted) throw new HttpError(404, "not_connected", "This org hasn't turned the Mergelight dashboard on.");
     return { status: 204, body: null };
   }
 
