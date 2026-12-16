@@ -226,7 +226,7 @@ export function SettingsView({
               <p className="mt-3 text-[14px] leading-relaxed text-ink-3">What {org.login} pays for stays on file, so the plan keeps running: the dashboard stays on, empty, and the next reviews are stored again. To stop paying, cancel the plan under Billing.</p>
             ) : dbGranted ? (
               <p className="mt-3 text-[14px] leading-relaxed text-ink-3">
-                {org.login} has an active operator grant, so the dashboard stays on, empty, and future reviews will be stored again. To stop storing reviews, ask the server operator to remove the grant or set <Code>server: off</Code> in your workflows.
+                {org.login} has an active operator grant, so the dashboard stays on, empty, and future reviews will be stored again. Set <Code>server: off</Code> in your workflows to stop all future storage, or ask the server operator to remove the grant (if free public-repo coverage was enabled earlier, delete the data again after the grant is removed).
               </p>
             ) : billing?.free ? (
               <p className="mt-3 text-[14px] leading-relaxed text-ink-3">

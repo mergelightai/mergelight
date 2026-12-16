@@ -177,9 +177,18 @@ export function LoadError({ onRetry, what, busy = false, note }: { onRetry: () =
 /** How to send the first review's numbers. Shown when the dashboard is on and has nothing yet. */
 export function NothingYet({ org, publicOnly = false }: { org: Org; publicOnly?: boolean }) {
   const which = publicOnly ? 'a public repository' : 'a repository';
+  const hostedDefault = SERVER.replace(/\/+$/, '') === 'https://cloud.mergelight.dev';
   return (
     <>
-      <ViewHeader eyebrow="Overview" title="Reviews" lead={`The dashboard is on for ${org.login}. Repositories on @v0 report here automatically; on an older or pinned version, add one line to ${which}'s workflow.`} />
+      <ViewHeader
+        eyebrow="Overview"
+        title="Reviews"
+        lead={
+          hostedDefault
+            ? `The dashboard is on for ${org.login}. Repositories on @v0 report here automatically; on an older or pinned version, add one line to ${which}'s workflow.`
+            : `The dashboard is on for ${org.login}. Add one line to the Mergelight step in ${which}'s workflow, and its next review shows up here.`
+        }
+      />
       <div className="grid max-w-3xl gap-5">
         <GlassCard label="No reviews to show yet">
           <pre className="overflow-x-auto rounded-2xl bg-shell px-5 py-4 font-mono text-[13px] leading-6 text-muted-foreground">

@@ -1336,10 +1336,11 @@ test("admin API: disabled without ADMIN_IDS, gated by permanent numeric user ID,
   assert.equal(admin.is_admin, true);
   assert.ok(admin.token);
 
-  // Operator with zero installs still receives a session with is_admin: true.
+  // Even a configured operator ID with zero approved-app installations gets no session,
+  // so a token from an unrelated GitHub App can never gain operator access.
   const deeAdmin = await signIn(DEE);
-  assert.equal(deeAdmin.is_admin, true);
-  assert.ok(deeAdmin.token);
+  assert.equal(deeAdmin.token, null);
+  assert.equal(deeAdmin.is_admin, undefined);
 
   // Non-admin (Bo, id 22) gets no is_admin flag and 403 on admin endpoints.
   const nonAdmin = await signIn(BO);

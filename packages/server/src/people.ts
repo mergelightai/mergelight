@@ -232,11 +232,12 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
       orgs.push({ id: r.id, login: r.login, connected: plan.connected, ...(plan.ended ? { plan_ended: true } : {}), repos: r.repos.size });
     }
 
-    const isAdmin = adminIds.has(person.id);
+    // Nothing to show means nothing to hold a session for. This also keeps a token that another app
+    // got for someone with no Mergelight installs from ever holding a session (including operator access),
+    // because visible installations are what prove the GitHub token came from an approved sign-in app.
+    if (!reach.length) return { status: 200, body: { token: null, expires_at: null, user: person, orgs: [] } };
 
-    // Nothing to show means nothing to hold a session for (unless the person is a server operator).
-    // This keeps a token that another app got for someone with no Mergelight installs from ever holding one.
-    if (!reach.length && !isAdmin) return { status: 200, body: { token: null, expires_at: null, user: person, orgs: [] } };
+    const isAdmin = adminIds.has(person.id);
 
     if (sessions.size >= MAX_SESSIONS) throw new HttpError(503, "busy", "The server is busy. Try again in a minute.");
     const state = persons.get(person.id) ?? { keys: [], window: { start: at, n: 0 } };

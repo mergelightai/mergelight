@@ -54,7 +54,7 @@ try {
   } else {
     const grant = await withOrg(pool, id, async (db) => (await db.query<{ plan: string }>("select plan from operator_grants where org_id = $1", [id])).rows[0]);
     if (grant) {
-      console.error(`${id} has an active operator grant (${grant.plan}) in operator_grants. Revoke it in the dashboard's Operator Admin view first before deleting this org.`);
+      console.error(`${id} has an active operator grant (${grant.plan}) in operator_grants. Revoke it in the dashboard's Operator Admin view (or remove its operator_grants row) first before deleting this org.`);
       process.exitCode = 1;
     } else {
       console.log((await deleteOrg(pool, id)) ? `Removed everything stored for ${id}.` : `Nothing was stored for ${id}.`);
