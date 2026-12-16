@@ -66,7 +66,7 @@ export function reviewNumbers(review: Review, env: Record<string, string | undef
   const version = versionTag();
   const ref = env.MERGELIGHT_ACTION_REF?.trim();
   // A pull request that changes the Mergelight workflow runs its own unmerged version; leave version/pinned
-  // null so the dashboard keeps reporting the base branch's version until the PR is actually merged.
+  // null so the dashboard keeps reporting the base branch's version until the PR merges and a later review runs.
   const fromPrWorkflow = Boolean(review.workflow_changed);
   return {
     pr: review.pr.number,
