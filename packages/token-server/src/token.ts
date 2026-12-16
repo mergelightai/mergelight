@@ -189,7 +189,7 @@ async function signingKey(kid: string, fetchImpl: typeof fetch, now: number): Pr
  * audience: who the token was made for. A token for another Mergelight service is refused here, so
  * a service that takes these tokens can never use one to get an app token from this server.
  */
-export async function verifyOidcToken(token: unknown, fetchImpl: typeof fetch = fetch, now = Date.now(), audience = OIDC_AUDIENCE): Promise<OidcClaims> {
+export async function verifyOidcToken(token: unknown, fetchImpl: typeof fetch = fetch, now = Date.now(), audience: string | readonly string[] = OIDC_AUDIENCE): Promise<OidcClaims> {
   const invalid = (why: string) => new HttpError(401, "invalid_token", `GitHub's OIDC token was rejected: ${why}.`);
   const parts = typeof token === "string" ? token.split(".") : [];
   if (parts.length !== 3) throw invalid("it isn't a JWT");
@@ -225,7 +225,8 @@ export async function verifyOidcToken(token: unknown, fetchImpl: typeof fetch = 
   const seconds = Math.floor(now / 1000);
   if (claims.iss !== OIDC_ISSUER) throw invalid("wrong issuer");
   const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-  if (!audiences.includes(audience)) throw invalid("wrong audience");
+  const expected = typeof audience === "string" ? [audience] : audience;
+  if (!expected.some((a) => audiences.includes(a))) throw invalid("wrong audience");
   if (typeof claims.exp !== "number" || claims.exp + CLOCK_SKEW_S < seconds) throw invalid("it expired");
   if (typeof claims.nbf === "number" && claims.nbf - CLOCK_SKEW_S > seconds) throw invalid("it isn't valid yet");
   return claims as OidcClaims;

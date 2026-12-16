@@ -464,3 +464,14 @@ test("review-app answers the browser's preflight, and reports GitHub's errors pl
   const failed = await handle(reviewAppRequest("acme/api"), env(), fakeReviewApp({ installation: 500 }).fetchImpl, NOW);
   assert.equal(failed.status, 502);
 });
+
+test("verifyOidcToken accepts any audience from a list and rejects others", async () => {
+  const { fetchImpl } = fakeGitHub();
+  const allowed = ["https://cloud.mergelight.dev", "https://mergelight-server.onrender.com"];
+  assert.equal((await verifyOidcToken(makeToken({ aud: "https://cloud.mergelight.dev" }), fetchImpl, NOW, allowed)).repository, "acme/widgets");
+  assert.equal((await verifyOidcToken(makeToken({ aud: "https://mergelight-server.onrender.com" }), fetchImpl, NOW, allowed)).repository, "acme/widgets");
+  await assert.rejects(
+    verifyOidcToken(makeToken({ aud: "https://other.example" }), fetchImpl, NOW, allowed),
+    (err) => err.status === 401 && err.code === "invalid_token",
+  );
+});

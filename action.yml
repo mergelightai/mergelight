@@ -121,15 +121,16 @@ inputs:
   server:
     description: >
       Address of a Mergelight server, for teams that use the dashboard: reviews in one place, memory
-      of what your team declined, rules for every review, your team's own skills and its own checks. Empty means off, and then
-      nothing about a review leaves your runner. With it, each run first shows the server GitHub's
-      signed token, which names the repository, branch, workflow and who started the run. If your
-      org turned the dashboard on, the run then sends the review's numbers (how many findings, the
-      light, how long it took) and the findings your team declined on that pull request: each one's
-      title, file and lines, the reason the person gave, and who declined it and when, so later
-      reviews leave it out. Never code, never
-      other findings, and never your AI login. Needs "id-token: write".
-    default: ""
+      of what your team declined, rules for every review, your team's own skills, its own checks, and
+      dashboard AI settings. Defaults to https://cloud.mergelight.dev; set to "off" (or "false") to
+      disable all server requests so nothing about a review leaves your runner. With it on, each run
+      first shows the server GitHub's signed token, which names the repository, branch, workflow and
+      who started the run. Only if your org turned the dashboard on does the run send the review's
+      numbers (how many findings, the light, how long it took) and the findings your team declined on
+      that pull request: each one's title, file and lines, the reason the person gave, and who
+      declined it and when, so later reviews leave it out. Never code, never other findings, and
+      never your AI login. Needs "id-token: write".
+    default: https://cloud.mergelight.dev
 
 outputs:
   jobs-changes:
@@ -185,6 +186,11 @@ runs:
       id: dashboard_ai
       if: >
         inputs.server != '' &&
+        inputs.server != 'off' &&
+        inputs.server != 'false' &&
+        inputs.server != 'none' &&
+        inputs.server != 'disabled' &&
+        inputs.server != '0' &&
         inputs.run != 'jobs' &&
         (github.event_name == 'pull_request' || github.event_name == 'pull_request_target' || github.event_name == 'issue_comment')
       shell: bash

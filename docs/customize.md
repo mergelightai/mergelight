@@ -15,7 +15,7 @@ Mergelight reviews with its own judgement until you tell it what your team cares
 | [Custom checks](#custom-checks) | Mergelight's server | A repository admin | Yes |
 | [Team memory](#team-memory) of declined findings | Mergelight's server | Anyone who can push declines a finding, or forgets one | Yes |
 
-The base branch is the branch a pull request merges into, like `main`. "Needs the dashboard" means your org has enabled the dashboard for the repository and your workflow sets the `server` input: see [The dashboard](#the-dashboard).
+The base branch is the branch a pull request merges into, like `main`. "Needs the dashboard" means your org has enabled the dashboard for the repository and your workflow connects to Mergelight's server (on by default on `@v0` with `id-token: write`): see [The dashboard](#the-dashboard).
 
 ## Instruction files it already reads
 
@@ -65,17 +65,17 @@ The [dashboard](https://mergelight.dev/dashboard/) is where your team sets what 
 
 1. **Sign in with GitHub** at [mergelight.dev/dashboard](https://mergelight.dev/dashboard/). Choose the account or organization where you installed Mergelight AI.
 2. **Choose a plan.** An organization owner or the owner of a personal account can activate Light for public repositories for free. For private or internal repositories, choose Light or Pro and enter the number of developers who open pull requests. Pro also includes [Jobs](jobs.md).
-3. **Connect your workflow.** Add the `server` input to the Mergelight step, and keep your other inputs as they are. The dashboard shows this line once it is on:
+3. **Connect your workflow.** Workflows on `@v0` connect to `https://cloud.mergelight.dev` automatically when `id-token: write` is present (which Mergelight's workflow files already have). If your workflow is pinned to an older release or you host your own server, set `server` explicitly:
 
 ```yaml
 - uses: mergelightai/mergelight@<keep your version>
   with:
-    server: https://mergelight-server.onrender.com
+    server: https://cloud.mergelight.dev
 ```
 
-Without `server`, a review never reads your dashboard settings, and later pull requests don't learn what your team declined. It needs the workflow's `id-token: write` permission, which Mergelight's workflow files already have.
+Set `server: off` (or `false`) to disable all server requests so nothing about a review leaves your runner.
 
-With `server` set, each run shows the server GitHub's signed token, which names the repository, branch, workflow and who started the run. Once your org is on, a run also sends the review's numbers and the findings your team declined. Never code. See [Inputs](github-action.md#inputs) and [Security](security.md).
+With the server on, each run shows the server GitHub's signed token, which names the repository, branch, workflow and who started the run. Only if your org turned the dashboard on does a run also send the review's numbers and the findings your team declined. Never code. See [Inputs](github-action.md#inputs) and [Security](security.md).
 
 ### What you can set
 
@@ -88,7 +88,7 @@ With `server` set, each run shows the server GitHub's signed token, which names 
 
 A pull request can't change your rules, skills or checks: they live on the server, and skill folders are read from the base branch. A review run only reads them. The server logs every change made on the dashboard, with who made it and when.
 
-If your workflow sets `server` and the server can't be reached, the review runs without your dashboard settings and decisions, and says so in its summary. Mergelight then doesn't approve the pull request.
+If the server can't be reached, the review runs without your dashboard settings and decisions, and says so in its summary. Mergelight then doesn't approve the pull request.
 
 ### Rules and files that always need a human
 
@@ -159,7 +159,7 @@ There are three ways to decline with a reason:
 For example, you resolve "Validate the requested page size" in `src/routes/projects.ts` and reply "The gateway rejects any other size before it gets here." A later pull request that makes the same change in that file doesn't report it.
 
 - Only people who can push to the repository count.
-- It needs the dashboard on and the `server` input set. Without them, a decision still counts on its own pull request, but later pull requests don't know it.
+- It needs the dashboard on (and `server` not set to `off`). Without the dashboard, a decision still counts on its own pull request, but later pull requests don't know it.
 - The next review of that pull request saves it. A comment that mentions `@mergelight-ai` starts that review at once. A reason given after the last review of a pull request that then merges is not saved.
 - A decision covers one problem in one file. It never covers another file or another kind of problem.
 - The review reads the code first. If the code changed so the reason no longer fits, or the reason is wrong on a fact it can check in the code, it ignores the decision.

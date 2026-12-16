@@ -52,7 +52,7 @@ function ServerAddress() {
   const host = SERVER.replace(/^https?:\/\//, '');
   return (
     <div className="flex h-9 items-center gap-2 rounded-[8px] bg-panel pl-3.5 pr-1 hairline">
-      <span className="truncate font-mono text-[12.5px] text-ink-2" title="The server address for the server: line in your workflow">
+      <span className="truncate font-mono text-[12.5px] text-ink-2" title="Mergelight server address (default on @v0, or set server: in older workflows)">
         {host}
       </span>
       <button

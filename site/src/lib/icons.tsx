@@ -20,6 +20,7 @@ import {
   CheckmarkCircle02Icon,
   CreditCardIcon as CreditCard,
   CustomerSupportIcon,
+  GitBranchIcon as GitBranch,
   GitPullRequestIcon as GitPullRequest,
   InformationCircleIcon,
   LegalDocument01Icon,
@@ -30,6 +31,8 @@ import {
   PuzzleIcon as Puzzle,
   RefreshIcon,
   SentIcon,
+  ServerStack01Icon,
+  Shield01Icon,
   SidebarLeftIcon,
   SquareLock02Icon,
   Tick02Icon,
@@ -80,3 +83,6 @@ export const CircleAlertIcon = make(AlertCircleIcon);
 export const FolderIcon = make(Folder01Icon);
 export const PencilIcon = make(PencilEdit02Icon);
 export const ArrowRightIcon = make(ArrowRight02Icon);
+export const GitBranchIcon = make(GitBranch);
+export const ShieldIcon = make(Shield01Icon);
+export const ServerIcon = make(ServerStack01Icon);

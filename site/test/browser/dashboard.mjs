@@ -8,7 +8,7 @@ import puppeteer from 'puppeteer-core';
 const dist = process.env.DIST ?? new URL('../../dist', import.meta.url).pathname;
 const out = `${mkdtempSync(join(tmpdir(), 'mergelight-dashboard-'))}/`;
 const base = 'https://mergelight.dev';
-const SERVER = 'https://mergelight-server.onrender.com';
+const SERVER = 'https://cloud.mergelight.dev';
 const GITHUB_TOKEN = `ghu_${'g'.repeat(36)}`;
 const SESSION_TOKEN = 'session-token-of-the-server';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -131,7 +131,47 @@ const PRO_PRICE = PADDLE.prices.pro;
 let failures = 0;
 const expect = (ok, what) => { console.log(`  ${ok ? 'ok ' : 'FAIL'} ${what}`); if (!ok) failures++; };
 
-async function open(name, { signedOutAfter = Infinity, serverDown = false, forgetFails = false, signedOutOnAdd = false, signedOutOnWrite = false, signedOutOnAiSave = false, noOrgs = false, skillsFail = false, aiRefreshFailsOnce = false, aiInitialFails = 0, aiFailAfterRenew = 0, keptOn = false, billing = null } = {}) {
+async function open(name, { signedOutAfter = Infinity, serverDown = false, forgetFails = false, signedOutOnAdd = false, signedOutOnWrite = false, signedOutOnAiSave = false, noOrgs = false, isAdmin = false, skillsFail = false, aiRefreshFailsOnce = false, aiInitialFails = 0, aiFailAfterRenew = 0, keptOn = false, billing = null } = {}) {
+  /** Operator admin state for admin-panel tests. */
+  const adminGrants = [];
+  const adminOrgs = [
+    {
+      id: 1001,
+      login: 'acme',
+      connected: true,
+      public_only: false,
+      connected_at: hoursAgo(400),
+      covers: 'all',
+      jobs: true,
+      paid_plan: null,
+      billing: null,
+      grant: null,
+      env_dashboard: true,
+      env_jobs: true,
+      repos: 2,
+      reviews: 3,
+      last_review_at: hoursAgo(1),
+      ai: { provider: 'claude', verify_with: 'codex', effort: 'high' },
+    },
+    {
+      id: 3003,
+      login: 'quiet',
+      connected: true,
+      public_only: true,
+      connected_at: hoursAgo(200),
+      covers: 'public',
+      jobs: false,
+      paid_plan: null,
+      billing: { plan: 'light', seats: 2, status: 'canceled', current_period_end: null },
+      grant: null,
+      env_dashboard: false,
+      env_jobs: false,
+      repos: 0,
+      reviews: 0,
+      last_review_at: null,
+      ai: null,
+    },
+  ];
   /** For the tests that sell plans: each org's billing page, the orgs that paid since, and the plan changes asked for. */
   const plans = { billing: billing ?? {}, paid: new Set(), free: new Set(), changes: [], portals: 0 };
   /** Orgs the page asked the server to delete everything of, with what was typed. A deleted one is off from then on. */
@@ -187,9 +227,65 @@ async function open(name, { signedOutAfter = Infinity, serverDown = false, forge
       if (m === 'OPTIONS') return req.respond({ status: 204, headers: cors });
       calls.push({ m, path: u.pathname, auth: req.headers().authorization ?? '' });
       if (serverDown) return json(req, { error: 'server_error' }, 500);
-      // Like the real server: a sign-in with nothing to show gets no session token.
-      if (u.pathname === '/v1/session' && m === 'POST') return json(req, noOrgs ? { ...SESSION, token: null, expires_at: null, orgs: [] } : SESSION, 201);
+      // Like the real server: a sign-in with nothing to show gets no session token (unless operator).
+      if (u.pathname === '/v1/session' && m === 'POST') {
+        const baseSession = noOrgs
+          ? isAdmin
+            ? { ...SESSION, orgs: [], is_admin: true }
+            : { ...SESSION, token: null, expires_at: null, orgs: [] }
+          : isAdmin
+            ? { ...SESSION, is_admin: true }
+            : SESSION;
+        return json(req, baseSession, 201);
+      }
       if (u.pathname === '/v1/session' && m === 'DELETE') return req.respond({ status: 204, headers: cors });
+      if (u.pathname === '/v1/admin/overview' && m === 'GET') {
+        if (!isAdmin) return json(req, { error: 'forbidden' }, 403);
+        return json(req, {
+          server: {
+            public_urls: [SERVER, 'https://mergelight-server.onrender.com'],
+            paddle_env: 'live',
+            env_connect_orgs: [{ id: 1001, login: 'acme' }],
+            env_jobs_orgs: [1001],
+          },
+          orgs: adminOrgs,
+        });
+      }
+      const adminGrant = /^\/v1\/admin\/orgs\/(\d+)\/grant$/.exec(u.pathname);
+      if (adminGrant && m === 'POST') {
+        if (!isAdmin) return json(req, { error: 'forbidden' }, 403);
+        const orgId = Number(adminGrant[1]);
+        const body = JSON.parse(req.postData() ?? '{}');
+        adminGrants.push({ orgId, ...body });
+        let target = adminOrgs.find((o) => o.id === orgId);
+        if (!target && body.plan) {
+          target = {
+            id: orgId,
+            login: body.login,
+            connected: true,
+            public_only: true,
+            connected_at: new Date().toISOString(),
+            covers: 'all',
+            jobs: body.plan === 'pro',
+            paid_plan: null,
+            billing: null,
+            grant: null,
+            env_dashboard: false,
+            env_jobs: false,
+            repos: 0,
+            reviews: 0,
+            last_review_at: null,
+            ai: null,
+          };
+          adminOrgs.push(target);
+        }
+        if (target) {
+          target.grant = body.plan ? { plan: body.plan, note: body.note ?? null, granted_by: 'ada', updated_at: new Date().toISOString() } : null;
+          target.covers = body.plan ? 'all' : target.public_only ? 'public' : 'none';
+          target.jobs = body.plan === 'pro' || target.env_jobs;
+        }
+        return json(req, { ok: true, org_id: orgId, plan: body.plan });
+      }
       const whole = /^\/v1\/orgs\/(\d+)$/.exec(u.pathname)?.[1];
       if (whole && m === 'DELETE') {
         const { confirm } = JSON.parse(req.postData() ?? '{}');
@@ -456,7 +552,7 @@ async function open(name, { signedOutAfter = Infinity, serverDown = false, forge
     return { href, state };
   };
   console.log(`\n== ${name}`);
-  return { page, plans, calls, deletes, exchanges, renewals, forgotten, added, removed, skillsAdded, skillsRemoved, written, writtenRemoved, checksAdded, checksRemoved, aiState, aiSaves, aiRemovals, errors, text, click, toggleMenu, menu, view, options, choose, dialog, signIn, comeBackFromGitHub, shot: (file) => page.screenshot({ path: `${out}${file}.png`, fullPage: true }).catch(() => {}) };
+  return { page, plans, calls, deletes, exchanges, renewals, forgotten, added, removed, skillsAdded, skillsRemoved, written, writtenRemoved, checksAdded, checksRemoved, aiState, aiSaves, aiRemovals, adminGrants, errors, text, click, toggleMenu, menu, view, options, choose, dialog, signIn, comeBackFromGitHub, shot: (file) => page.screenshot({ path: `${out}${file}.png`, fullPage: true }).catch(() => {}) };
 }
 const done = async (t) => {
   if (t.errors.length) { console.log('  page errors', t.errors.slice(0, 3)); failures++; }
@@ -976,8 +1072,8 @@ const done = async (t) => {
   expect(/Payment done\. Turning the dashboard on for quiet\./.test(page), 'after the payment the page says it is turning the dashboard on');
   // Paddle tells the server a moment later.
   t.plans.paid.add('3003');
-  await t.page.waitForFunction(() => /The dashboard is on for quiet\. Add one line/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 10000 }).catch(() => null);
-  expect(/The dashboard is on for quiet\. Add one line/.test(await t.text()), 'once the server has heard from Paddle, the dashboard is on, with no reload by hand');
+  await t.page.waitForFunction(() => /The dashboard is on for quiet\. Repositories on @v0/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 10000 }).catch(() => null);
+  expect(/The dashboard is on for quiet\. Repositories on @v0/.test(await t.text()), 'once the server has heard from Paddle, the dashboard is on, with no reload by hand');
   turnOff('3003');
   await done(t);
 }
@@ -990,9 +1086,9 @@ const done = async (t) => {
   await wait(500);
   expect(/Only public repositories\? Light is free for them\./.test(await t.text()), 'an org with nothing stored is offered Light for free for its public repositories');
   await t.click('main button', 'Turn on for free');
-  await t.page.waitForFunction(() => /The dashboard is on for opensrc\. Add one line/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 10000 }).catch(() => null);
+  await t.page.waitForFunction(() => /The dashboard is on for opensrc\. Repositories on @v0/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 10000 }).catch(() => null);
   const page = await t.text();
-  expect(t.plans.free.has('4005') && /The dashboard is on for opensrc\. Add one line/.test(page), 'one click turns it on, and the page shows the dashboard');
+  expect(t.plans.free.has('4005') && /The dashboard is on for opensrc\. Repositories on @v0/.test(page), 'one click turns it on, and the page shows the dashboard');
   expect(/Light is free for opensrc's public repositories\. Reviews of its private and internal repositories don't use the dashboard/.test(page), 'and says that private repositories need a plan');
   await t.shot('free-for-public');
   SESSION.orgs.pop();
@@ -1090,13 +1186,15 @@ const done = async (t) => {
   await wait(400);
   await t.view('Settings');
   await wait(300);
-  expect(/Review AI/.test(await t.text()), 'Settings shows the Review AI card');
+  expect(/Review AI/.test(await t.text()) && /Connected repositories/.test(await t.text()) && /2 of 2 repositories reporting/.test(await t.text()), 'Settings shows the Review AI and Connected repositories cards');
 
   // Org owner picks Claude (opus) reviewing, Codex checking, and medium effort, then saves.
   await t.page.click('[aria-label="Who reviews"]');
   await wait(300);
   await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Claude'))?.click());
   await wait(250);
+  await t.page.evaluate(() => [...document.querySelectorAll('main button')].find((b) => b.textContent.trim().startsWith('Custom models'))?.click());
+  await wait(200);
   await t.page.type('[aria-label="Reviewer model"]', 'opus');
   await t.page.click('[aria-label="Who checks findings"]');
   await wait(300);
@@ -1130,6 +1228,8 @@ const done = async (t) => {
   await wait(300);
   await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Codex'))?.click());
   await wait(250);
+  await t.page.evaluate(() => [...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim().startsWith('Custom models'))?.click());
+  await wait(200);
   await t.page.type('[role=dialog] [aria-label="Reviewer model"]', 'gpt-5.4');
   await t.click('[role=dialog] button', 'Save override');
   await wait(600);
@@ -1169,6 +1269,8 @@ const done = async (t) => {
   await wait(300);
   await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Claude'))?.click());
   await wait(250);
+  await t.page.evaluate(() => [...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim().startsWith('Custom models'))?.click());
+  await wait(200);
   await t.page.type('[role=dialog] [aria-label="Reviewer model"]', 'sonnet');
   await t.click('[role=dialog] button', 'Save override');
   await t.page.waitForFunction(() => /Your review AI settings couldn't load/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 10000 }).catch(() => null);
@@ -1224,6 +1326,8 @@ const done = async (t) => {
   await wait(300);
   await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Codex'))?.click());
   await wait(250);
+  await t.page.evaluate(() => [...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim().startsWith('Custom models'))?.click());
+  await wait(200);
   expect(/Leave blank to reuse the inherited org reviewer model\./.test(await t.dialog()), 'checker model hint accounts for inherited org reviewer model');
   await done(t);
 }
@@ -1260,6 +1364,53 @@ const done = async (t) => {
   await t.click('button', 'Sign out');
   await wait(400);
   expect(/Continue with GitHub/.test(await t.text()), 'and can sign out from there');
+  await done(t);
+}
+
+{
+  // Non-admin user never sees the Operator Admin nav item.
+  const plain = await open('admin-hidden-for-non-admin');
+  await plain.signIn();
+  await wait(400);
+  const sidebarText = await plain.page.evaluate(() => document.querySelector('[data-sidebar=sidebar]')?.innerText ?? '');
+  expect(!/\bAdmin\b/.test(sidebarText), 'non-admin user does not see Admin in sidebar');
+  await done(plain);
+
+  // Operator user sees Admin, toggles an org's grant inline, and can grant a brand-new org by ID.
+  const t = await open('admin-panel', { isAdmin: true });
+  await t.signIn();
+  await wait(400);
+  await t.view('Admin');
+  await wait(400);
+  const initial = await t.text();
+  expect(/Operator admin/.test(initial) && /quiet/.test(initial) && /https:\/\/cloud\.mergelight\.dev/.test(initial), 'Admin view shows orgs and accepted OIDC URLs');
+
+  // Grant quiet Pro via the inline segmented control.
+  await t.page.evaluate(() => {
+    const group = document.querySelector('[aria-label="Operator grant for quiet"]');
+    [...(group?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Pro')?.click();
+  });
+  await wait(500);
+  expect(
+    t.adminGrants.length === 1 && t.adminGrants[0].orgId === 3003 && t.adminGrants[0].plan === 'pro',
+    `toggling Pro sends operator grant (${JSON.stringify(t.adminGrants[0])})`,
+  );
+  expect(/Pro · Granted/.test(await t.text()), 'updated org immediately shows Pro · Granted');
+
+  // Grant a brand-new org by numeric ID through the Grant org dialog.
+  await t.click('main button', 'Grant org');
+  await wait(350);
+  await t.page.type('[role=dialog] [aria-label="GitHub org ID"]', '9009');
+  await t.page.type('[role=dialog] [aria-label="GitHub login"]', 'partner-org');
+  await t.page.type('[role=dialog] [aria-label="Grant note"]', 'Design partner');
+  await t.click('[role=dialog] button', 'Grant plan');
+  await wait(500);
+  expect(
+    t.adminGrants.length === 2 && t.adminGrants[1].orgId === 9009 && t.adminGrants[1].login === 'partner-org' && t.adminGrants[1].note === 'Design partner',
+    `Grant org dialog saves new org grant (${JSON.stringify(t.adminGrants[1])})`,
+  );
+  const afterNew = await t.text();
+  expect(/partner-org/.test(afterNew) && /Design partner/.test(afterNew), 'newly granted org appears in Admin table');
   await done(t);
 }
 

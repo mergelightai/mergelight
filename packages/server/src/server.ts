@@ -6,6 +6,10 @@
 //                  Tokens must be made for exactly this address, so one made for another server is refused.
 //   PORT           Port to listen on. The host sets it.
 // Optional:
+//   EXTRA_PUBLIC_URLS  Additional public addresses accepted as OIDC audiences, split by commas (e.g.
+//                  https://mergelight-server.onrender.com during a custom-domain migration).
+//   ADMIN_LOGINS   GitHub logins allowed to use the dashboard's operator Admin view, split by commas.
+//                  Unset disables admin endpoints completely.
 //   DASHBOARD_ORIGINS  Sites whose pages may show the dashboard, with commas between them.
 //                  Default: https://mergelight.dev
 //   SIGN_IN_APP    The GitHub Apps people sign in to the dashboard with, by the name in their address,
@@ -28,7 +32,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import { fileURLToPath } from "node:url";
 import { createApi, MAX_BODY } from "./api.js";
 import { parsePaddleConfig } from "./billing.js";
-import { assertRowRulesHold, connectOrg, createPool, migrate, parseConnectOrgs, parseJobsOrgs, purgeExpiredMemories } from "./db.js";
+import { assertRowRulesHold, connectOrg, createPool, migrate, parseAdminLogins, parseConnectOrgs, parseJobsOrgs, purgeExpiredMemories } from "./db.js";
 import { createLatestVersionFetcher } from "./github.js";
 import { parseOrigins } from "./people.js";
 
@@ -81,11 +85,29 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     const orgs = parseConnectOrgs(process.env.CONNECT_ORGS);
     const paddle = parsePaddleConfig(process.env);
-    api = createApi({ pool, publicUrl: PUBLIC_URL, origins: parseOrigins(process.env.DASHBOARD_ORIGINS), signInApp: process.env.SIGN_IN_APP || undefined, jobsOrgs: parseJobsOrgs(process.env.JOBS_ORGS), keptOn: new Set(orgs.map((o) => o.id)), paddle, latestVersion: createLatestVersionFetcher() });
+    const adminLogins = parseAdminLogins(process.env.ADMIN_LOGINS);
+    const extraPublicUrls = (process.env.EXTRA_PUBLIC_URLS ?? "")
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+    api = createApi({
+      pool,
+      publicUrl: PUBLIC_URL,
+      extraPublicUrls,
+      origins: parseOrigins(process.env.DASHBOARD_ORIGINS),
+      signInApp: process.env.SIGN_IN_APP || undefined,
+      jobsOrgs: parseJobsOrgs(process.env.JOBS_ORGS),
+      keptOn: new Set(orgs.map((o) => o.id)),
+      envConnectOrgs: orgs,
+      adminLogins,
+      paddle,
+      latestVersion: createLatestVersionFetcher(),
+    });
     await assertRowRulesHold(pool);
     await migrate(pool);
     for (const org of orgs) await connectOrg(pool, org.id, org.login);
     if (orgs.length) console.log(`The dashboard is on for: ${orgs.map((o) => o.login).join(", ")}`);
+    if (adminLogins.size) console.log(`Operator admin: ${adminLogins.size} login(s)`);
     console.log(paddle ? `Payments: Paddle ${paddle.env}` : "Payments: off");
   } catch (err) {
     console.error(`Can't start: ${(err as Error).message}`);

@@ -11,9 +11,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { HttpError } from "../../token-server/dist/token.js";
 import { checkoutData, paddleCall, readSubscription, type PaddleConfig } from "./billing.js";
-import { connectOrg, deleteOrg, isId, MEMORY_DAYS, withOrg, type Db, type Pool } from "./db.js";
+import { deleteOrg, isId, MEMORY_DAYS, withAdmin, withOrg, type Db, type Pool } from "./db.js";
 import { DEFAULT_SIGN_IN_APP, lookUp, looksLikePersonToken, type Person, type Reach } from "./github.js";
-import { NO_GRANTS, planOf, WORKING, type Grants, type PlanName } from "./plan.js";
+import { computePlan, NO_GRANTS, planOf, WORKING, type Grants, type PlanName } from "./plan.js";
 import { hiddenCharacter, isCheckName, isLineOfText, isModelName, isPathPattern, isSkillPath, isSkillText, plainEmoji, SKILL_TEXT_MAX } from "./validate.js";
 
 /**
@@ -86,7 +86,15 @@ const MAX_CHECKS = 5;
 interface Session {
   person: Person;
   reach: Map<number, Reach>;
+  isAdmin: boolean;
   expiresAt: number;
+}
+
+export interface ServerInfo {
+  publicUrls: string[];
+  paddleEnv: string | null;
+  envConnectOrgs: readonly { id: number; login: string }[];
+  envJobsOrgs: readonly number[];
 }
 
 /** What is counted per person, however many sessions they hold. */
@@ -107,6 +115,10 @@ export interface PeopleOptions {
    * deleting their data here would only last until the next start.
    */
   grants?: Grants;
+  /** GitHub logins (lowercase) allowed to access operator admin routes (ADMIN_LOGINS). */
+  adminLogins?: ReadonlySet<string>;
+  /** Server configuration metadata shown in the operator Admin view. */
+  serverInfo?: ServerInfo;
   /** Payments through Paddle, or null when this server sells nothing. */
   paddle?: PaddleConfig | null;
   /** Latest canary-cleared Mergelight release tag (what @v0 points to), for flagging outdated pinned repos. */
@@ -137,7 +149,9 @@ const bearer = (request: Request): string => {
 /** Sessions are kept under a hash, so the list in memory holds nothing that could be used as a token. */
 const keyOf = (token: string) => createHash("sha256").update(token).digest("hex");
 
-export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP, grants = NO_GRANTS, paddle = null, latestVersion, fetchImpl = fetch, now = () => Date.now() }: PeopleOptions) {
+const DEFAULT_SERVER_INFO: ServerInfo = { publicUrls: [], paddleEnv: null, envConnectOrgs: [], envJobsOrgs: [] };
+
+export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP, grants = NO_GRANTS, adminLogins = new Set(), serverInfo = DEFAULT_SERVER_INFO, paddle = null, latestVersion, fetchImpl = fetch, now = () => Date.now() }: PeopleOptions) {
   const sessions = new Map<string, Session>();
   const persons = new Map<number, PersonState>();
   /** GitHub tokens that signed in a moment ago, by hash, with when each may sign in again. */
@@ -218,9 +232,11 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
       orgs.push({ id: r.id, login: r.login, connected: plan.connected, ...(plan.ended ? { plan_ended: true } : {}), repos: r.repos.size });
     }
 
-    // Nothing to show means nothing to hold a session for. This also keeps a token that another app
-    // got for someone with no Mergelight installs from ever holding one.
-    if (!reach.length) return { status: 200, body: { token: null, expires_at: null, user: person, orgs: [] } };
+    const isAdmin = adminLogins.has(person.login.toLowerCase());
+
+    // Nothing to show means nothing to hold a session for (unless the person is a server operator).
+    // This keeps a token that another app got for someone with no Mergelight installs from ever holding one.
+    if (!reach.length && !isAdmin) return { status: 200, body: { token: null, expires_at: null, user: person, orgs: [] } };
 
     if (sessions.size >= MAX_SESSIONS) throw new HttpError(503, "busy", "The server is busy. Try again in a minute.");
     const state = persons.get(person.id) ?? { keys: [], window: { start: at, n: 0 } };
@@ -232,9 +248,9 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
     const token = randomBytes(32).toString("base64url");
     const key = keyOf(token);
     const expiresAt = at + SESSION_MS;
-    sessions.set(key, { person, reach: new Map(reach.map((r) => [r.id, r])), expiresAt });
+    sessions.set(key, { person, reach: new Map(reach.map((r) => [r.id, r])), isAdmin, expiresAt });
     state.keys.push(key);
-    return { status: 201, body: { token, expires_at: new Date(expiresAt).toISOString(), user: person, orgs } };
+    return { status: 201, body: { token, expires_at: new Date(expiresAt).toISOString(), user: person, orgs, ...(isAdmin ? { is_admin: true } : {}) } };
   }
 
   /** The first page: the person's repositories in one org, and the latest reviews of them. */
@@ -370,13 +386,14 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
     if (grants.dashboard.has(orgId)) {
       throw new HttpError(409, "kept_on", `This server turns the dashboard on for ${reach.login} each time it starts, so its data would come back. Write to hello@mergelight.dev, and we delete it.`);
     }
-    const paid = await withOrg(pool, orgId, async (db) => (await planOf(db, orgId, grants)).paid);
+    const { paid, dbGranted } = await withOrg(pool, orgId, (db) => planOf(db, orgId, grants));
     if (!(await deleteOrg(pool, orgId))) throw new HttpError(404, "not_connected", "This org hasn't turned the Mergelight dashboard on.");
-    // An org that pays keeps its dashboard, empty: its plan runs until an owner cancels it at Paddle. The time of the
-    // delete stays with it, so a decision written before it can't come back with the next review.
-    if (paid) {
-      await connectOrg(pool, orgId, reach.login);
-      await withOrg(pool, orgId, (db) => db.query("update orgs set data_deleted_at = now(), public_only = true where id = $1", [orgId]));
+    // An org that pays or holds an operator grant keeps its dashboard, empty: a paid plan runs until canceled at Paddle,
+    // and an operator grant stays active until revoked. The time of the delete stays with it, so earlier decisions can't come back.
+    if (paid || dbGranted) {
+      await withOrg(pool, orgId, (db) =>
+        db.query("insert into orgs (id, login, public_only, data_deleted_at) values ($1, $2, true, now()) on conflict (id) do update set login = excluded.login, public_only = true, data_deleted_at = now()", [orgId, reach.login]),
+      );
     }
     return { status: 204, body: null };
   }
@@ -1018,6 +1035,171 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
     return { status: 204, body: null };
   }
 
+  /** Operator overview across all orgs on this server: high-level plan, repo, review, and AI summary only (never customer text). */
+  async function adminOverview(session: Session): Promise<{ status: number; body: unknown }> {
+    if (!session.isAdmin) throw new HttpError(403, "forbidden", "Operator access is required.");
+    const data = await withAdmin(pool, async (db) => {
+      const orgRows = await db.query<{ id: string; login: string; public_only: boolean; connected_at: string }>("select id, login, public_only, connected_at from orgs");
+      const billRows = await db.query<{ org_id: string; plan: PlanName; seats: number; status: string; current_period_end: string | null }>("select org_id, plan, seats, status, current_period_end from billing");
+      const grantRows = await db.query<{ org_id: string; org_login: string; plan: PlanName; note: string | null; granted_by: string; updated_at: string }>("select org_id, org_login, plan, note, granted_by, updated_at from operator_grants");
+      const repoRows = await db.query<{ org_id: string; repos: number }>("select org_id, count(*)::int as repos from repos group by org_id");
+      const reviewRows = await db.query<{ org_id: string; reviews: number; last_review_at: string | null }>("select org_id, count(*)::int as reviews, max(created_at) as last_review_at from reviews group by org_id");
+      const aiRows = await db.query<{ org_id: string; provider: string | null; verify_with: string | null; effort: string | null }>("select org_id, provider, verify_with, effort from ai_settings where repo_id is null");
+      return {
+        orgs: orgRows.rows,
+        bills: billRows.rows,
+        grants: grantRows.rows,
+        repos: repoRows.rows,
+        reviews: reviewRows.rows,
+        ai: aiRows.rows,
+      };
+    });
+
+    const orgById = new Map(data.orgs.map((o) => [Number(o.id), o]));
+    const billById = new Map(data.bills.map((b) => [Number(b.org_id), b]));
+    const grantById = new Map(data.grants.map((g) => [Number(g.org_id), g]));
+    const repoCountById = new Map(data.repos.map((r) => [Number(r.org_id), r.repos]));
+    const reviewById = new Map(data.reviews.map((r) => [Number(r.org_id), r]));
+    const aiById = new Map(data.ai.map((a) => [Number(a.org_id), a]));
+    const envConnectById = new Map(serverInfo.envConnectOrgs.map((o) => [o.id, o.login]));
+
+    const allIds = new Set<number>([
+      ...orgById.keys(),
+      ...billById.keys(),
+      ...grantById.keys(),
+      ...session.reach.keys(),
+      ...envConnectById.keys(),
+      ...serverInfo.envJobsOrgs,
+    ]);
+
+    const orgs = [...allIds].map((id) => {
+      const orgRow = orgById.get(id);
+      const billRow = billById.get(id);
+      const grantRow = grantById.get(id);
+      const reach = session.reach.get(id);
+      const reviewRow = reviewById.get(id);
+      const aiRow = aiById.get(id);
+      const plan = computePlan({
+        org: orgRow ? { public_only: orgRow.public_only } : undefined,
+        bill: billRow ? { plan: billRow.plan, status: billRow.status } : undefined,
+        dbGranted: grantRow?.plan ?? null,
+        orgId: id,
+        grants,
+      });
+      const login = orgRow?.login ?? grantRow?.org_login ?? reach?.login ?? envConnectById.get(id) ?? `org-${id}`;
+      return {
+        id,
+        login,
+        connected: plan.connected,
+        public_only: orgRow?.public_only ?? false,
+        connected_at: orgRow?.connected_at ?? null,
+        covers: plan.covers,
+        jobs: plan.jobs,
+        paid_plan: plan.paid,
+        billing: billRow
+          ? { plan: billRow.plan, seats: billRow.seats, status: billRow.status, current_period_end: billRow.current_period_end }
+          : null,
+        grant: grantRow
+          ? { plan: grantRow.plan, note: grantRow.note, granted_by: grantRow.granted_by, updated_at: grantRow.updated_at }
+          : null,
+        env_dashboard: grants.dashboard.has(id),
+        env_jobs: grants.jobs.has(id),
+        repos: repoCountById.get(id) ?? 0,
+        reviews: reviewRow?.reviews ?? 0,
+        last_review_at: reviewRow?.last_review_at ?? null,
+        ai: aiRow ? { provider: aiRow.provider, verify_with: aiRow.verify_with, effort: aiRow.effort } : null,
+      };
+    });
+
+    orgs.sort((a, b) => {
+      if (a.covers === "all" && b.covers !== "all") return -1;
+      if (b.covers === "all" && a.covers !== "all") return 1;
+      const aTime = a.last_review_at ? Date.parse(a.last_review_at) : 0;
+      const bTime = b.last_review_at ? Date.parse(b.last_review_at) : 0;
+      if (bTime !== aTime) return bTime - aTime;
+      return a.login.localeCompare(b.login);
+    });
+
+    return {
+      status: 200,
+      body: {
+        server: {
+          public_urls: serverInfo.publicUrls,
+          paddle_env: serverInfo.paddleEnv,
+          env_connect_orgs: serverInfo.envConnectOrgs,
+          env_jobs_orgs: serverInfo.envJobsOrgs,
+        },
+        orgs,
+      },
+    };
+  }
+
+  /** Grants or revokes an operator plan (Light, Pro, or None) for any GitHub org on this server. */
+  async function setAdminGrant(session: Session, orgId: number, request: Request): Promise<{ status: number; body: unknown }> {
+    if (!session.isAdmin) throw new HttpError(403, "forbidden", "Operator access is required.");
+    const raw = await request.text();
+    if (Buffer.byteLength(raw) > 1024) throw new HttpError(413, "too_large", "The request is too large.");
+    let body: unknown;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      throw new HttpError(400, "bad_request", "The request isn't JSON.");
+    }
+    if (typeof body !== "object" || body === null || Array.isArray(body)) throw new HttpError(400, "bad_request", "That isn't a valid grant.");
+    const { login: rawLogin, plan: rawPlan, note: rawNote } = body as Record<string, unknown>;
+    if (rawPlan !== "light" && rawPlan !== "pro" && rawPlan !== null) {
+      throw new HttpError(400, "bad_request", "Pick Light, Pro, or None.");
+    }
+    let login: string | null = null;
+    if (rawLogin !== undefined && rawLogin !== null) {
+      if (typeof rawLogin !== "string" || !/^[\w.-]{1,100}$/.test(rawLogin.trim())) {
+        throw new HttpError(400, "bad_request", "Enter a valid GitHub org or user login.");
+      }
+      login = rawLogin.trim();
+    }
+    if (rawPlan !== null && !login) {
+      throw new HttpError(400, "bad_request", "Name the GitHub org login for this grant.");
+    }
+    let note: string | null = null;
+    if (rawNote !== undefined && rawNote !== null) {
+      if (typeof rawNote !== "string") throw new HttpError(400, "bad_request", "The note isn't valid.");
+      const trimmed = rawNote.trim();
+      if (trimmed) {
+        refuseHidden({ Note: trimmed });
+        if (!isLineOfText(trimmed, 200)) throw new HttpError(400, "bad_request", "Keep the note to one line, up to 200 characters.");
+        note = trimmed;
+      }
+    }
+
+    await withAdmin(pool, async (db) => {
+      if (rawPlan === null) {
+        await db.query("delete from operator_grants where org_id = $1", [orgId]);
+        return;
+      }
+      await db.query(
+        `insert into operator_grants (org_id, org_login, plan, note, granted_by, updated_at)
+         values ($1, $2, $3, $4, $5, now())
+         on conflict (org_id) do update set
+           org_login = excluded.org_login,
+           plan = excluded.plan,
+           note = excluded.note,
+           granted_by = excluded.granted_by,
+           updated_at = now()`,
+        [orgId, login, rawPlan, note, session.person.login],
+      );
+      // Scope orgs write strictly to this orgId through the existing own_org RLS policy.
+      // Use public_only = true on new rows so revoking the grant later drops cleanly to public-only rather than staying unlimited.
+      await db.query("select set_config('mergelight.org_id', $1, true)", [String(orgId)]);
+      await db.query(
+        "insert into orgs (id, login, public_only) values ($1, $2, true) on conflict (id) do update set login = excluded.login",
+        [orgId, login],
+      );
+    });
+
+    console.log("admin: grant updated", orgId, rawPlan ?? "none");
+    return { status: 200, body: { ok: true, org_id: orgId, plan: rawPlan } };
+  }
+
   /**
    * Answers a dashboard request, or returns null when the path isn't the dashboard's.
    * pathname has the server's mount path already taken off.
@@ -1029,7 +1211,10 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
     // What the org pays for: GET it, POST change to change the plan or seats, POST portal for a link to Paddle's portal,
     // POST free to turn on Light for the org's public repositories.
     const billing = /^\/v1\/orgs\/(\d{1,18})\/billing(?:\/(change|portal|free))?$/.exec(pathname);
-    if (pathname !== "/v1/session" && !org && !whole && !billing) return null;
+    // Operator admin endpoints (only active when ADMIN_LOGINS is configured).
+    const adminOverviewRoute = adminLogins.size > 0 && pathname === "/v1/admin/overview";
+    const adminGrantRoute = adminLogins.size > 0 ? /^\/v1\/admin\/orgs\/(\d{1,18})\/grant$/.exec(pathname) : null;
+    if (pathname !== "/v1/session" && !org && !whole && !billing && !adminOverviewRoute && !adminGrantRoute) return null;
     // Only one decision or one rule at a time has an address of its own.
     if (org && org[3] && org[2] === "overview") return null;
 
@@ -1038,7 +1223,21 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
     if (origin && !origins.includes(origin)) return json(403, { error: "origin_not_allowed" }, {});
     const cors: Record<string, string> = origin ? { "access-control-allow-origin": origin, vary: "Origin" } : {};
     const writable = org ? ["rules", "skills", "checks", "written-skills", "ai-settings"].includes(org[2]!) : false;
-    const methods = billing ? (billing[2] ? "POST" : "GET") : whole ? "DELETE" : !org ? "POST, DELETE" : org[3] ? "DELETE" : writable ? "GET, POST" : "GET";
+    const methods = adminOverviewRoute
+      ? "GET"
+      : adminGrantRoute
+        ? "POST"
+        : billing
+          ? (billing[2] ? "POST" : "GET")
+          : whole
+            ? "DELETE"
+            : !org
+              ? "POST, DELETE"
+              : org[3]
+                ? "DELETE"
+                : writable
+                  ? "GET, POST"
+                  : "GET";
     if (request.method === "OPTIONS") {
       return json(204, null, { ...cors, "access-control-allow-methods": methods, "access-control-allow-headers": "authorization, content-type", "access-control-max-age": "600" });
     }
@@ -1046,7 +1245,15 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
     try {
       const at = now();
       let result: { status: number; body: unknown };
-      if (billing) {
+      if (adminOverviewRoute) {
+        if (request.method !== "GET") return json(405, { error: "method_not_allowed" }, cors);
+        result = await adminOverview(sessionOf(request, at).session);
+      } else if (adminGrantRoute) {
+        const orgId = Number(adminGrantRoute[1]);
+        if (request.method !== "POST") return json(405, { error: "method_not_allowed" }, cors);
+        if (!isId(orgId)) throw new HttpError(404, "not_found", "No such org.");
+        result = await setAdminGrant(sessionOf(request, at).session, orgId, request);
+      } else if (billing) {
         const orgId = Number(billing[1]);
         if (request.method !== (billing[2] ? "POST" : "GET")) return json(405, { error: "method_not_allowed" }, cors);
         if (!isId(orgId)) throw new HttpError(404, "not_found", "No such org.");

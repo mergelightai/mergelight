@@ -116,9 +116,9 @@ No mark, resolved thread or comment hides a major bug that can still happen: it 
 
 ## The dashboard server (optional)
 
-The Mergelight server holds what the [dashboard](https://mergelight.dev/dashboard/) shows, and what a review reads before it starts. It's off unless your workflow sets the Action's `server` input.
+The Mergelight server holds what the [dashboard](https://mergelight.dev/dashboard/) shows, and what a review reads before it starts. By default the Action connects to `https://cloud.mergelight.dev` when the workflow has `id-token: write`; set `server: off` (or `false`) in your workflow to opt out so nothing about a review leaves your runner.
 
-With `server` set, Mergelight's program talks to it before the AI starts and after the review is posted. The AI takes no part.
+When the server is on, Mergelight's program talks to it before the AI starts and after the review is posted. The AI takes no part.
 
 1. First the run shows the server GitHub's signed pass. The server reads the ids it needs, and keeps nothing for an organization that hasn't turned the dashboard on. So only point the input at a server you trust with your repository, branch and user names.
 2. If your organization uses the dashboard, the run then sends the review's numbers and the findings your team declined.

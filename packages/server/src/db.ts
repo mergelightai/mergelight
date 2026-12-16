@@ -96,6 +96,44 @@ export async function withOrg<T>(pool: Pool, orgId: number, fn: (db: Db) => Prom
 }
 
 /**
+ * Runs fn in a transaction with operator admin visibility across orgs (mergelight.admin = 'on').
+ * Only call after verifying the signed-in session belongs to an operator in ADMIN_LOGINS.
+ */
+export async function withAdmin<T>(pool: Pool, fn: (db: Db) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await client.query("select set_config('mergelight.admin', 'on', true)");
+    const result = await fn(client);
+    await client.query("commit");
+    return result;
+  } catch (err) {
+    await client.query("rollback").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * GitHub logins allowed to access operator admin routes (ADMIN_LOGINS), comma-separated and case-insensitive.
+ * Empty means admin endpoints are completely disabled.
+ */
+export function parseAdminLogins(value: string | undefined): Set<string> {
+  const logins = (value ?? "")
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean)
+    .map((login) => {
+      if (!/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/.test(login)) {
+        throw new Error(`ADMIN_LOGINS has an entry that isn't a GitHub login: ${login.slice(0, 60)}`);
+      }
+      return login;
+    });
+  return new Set(logins);
+}
+
+/**
  * Drops every decision that nobody needed for 90 days, in all orgs at once. The database only shows
  * this transaction the rows that ran out, and only lets it delete them (migrations/002_memories.sql).
  */
