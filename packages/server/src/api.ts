@@ -16,7 +16,7 @@ import { createPaddleWebhook, type PaddleConfig } from "./billing.js";
 import { isId, MEMORY_DAYS, withOrg, type Pool } from "./db.js";
 import { createPeopleApi } from "./people.js";
 import { coversRepo, planOf, type Grants } from "./plan.js";
-import { isLineOfText } from "./validate.js";
+import { isLineOfText, isModelName } from "./validate.js";
 
 /**
  * Who a token must be made for: this server's own public address, like "https://data.example.com",
@@ -61,8 +61,10 @@ const SWEEP_EVERY = 5_000;
 
 const LIGHTS = ["green", "yellow", "red"] as const;
 const PROVIDERS = ["codex", "claude", "antigravity"] as const;
+const EFFORTS = ["low", "medium", "high"] as const;
 type Light = (typeof LIGHTS)[number];
 type Provider = (typeof PROVIDERS)[number];
+type Effort = (typeof EFFORTS)[number];
 const MAX_COUNT = 100_000;
 const MAX_INT = 2_147_483_647;
 
@@ -170,7 +172,7 @@ export function parseReview(body: unknown): ReviewRow {
   if (!count(major)) throw bad("major count");
   if (!oneOf(PROVIDERS, provider)) throw bad("provider");
   // The brackets are for names like "sonnet[1m]", and the @ for ones like "claude-opus@20260101".
-  if (model != null && (typeof model !== "string" || !/^[\w.:/@[\]-]{1,100}$/.test(model))) throw bad("model");
+  if (model != null && !isModelName(model)) throw bad("model");
   if (verifier != null && !oneOf(PROVIDERS, verifier)) throw bad("verifier");
   if (!count(duration_ms, MAX_INT)) throw bad("duration_ms");
   if (!count(files_changed, MAX_INT)) throw bad("files_changed");
@@ -312,7 +314,11 @@ export function createApi({ pool, publicUrl, origins = ["https://mergelight.dev"
       const skills = await db.query("select path from skills where repo_id = $1 order by id limit 10", [who.repoId]);
       const checks = await db.query("select id, name, text, paths from checks where repo_id = $1 order by id limit 5", [who.repoId]);
       const written = await db.query("select id, name, description, body from written_skills where repo_id = $1 order by id limit 10", [who.repoId]);
-      return { jobs: plan.jobs, ended: false, data: { memories: rows, rules: rules.rows, skills: skills.rows.map((s) => s.path as string), checks: checks.rows, written: written.rows } };
+      const aiSettings = await db.query<{ repo_id: string | null; provider: Provider | null; model: string | null; verify_with: Provider | null; verify_model: string | null; effort: Effort | null }>(
+        "select repo_id, provider, model, verify_with, verify_model, effort from ai_settings where repo_id is null or repo_id = $1",
+        [who.repoId],
+      );
+      return { jobs: plan.jobs, ended: false, data: { memories: rows, rules: rules.rows, skills: skills.rows.map((s) => s.path as string), checks: checks.rows, written: written.rows, aiSettings: aiSettings.rows } };
     });
     // An org with Jobs needs no dashboard data for them: the grant is said either way. plan_ended: the team's rules,
     // skills and checks exist but its plan ended, so the review can say it ran without them, and why.
@@ -331,8 +337,22 @@ export function createApi({ pool, publicUrl, origins = ["https://mergelight.dev"
     const checks = data.checks.map((c) => ({ id: `K${c.id}`, name: c.name, text: c.text, paths: c.paths }));
     // Skills the team wrote on the dashboard. "skills" stays the list of folders: an older review program reads only that.
     const written_skills = data.written.map((s) => ({ id: `S${s.id}`, name: s.name, description: s.description, text: s.body }));
+    // Org default merged with this repository's override, keeping provider/model pairs together.
+    const orgAi = data.aiSettings.find((s) => s.repo_id === null) ?? null;
+    const repoAi = data.aiSettings.find((s) => s.repo_id !== null) ?? null;
+    const ai: Record<string, string> = {};
+    const aiProvider = repoAi?.provider ?? orgAi?.provider ?? null;
+    const aiModel = repoAi?.provider ? (repoAi.model ?? null) : (orgAi?.model ?? null);
+    const aiVerify = repoAi?.verify_with ?? orgAi?.verify_with ?? null;
+    const aiVerifyModel = repoAi?.verify_with ? (repoAi.verify_model ?? null) : (orgAi?.verify_model ?? null);
+    const aiEffort = repoAi?.effort ?? orgAi?.effort ?? null;
+    if (aiProvider) ai.provider = aiProvider;
+    if (aiModel) ai.model = aiModel;
+    if (aiVerify) ai.verify_with = aiVerify;
+    if (aiVerifyModel) ai.verify_model = aiVerifyModel;
+    if (aiEffort) ai.effort = aiEffort;
     // Whether the org's plan includes Jobs. A run asks before it runs any: the answer is the gate.
-    return respond(200, { connected: true, memories, rules, skills: data.skills, checks, written_skills, jobs: found.jobs });
+    return respond(200, { connected: true, memories, rules, skills: data.skills, checks, written_skills, ...(Object.keys(ai).length ? { ai } : {}), jobs: found.jobs });
   }
 
   async function saveReview(who: Caller, request: Request): Promise<Response> {

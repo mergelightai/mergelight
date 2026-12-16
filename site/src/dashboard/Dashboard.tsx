@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { addCheck, addRule, addSkill, deleteOrgData, finishSignIn, forgetDecision, loadChecks, loadDecisions, loadOverview, loadRules, loadSkills, mayRenew, NotConnected, rememberedSession, removeCheck, removeRule, removeSkill, SignedOut, signInUrl, signOut, tidyAddress, type Checks, type Decision, type Overview, type Rules, type Session, type Skills } from './api';
+import { addCheck, addRule, addSkill, deleteOrgData, finishSignIn, forgetDecision, loadAiSettings, loadChecks, loadDecisions, loadOverview, loadRules, loadSkills, mayRenew, NotConnected, rememberedSession, removeAiOverride, removeCheck, removeRule, removeSkill, saveAiSettings, SignedOut, signInUrl, signOut, tidyAddress, type AiSettings, type Checks, type Decision, type Overview, type Rules, type Session, type Skills } from './api';
 import { AppShell, VIEWS, type ViewId } from './AppShell';
 import { loadBilling, PlanPicker, PortalButton, type Billing } from './Billing';
 import { claimTab, forgetTab, keepOrg, keptOrg, keepView, keptView, takeResume } from './kit';
@@ -24,7 +24,7 @@ function fromHash(): ViewId {
   return kept && ALL_VIEWS.includes(kept) ? kept : 'reviews';
 }
 
-type View = { kind: 'loading' } | { kind: 'ready'; at: number; overview: Overview; decisions: Decision[]; total: number; rules: Rules | null; skills: Skills | null; checks: Checks | null; billing: Billing | null } | { kind: 'off'; billing: Billing | null } | { kind: 'error' };
+type View = { kind: 'loading' } | { kind: 'ready'; at: number; overview: Overview; decisions: Decision[]; total: number; rules: Rules | null; skills: Skills | null; checks: Checks | null; billing: Billing | null; aiSettings: AiSettings | null; aiStale: boolean } | { kind: 'off'; billing: Billing | null } | { kind: 'error' };
 
 export default function Dashboard() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -82,9 +82,11 @@ export default function Dashboard() {
     return orgs.find((o) => o.id === orgId) ?? orgs.find((o) => o.connected) ?? orgs[0] ?? null;
   }, [session, orgId]);
 
+  const aiLoadSeq = useRef(0);
   const load = useCallback(() => {
     if (!session || !org) return () => undefined;
     let gone = false;
+    aiLoadSeq.current += 1;
     setView({ kind: 'loading' });
     // The reviews are the page. If only the list of decisions fails, they still show.
     const decisions = loadDecisions(session, org.id).catch((err) => {
@@ -105,8 +107,12 @@ export default function Dashboard() {
     });
     // What the org pays for. Without it the page still shows everything else, with no plan to pick.
     const billing = loadBilling(session, org.id).catch(() => null);
-    Promise.all([loadOverview(session, org.id), decisions, rules, skills, checks, billing])
-      .then(([overview, { decisions, total }, rules, skills, checks, billing]) => !gone && setView({ kind: 'ready', at: Date.now(), overview, decisions, total, rules, skills, checks, billing }))
+    const aiSettings = loadAiSettings(session, org.id).catch((err) => {
+      if (err instanceof SignedOut || err instanceof NotConnected) throw err;
+      return null;
+    });
+    Promise.all([loadOverview(session, org.id), decisions, rules, skills, checks, billing, aiSettings])
+      .then(([overview, { decisions, total }, rules, skills, checks, billing, aiSettings]) => !gone && setView({ kind: 'ready', at: Date.now(), overview, decisions, total, rules, skills, checks, billing, aiSettings, aiStale: false }))
       .catch((err) => {
         if (gone) return;
         if (err instanceof SignedOut) {
@@ -140,11 +146,38 @@ export default function Dashboard() {
   useEffect(() => {
     const onHash = () => {
       const id = window.location.hash.slice(1) as ViewId;
+      setResume(null);
       setTab(ALL_VIEWS.includes(id) ? id : 'reviews');
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+
+  /** Reloads review AI settings for the active org. Returns true on success; marks displayed settings stale on failure. */
+  const refreshAiSettings = async (): Promise<boolean> => {
+    if (!session || !org) return false;
+    const targetOrg = org.id;
+    const seq = ++aiLoadSeq.current;
+    try {
+      const aiSettings = await loadAiSettings(session, targetOrg);
+      if (aiLoadSeq.current !== seq) return true;
+      setView((v) => (v.kind === 'ready' && v.overview.org.id === targetOrg ? { ...v, aiSettings, aiStale: false } : v));
+      return true;
+    } catch (err) {
+      if (aiLoadSeq.current !== seq) return false;
+      if (err instanceof SignedOut) {
+        if (mayRenew()) window.location.assign(signInUrl());
+        else setSession(null);
+        return false;
+      }
+      if (err instanceof NotConnected) {
+        reload();
+        return false;
+      }
+      setView((v) => (v.kind === 'ready' && v.overview.org.id === targetOrg ? { ...v, aiStale: v.aiSettings ? true : v.aiStale } : v));
+      return false;
+    }
+  };
 
   /** Runs a change. If the session ran out while the page was open, it signs in again, as loading does. */
   const signedIn = async (change: () => Promise<void>): Promise<void> => {
@@ -173,8 +206,10 @@ export default function Dashboard() {
     // Runs once each time the data is ready.
   }, [view.kind]);
   // The form has opened by now. Clear the mark, so a refresh or a new view doesn't open it again.
+  // Keep settings#ai-repo until AiSettingsCard actually mounts and consumes it, so a failed initial load can still reopen the draft after retry.
+  const clearResume = useCallback(() => setResume(null), []);
   useEffect(() => {
-    if (resume) setResume(null);
+    if (resume && resume !== 'settings#ai-repo') setResume(null);
   }, [resume]);
 
   if (signingIn) {
@@ -205,7 +240,7 @@ export default function Dashboard() {
     );
   }
 
-  const ready = view.kind === 'ready' ? view : null;
+  const ready = view.kind === 'ready' && view.overview.org.id === org.id ? view : null;
   return (
     <AppShell
       user={session.user}
@@ -219,7 +254,7 @@ export default function Dashboard() {
       }}
       loadedAt={ready ? ready.at : null}
       onRefresh={() => {
-        setResume(null);
+        if (resume !== 'settings#ai-repo') setResume(null);
         reload();
       }}
       onSignOut={() => {
@@ -228,7 +263,7 @@ export default function Dashboard() {
         setSession(null);
       }}
     >
-      {view.kind === 'loading' && <Spinning>Loading reviews</Spinning>}
+      {(view.kind === 'loading' || (view.kind === 'ready' && !ready)) && <Spinning>Loading reviews</Spinning>}
       {view.kind === 'off' && (
         <NotOn org={org}>
           {view.billing?.paddle && (
@@ -324,6 +359,26 @@ export default function Dashboard() {
           canDelete={ready.overview.can_delete === true}
           session={session}
           billing={ready.billing}
+          aiSettings={ready.aiSettings}
+          aiStale={ready.aiStale}
+          planEnded={ready.overview.plan_ended === true}
+          resume={resume}
+          onResumeHandled={clearResume}
+          onSaveAiSettings={async (input) => {
+            await signedIn(() => saveAiSettings(session, org.id, input));
+            return refreshAiSettings();
+          }}
+          onRetryAiSettings={refreshAiSettings}
+          onRemoveAiOverride={async (repoId) => {
+            const targetOrg = org.id;
+            await signedIn(() => removeAiOverride(session, targetOrg, repoId));
+            aiLoadSeq.current += 1;
+            setView((v) =>
+              v.kind === 'ready' && v.overview.org.id === targetOrg && v.aiSettings
+                ? { ...v, aiSettings: { ...v.aiSettings, overrides: v.aiSettings.overrides.filter((o) => o.repo_id !== repoId) } }
+                : v,
+            );
+          }}
           signedIn={signedIn}
           onBillingChanged={reload}
           onDelete={async (confirm) => {

@@ -75,6 +75,20 @@ const WRITTEN = {
   },
   4004: { repos: [{ id: 801, name: 'fresh/app', can_write_skills: false }], skills: [] },
 };
+const AI_SETTINGS = {
+  1001: {
+    can_set_org: true,
+    org: null,
+    repos: [{ id: 501, name: 'acme/widgets', can_set: true }, { id: 502, name: 'acme/api', can_set: false }],
+    overrides: [],
+  },
+  4004: {
+    can_set_org: false,
+    org: null,
+    repos: [{ id: 801, name: 'fresh/app', can_set: false }],
+    overrides: [],
+  },
+};
 const OVERVIEWS = {
   1001: {
     org: { id: 1001, login: 'acme' },
@@ -97,10 +111,11 @@ const turnOn = (id, login) => {
   SKILLS[id] ??= { repos: repos.map((r) => ({ ...r, can_pick_skills: true })), skills: [] };
   CHECKS[id] ??= { repos: repos.map((r) => ({ ...r, can_set_checks: true })), checks: [] };
   WRITTEN[id] ??= { repos: repos.map((r) => ({ ...r, can_write_skills: true })), skills: [] };
+  AI_SETTINGS[id] ??= { can_set_org: true, org: null, repos: repos.map((r) => ({ ...r, can_set: true })), overrides: [] };
 };
 /** Takes an org that a test turned on off again, so the next test finds it as it was. */
 const turnOff = (id) => {
-  for (const lists of [OVERVIEWS, RULES, SKILLS, CHECKS, WRITTEN]) delete lists[id];
+  for (const lists of [OVERVIEWS, RULES, SKILLS, CHECKS, WRITTEN, AI_SETTINGS]) delete lists[id];
 };
 /** Paddle.js as the tests fake it: it keeps what the page asked for, and the payment goes through at once. */
 const FAKE_PADDLE = `window.__paddle = {};
@@ -116,7 +131,7 @@ const PRO_PRICE = PADDLE.prices.pro;
 let failures = 0;
 const expect = (ok, what) => { console.log(`  ${ok ? 'ok ' : 'FAIL'} ${what}`); if (!ok) failures++; };
 
-async function open(name, { signedOutAfter = Infinity, serverDown = false, forgetFails = false, signedOutOnAdd = false, signedOutOnWrite = false, noOrgs = false, skillsFail = false, keptOn = false, billing = null } = {}) {
+async function open(name, { signedOutAfter = Infinity, serverDown = false, forgetFails = false, signedOutOnAdd = false, signedOutOnWrite = false, signedOutOnAiSave = false, noOrgs = false, skillsFail = false, aiRefreshFailsOnce = false, aiInitialFails = 0, aiFailAfterRenew = 0, keptOn = false, billing = null } = {}) {
   /** For the tests that sell plans: each org's billing page, the orgs that paid since, and the plan changes asked for. */
   const plans = { billing: billing ?? {}, paid: new Set(), free: new Set(), changes: [], portals: 0 };
   /** Orgs the page asked the server to delete everything of, with what was typed. A deleted one is off from then on. */
@@ -138,6 +153,13 @@ async function open(name, { signedOutAfter = Infinity, serverDown = false, forge
   /** Checks the page asked the server to add and to remove. */
   const checksAdded = [];
   const checksRemoved = [];
+  /** Review AI settings state for this test run. */
+  const aiState = Object.fromEntries(Object.entries(AI_SETTINGS).map(([k, v]) => [k, structuredClone(v)]));
+  const aiSaves = [];
+  const aiRemovals = [];
+  let aiRefreshFailed = false;
+  let aiInitialFailCount = 0;
+  let aiRenewFailCount = 0;
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 2 });
   const errors = [];
@@ -285,6 +307,52 @@ async function open(name, { signedOutAfter = Infinity, serverDown = false, forge
         const fresh = checksAdded.map((c, i) => ({ id: 301 + i, ...c, repo: 'acme/widgets', by: 'ada', created_at: new Date().toISOString(), can_remove: true }));
         return json(req, { ...own, checks: [...own.checks, ...(checks[1] === '1001' ? fresh : [])].filter((c) => !checksRemoved.includes(c.id)) });
       }
+      const ai = /^\/v1\/orgs\/(\d+)\/ai-settings(?:\/(\d+))?$/.exec(u.pathname);
+      if (ai) {
+        if (!aiState[ai[1]] && AI_SETTINGS[ai[1]]) aiState[ai[1]] = structuredClone(AI_SETTINGS[ai[1]]);
+        if (!aiState[ai[1]]) return json(req, { error: 'not_connected' }, 404);
+      }
+      if (ai && m === 'POST') {
+        if (signedOutOnAiSave && !addSignedOut) {
+          addSignedOut = true;
+          return json(req, { error: 'signed_out' }, 401);
+        }
+        const body = JSON.parse(req.postData());
+        aiSaves.push(body);
+        const state = aiState[ai[1]];
+        const empty = !body.provider && !body.verify_with && !body.effort;
+        const entry = { provider: body.provider ?? null, model: body.model ?? null, verify_with: body.verify_with ?? null, verify_model: body.verify_model ?? null, effort: body.effort ?? null, by: 'ada', updated_at: new Date().toISOString() };
+        if (body.repo_id === null) {
+          state.org = empty ? null : entry;
+        } else {
+          state.overrides = state.overrides.filter((o) => o.repo_id !== body.repo_id);
+          if (!empty) {
+            const repo = state.repos.find((r) => r.id === body.repo_id);
+            state.overrides.push({ ...entry, repo_id: body.repo_id, repo: repo?.name ?? 'acme/widgets', can_edit: true });
+          }
+        }
+        return json(req, { ok: true, cleared: empty });
+      }
+      if (ai && m === 'DELETE') {
+        const repoId = Number(ai[2]);
+        aiRemovals.push(repoId);
+        const state = aiState[ai[1]];
+        state.overrides = state.overrides.filter((o) => o.repo_id !== repoId);
+        return req.respond({ status: 204, headers: cors });
+      }
+      if (ai && m === 'GET' && aiInitialFailCount < aiInitialFails) {
+        aiInitialFailCount++;
+        return json(req, { error: 'server_error' }, 500);
+      }
+      if (ai && m === 'GET' && addSignedOut && aiRenewFailCount < aiFailAfterRenew) {
+        aiRenewFailCount++;
+        return json(req, { error: 'server_error' }, 500);
+      }
+      if (ai && m === 'GET' && aiRefreshFailsOnce && aiSaves.length > 0 && !aiRefreshFailed) {
+        aiRefreshFailed = true;
+        return json(req, { error: 'server_error' }, 500);
+      }
+      if (ai) return json(req, aiState[ai[1]]);
       const memories = /^\/v1\/orgs\/(\d+)\/memories(?:\/(\d+))?$/.exec(u.pathname);
       if (memories && m === 'DELETE') {
         if (forgetFails) return json(req, { error: 'server_error' }, 500);
@@ -388,7 +456,7 @@ async function open(name, { signedOutAfter = Infinity, serverDown = false, forge
     return { href, state };
   };
   console.log(`\n== ${name}`);
-  return { page, plans, calls, deletes, exchanges, renewals, forgotten, added, removed, skillsAdded, skillsRemoved, written, writtenRemoved, checksAdded, checksRemoved, errors, text, click, toggleMenu, menu, view, options, choose, dialog, signIn, comeBackFromGitHub, shot: (file) => page.screenshot({ path: `${out}${file}.png`, fullPage: true }).catch(() => {}) };
+  return { page, plans, calls, deletes, exchanges, renewals, forgotten, added, removed, skillsAdded, skillsRemoved, written, writtenRemoved, checksAdded, checksRemoved, aiState, aiSaves, aiRemovals, errors, text, click, toggleMenu, menu, view, options, choose, dialog, signIn, comeBackFromGitHub, shot: (file) => page.screenshot({ path: `${out}${file}.png`, fullPage: true }).catch(() => {}) };
 }
 const done = async (t) => {
   if (t.errors.length) { console.log('  page errors', t.errors.slice(0, 3)); failures++; }
@@ -1013,6 +1081,175 @@ const done = async (t) => {
   expect(setupHref === '/setup/', `banner links to /setup/ (${setupHref})`);
   delete OVERVIEWS[1001].latest_version;
   OVERVIEWS[1001].repos = savedRepos;
+  await done(t);
+}
+
+{
+  const t = await open('review-ai-settings');
+  await t.signIn();
+  await wait(400);
+  await t.view('Settings');
+  await wait(300);
+  expect(/Review AI/.test(await t.text()), 'Settings shows the Review AI card');
+
+  // Org owner picks Claude (opus) reviewing, Codex checking, and medium effort, then saves.
+  await t.page.click('[aria-label="Who reviews"]');
+  await wait(300);
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Claude'))?.click());
+  await wait(250);
+  await t.page.type('[aria-label="Reviewer model"]', 'opus');
+  await t.page.click('[aria-label="Who checks findings"]');
+  await wait(300);
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Codex'))?.click());
+  await wait(250);
+  await t.page.click('[aria-label="Reasoning effort"]');
+  await wait(300);
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Medium'))?.click());
+  await wait(250);
+  await t.click('main button', 'Save');
+  await wait(600);
+  expect(
+    t.aiSaves.length === 1 && t.aiSaves[0].repo_id === null && t.aiSaves[0].provider === 'claude' && t.aiSaves[0].model === 'opus' && t.aiSaves[0].verify_with === 'codex' && t.aiSaves[0].effort === 'medium',
+    `saves org Review AI settings (${JSON.stringify(t.aiSaves[0])})`,
+  );
+  expect(/Reset to automatic/.test(await t.text()) && /Updated by ada/.test(await t.text()), 'shows reset control and audit attribution after saving');
+
+  // Unsaved org edits survive saving a repository override.
+  await t.page.click('[aria-label="Who reviews"]');
+  await wait(300);
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Codex'))?.click());
+  await wait(250);
+  await t.page.type('[aria-label="Reviewer model"]', 'gpt-5.4');
+  // Same non-Claude reviewer + checker with a custom reviewer model explains that blank checker model reuses it.
+  expect(/Leave blank to reuse the reviewer model above\./.test(await t.text()), 'checker model hint reflects inheriting reviewer model on same non-Claude AI');
+
+  // Repo admin adds a per-repository override for acme/widgets, sees it listed, then removes it.
+  await t.click('main button', 'Add override');
+  await wait(400);
+  await t.page.click('[role=dialog] [aria-label="Who reviews"]');
+  await wait(300);
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Codex'))?.click());
+  await wait(250);
+  await t.page.type('[role=dialog] [aria-label="Reviewer model"]', 'gpt-5.4');
+  await t.click('[role=dialog] button', 'Save override');
+  await wait(600);
+  const withOverride = await t.text();
+  expect(/acme\/widgets/.test(withOverride) && /Reviews with Codex \(gpt-5\.4\)/.test(withOverride), 'lists the saved repository override');
+  const keptModel = await t.page.evaluate(() => document.querySelector('[aria-label="Reviewer model"]')?.value);
+  expect(keptModel === 'gpt-5.4', `saving a repo override preserves unsaved org edits (${keptModel})`);
+  await t.page.click('[aria-label="Remove AI override for acme/widgets"]');
+  await wait(300);
+  await t.click('[data-slot=popover-content] button', 'Remove');
+  await wait(600);
+  expect(t.aiRemovals.length === 1 && t.aiRemovals[0] === 501, 'removes the repository override via DELETE');
+  expect(/No repository overrides/.test(await t.text()), 'returns to empty overrides state');
+
+  // Org owner resets the org default back to automatic.
+  await t.click('main button', 'Reset to automatic');
+  await wait(600);
+  expect(t.aiSaves.length === 3 && t.aiSaves[2].provider === null && t.aiSaves[2].verify_with === null && t.aiSaves[2].effort === null, 'resets org default to automatic');
+
+  // Non-owner org shows read-only notice.
+  await t.menu('Switch org', 'fresh');
+  await wait(400);
+  expect(/Only an owner of fresh can change the org default/.test(await t.text()), 'non-owner sees read-only notice on org default');
+  await done(t);
+}
+
+{
+  // Saving a repository override after session expiry renews sign-in and keeps recovery alive across failed loads.
+  const t = await open('review-ai-session-ran-out', { signedOutOnAiSave: true, aiFailAfterRenew: 2 });
+  await t.signIn();
+  await wait(400);
+  await t.view('Settings');
+  await wait(300);
+  await t.click('main button', 'Add override');
+  await wait(400);
+  await t.page.click('[role=dialog] [aria-label="Who reviews"]');
+  await wait(300);
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Claude'))?.click());
+  await wait(250);
+  await t.page.type('[role=dialog] [aria-label="Reviewer model"]', 'sonnet');
+  await t.click('[role=dialog] button', 'Save override');
+  await t.page.waitForFunction(() => /Your review AI settings couldn't load/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 10000 }).catch(() => null);
+  expect(t.renewals.length === 1 && t.aiSaves.length === 0, 'expired session on AI save renews sign-in without saving');
+  expect(/Your review AI settings couldn't load/.test(await t.text()), 'failed load after sign-in shows LoadError instead of dropping recovery');
+  await t.click('main button', 'Try again');
+  await t.page.waitForFunction(() => /Still could not load review AI settings/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 5000 }).catch(() => null);
+  expect(/Still could not load review AI settings/.test(await t.text()), 'a second failed AI settings load shows explicit retry failure feedback');
+  await t.click('main button', 'Try again');
+  await t.page.waitForFunction(() => document.querySelector('[role=dialog] [aria-label="Reviewer model"]')?.value === 'sonnet', { timeout: 5000 }).catch(() => null);
+  const restoredModel = await t.page.evaluate(() => document.querySelector('[role=dialog] [aria-label="Reviewer model"]')?.value);
+  expect(restoredModel === 'sonnet', `after retry succeeds, the override dialog still re-opens with the draft intact (${restoredModel})`);
+  await t.click('[role=dialog] button', 'Save override');
+  await wait(600);
+  expect(t.aiSaves.length === 1 && t.aiSaves[0].repo_id === 501 && t.aiSaves[0].provider === 'claude' && t.aiSaves[0].model === 'sonnet', 'one more click saves the restored override');
+  await done(t);
+}
+
+{
+  // An old org draft must not silently overwrite newer org settings, and switching orgs must not erase a draft.
+  const t = await open('review-ai-stale-draft');
+  await t.signIn();
+  await wait(400);
+  await t.view('Settings');
+  await wait(300);
+  // Make an unsaved Claude draft on acme, switch to fresh (whose saved reviewer is Claude) and back.
+  t.aiState['4004'].org = { provider: 'claude', model: null, verify_with: null, verify_model: null, effort: null, by: 'bob', updated_at: new Date().toISOString() };
+  await t.page.click('[aria-label="Who reviews"]');
+  await wait(300);
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Claude'))?.click());
+  await wait(250);
+  await t.menu('Switch org', 'fresh');
+  await t.page.waitForFunction(() => /Only an owner of fresh/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 5000 }).catch(() => null);
+  await t.menu('Switch org', 'acme');
+  await t.page.waitForFunction(() => /Choose which AI reviews pull requests.*acme/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 5000 }).catch(() => null);
+  const keptAfterSwitch = await t.page.evaluate(() => document.querySelector('[aria-label="Who reviews"]')?.textContent ?? '');
+  expect(/Claude/.test(keptAfterSwitch), `switching orgs and returning preserves unsaved org AI draft (${keptAfterSwitch})`);
+  // Another owner updates org AI settings to Codex (gpt-5.4) while this owner holds an unsaved draft.
+  t.aiState['1001'].org = { provider: 'codex', model: 'gpt-5.4', verify_with: 'claude', verify_model: null, effort: null, by: 'bob', updated_at: new Date().toISOString() };
+  await t.page.reload({ waitUntil: 'networkidle2' });
+  await t.page.waitForFunction(() => /Organization AI settings changed since you started this draft/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 5000 }).catch(() => null);
+  const conflictText = await t.text();
+  expect(/Organization AI settings changed since you started this draft/.test(conflictText) && /Reviews with Codex \(gpt-5\.4\)/.test(conflictText), 'warns when an older org draft conflicts with newer saved settings');
+  const saveDisabled = await t.page.evaluate(() => [...document.querySelectorAll('main button')].find((b) => b.textContent.trim() === 'Save')?.disabled);
+  expect(saveDisabled === true, 'Save is disabled until the owner reconciles the conflicting draft');
+  await t.click('main button', 'Load latest settings');
+  await wait(300);
+  expect(!/changed since you started this draft/.test(await t.text()), 'Load latest settings clears the stale draft conflict');
+  // Inheriting org Codex (gpt-5.4) in a repo override and picking Codex to check shows the inherited model hint.
+  await t.click('main button', 'Add override');
+  await wait(400);
+  await t.page.click('[role=dialog] [aria-label="Who checks findings"]');
+  await wait(300);
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Codex'))?.click());
+  await wait(250);
+  expect(/Leave blank to reuse the inherited org reviewer model\./.test(await t.dialog()), 'checker model hint accounts for inherited org reviewer model');
+  await done(t);
+}
+
+{
+  // A failed refresh after save warns the user instead of silently displaying stale settings, and Retry recovers.
+  const t = await open('review-ai-refresh-retry', { aiInitialFails: 1, aiRefreshFailsOnce: true });
+  await t.signIn();
+  await wait(400);
+  await t.view('Settings');
+  await wait(300);
+  expect(/Your review AI settings couldn't load/.test(await t.text()), 'failed initial load shows an explicit error instead of hiding Review AI');
+  await t.click('main button', 'Try again');
+  await t.page.waitForFunction(() => /Review AI/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 5000 }).catch(() => null);
+  expect(/Review AI/.test(await t.text()), 'retrying initial load shows the Review AI card');
+  await t.page.click('[aria-label="Who reviews"]');
+  await wait(300);
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Claude'))?.click());
+  await wait(250);
+  await t.click('main button', 'Save');
+  await t.page.waitForFunction(() => /Your changes were saved, but the displayed settings could not be refreshed/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 5000 }).catch(() => null);
+  expect(/Your changes were saved, but the displayed settings could not be refreshed/.test(await t.text()), 'failed post-save refresh shows explicit stale warning');
+  await t.click('main button', 'Retry');
+  await t.page.waitForFunction(() => /Reset to automatic/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 5000 }).catch(() => null);
+  const recovered = await t.text();
+  expect(!/could not be refreshed/.test(recovered) && /Reset to automatic/.test(recovered), 'retrying refresh loads the saved settings and clears the warning');
   await done(t);
 }
 

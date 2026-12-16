@@ -212,6 +212,15 @@ async function call(d: Deps, server: URL, path: string, init: { method: string; 
   }
 }
 
+/** Which AI reviews and which AI checks findings, set on the dashboard. */
+export interface CloudAiSettings {
+  provider?: "codex" | "claude" | "antigravity";
+  model?: string;
+  verify_with?: "codex" | "claude" | "antigravity";
+  verify_model?: string;
+  effort?: "low" | "medium" | "high";
+}
+
 /** What the server gives a review before it starts. */
 export interface CloudContext {
   /** Whether this repository's org uses the dashboard. False for everyone else, and whenever the server can't be asked. */
@@ -226,6 +235,8 @@ export interface CloudContext {
   checks: TeamCheck[];
   /** Skills the team wrote on its dashboard for this repository. */
   writtenSkills: WrittenSkill[];
+  /** Reviewer/checker AI and model defaults from the dashboard, when configured. */
+  ai?: CloudAiSettings;
   /** True when a server is set and it couldn't be asked. The review then says that it ran without the team's rules. */
   failed?: boolean;
   /** The server answered this run, connected to the dashboard or not. */
@@ -329,6 +340,31 @@ export function readRules(value: unknown): TeamRule[] {
   return rules;
 }
 
+const AI_PROVIDERS = new Set(["codex", "claude", "antigravity"]);
+const AI_EFFORTS = new Set(["low", "medium", "high"]);
+
+/**
+ * The team's dashboard AI settings, each field checked against fixed allowlists and the plain model
+ * alphabet. A model is only kept alongside its provider so a mismatch can never reach the CLI.
+ */
+export function readAiSettings(value: unknown): CloudAiSettings | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const raw = value as Record<string, unknown>;
+  const out: CloudAiSettings = {};
+  if (typeof raw.provider === "string" && AI_PROVIDERS.has(raw.provider)) {
+    out.provider = raw.provider as CloudAiSettings["provider"];
+    if (typeof raw.model === "string" && MODEL_NAME.test(raw.model)) out.model = raw.model;
+  }
+  if (typeof raw.verify_with === "string" && AI_PROVIDERS.has(raw.verify_with)) {
+    out.verify_with = raw.verify_with as CloudAiSettings["verify_with"];
+    if (typeof raw.verify_model === "string" && MODEL_NAME.test(raw.verify_model)) out.verify_model = raw.verify_model;
+  }
+  if (typeof raw.effort === "string" && AI_EFFORTS.has(raw.effort)) {
+    out.effort = raw.effort as CloudAiSettings["effort"];
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** Asks the server what this review should know. Never throws: without an answer the review runs as it always has. */
 export async function fetchContext(deps: CloudDeps = {}): Promise<CloudContext> {
   const d = defaults(deps);
@@ -340,11 +376,12 @@ export async function fetchContext(deps: CloudDeps = {}): Promise<CloudContext> 
       d.log(`The Mergelight server answered ${res.status}. The review runs without it.`);
       return { ...NOTHING, failed: true };
     }
-    const answer = res.answer as { connected?: unknown; memories?: unknown; rules?: unknown; skills?: unknown; checks?: unknown; written_skills?: unknown; jobs?: unknown; plan_ended?: unknown } | null;
+    const answer = res.answer as { connected?: unknown; memories?: unknown; rules?: unknown; skills?: unknown; checks?: unknown; written_skills?: unknown; ai?: unknown; jobs?: unknown; plan_ended?: unknown } | null;
     // Not on the dashboard: nothing of it, but whether the org's plan includes Jobs still counts, and whether its plan ended.
     if (answer?.connected !== true) return { ...NOTHING, answered: true, ...(answer?.jobs === true ? { jobs: true } : {}), ...(answer?.plan_ended === true ? { planEnded: true } : {}) };
     const skills = Array.isArray(answer.skills) ? answer.skills.filter(isSkillPath).slice(0, 10) : [];
-    return { connected: true, answered: true, memories: readMemories(answer.memories), rules: readRules(answer.rules), skills, checks: readChecks(answer.checks), writtenSkills: readWrittenSkills(answer.written_skills), jobs: answer.jobs === true };
+    const ai = readAiSettings(answer.ai);
+    return { connected: true, answered: true, memories: readMemories(answer.memories), rules: readRules(answer.rules), skills, checks: readChecks(answer.checks), writtenSkills: readWrittenSkills(answer.written_skills), ...(ai ? { ai } : {}), jobs: answer.jobs === true };
   } catch (err) {
     d.log(`Couldn't reach the Mergelight server (${(err as Error).message}). The review runs without it.`);
     return { ...NOTHING, failed: true };

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { audienceFor, cloudConnected, declinesOf, endpoint, fetchContext, readMemories, readRules, reportReview, reviewNumbers, serverUrl } from "../dist/cloud.js";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { audienceFor, cloudConnected, declinesOf, endpoint, fetchContext, readAiSettings, readMemories, readRules, reportReview, reviewNumbers, serverUrl } from "../dist/cloud.js";
+import { readCloudSettings, writeOutputs } from "../scripts/cloud-settings.mjs";
 import { versionTag } from "../dist/update.js";
 import { agentEnv } from "../dist/providers/codex.js";
 
@@ -493,4 +497,30 @@ test("only the server's own yes says the org's plan includes Jobs", async () => 
   assert.equal(granted.connected, false);
   assert.deepEqual(granted.memories, []);
   assert.equal((await fetchContext(setup(json(200, { connected: false, jobs: "true" })).deps)).jobs, undefined);
+});
+
+test("readAiSettings validates fields, keeps provider/model pairs together, and cloud-settings writes GITHUB_OUTPUT", async () => {
+  assert.deepEqual(
+    readAiSettings({ provider: "claude", model: "opus", verify_with: "codex", verify_model: "gpt-5.4", effort: "high" }),
+    { provider: "claude", model: "opus", verify_with: "codex", verify_model: "gpt-5.4", effort: "high" },
+  );
+  // Model without its matching provider, invalid provider, bad model chars, or invalid effort are dropped.
+  assert.equal(readAiSettings({ model: "opus", verify_model: "gpt-5.4", effort: "max" }), undefined);
+  assert.deepEqual(readAiSettings({ provider: "claude", model: "bad name; rm", verify_with: "gemini", effort: "medium" }), { provider: "claude", effort: "medium" });
+
+  // fetchContext and readCloudSettings propagate valid ai settings only when connected.
+  const ctx = await fetchContext(setup(json(200, { connected: true, ai: { provider: "claude", model: "sonnet[1m]", verify_with: "codex", effort: "low" } })).deps);
+  assert.deepEqual(ctx.ai, { provider: "claude", model: "sonnet[1m]", verify_with: "codex", effort: "low" });
+  const off = await fetchContext(setup(json(200, { connected: false, ai: { provider: "claude" } })).deps);
+  assert.equal(off.ai, undefined);
+
+  const ai = await readCloudSettings(setup(json(200, { connected: true, ai: { provider: "claude", model: "opus", verify_with: "codex", verify_model: "gpt-5.4", effort: "high" } })).deps);
+  const dir = mkdtempSync(join(tmpdir(), "mergelight-cloud-settings-"));
+  try {
+    const out = join(dir, "output");
+    writeOutputs(ai, out);
+    assert.equal(readFileSync(out, "utf8"), "provider=claude\nmodel=opus\nverify_with=codex\nverify_model=gpt-5.4\neffort=high\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

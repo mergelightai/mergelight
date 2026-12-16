@@ -24,7 +24,7 @@ If the review itself can't run, for example because the login expired, the check
 
 ### Two AIs: one reviews, the other checks
 
-`provider` says who reviews, and `verify-with` says who checks the findings, which drops the ones it can disprove. A value you set always wins. Left empty:
+`provider` says who reviews, and `verify-with` says who checks the findings, which drops the ones it can disprove. A value you set in the workflow always wins; teams that use the [dashboard](https://mergelight.dev/dashboard/) can also choose the reviewer, checker, models and reasoning effort under **Settings -> Review AI** for the whole org or per repository (explicit workflow inputs still take precedence). Left empty:
 
 - **Who reviews:** Claude when the repository has a Claude login and no ChatGPT login, Antigravity when it has only an Antigravity login, and Codex otherwise.
 - **Who checks:** when another AI has a login too, that AI, so two AIs look at every finding: Claude first, then Codex, then Antigravity. With one login, the reviewer checks its own findings.
@@ -172,8 +172,9 @@ Mergelight also checks each `.github/instructions/*.instructions.md` file as a r
 | `effort` | `high` | Reasoning effort: `low`, `medium` or `high` |
 | `antigravity-auth-json` | | A Google AI plan's Antigravity login. See [Antigravity](#antigravity) |
 | `gemini-api-key` | | A Gemini API key for Antigravity. The plan's login is used first if both are set |
-| `provider` | | Who reviews: `claude`, `codex` or `antigravity`. Empty: Claude with a Claude login and no ChatGPT login, Antigravity with only an Antigravity login, Codex otherwise |
-| `verify-with` | | Who checks the findings: `claude`, `codex` or `antigravity`. Empty: another AI with a login when there is one, the reviewer otherwise. See [Two AIs](#two-ais-one-reviews-the-other-checks) |
+| `provider` | | Who reviews: `claude`, `codex` or `antigravity`. Empty: uses the dashboard's **Review AI** setting if configured, otherwise Claude with a Claude login and no ChatGPT login, Antigravity with only an Antigravity login, Codex otherwise |
+| `verify-with` | | Who checks the findings: `claude`, `codex` or `antigravity`. Empty: uses the dashboard's **Review AI** setting if configured, otherwise another AI with a login when there is one, the reviewer otherwise. See [Two AIs](#two-ais-one-reviews-the-other-checks) |
+| `verify-model` | Checker default | Model to check findings with (defaults to `opus` on Claude, or `model` when the same non-Claude AI reviews and checks) |
 | `auto-approve` | `true` | When a review is 🟢 and every one of your team's own checks passed, Mergelight approves the PR like a reviewer would, and takes the approval back when a later review isn't 🟢. `false` turns that off: it never approves, and takes back an approval it gave before on each PR's next review. For PRs that are already open, dismiss Mergelight's approval by hand |
 | `review-all-files` | `false` | `true` reviews every file of the PR in every round. By default the first review reads all of it, and each later one only the files that changed since the latest review, plus the code they affect. Earlier findings that don't hold the merge stay as they were while their file doesn't change |
 | `yellow-blocks` | `false` | Let the check hold merges: 🟡 waits for an approval and 🔴 fails until the code changes. Your team's own checks from the dashboard follow it too: on, one that failed, couldn't tell or couldn't run holds the merge, and off, it ends neutral. A check that was skipped, because none of its files changed, never holds a merge. For teams: GitHub doesn't let you approve your own PR |

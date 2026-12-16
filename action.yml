@@ -58,6 +58,11 @@ inputs:
       reviewer's login. If nobody does within 15 minutes, or it can't be asked here, the reviewer checks
       and the summary says so. Antigravity can't be connected that way: save its login as a secret.
     required: false
+  verify-model:
+    description: >
+      Model to check findings with. Defaults to the checker AI's own default (opus on Claude), or
+      model when the same non-Claude AI reviews and checks.
+    required: false
   yellow-blocks:
     description: 'Set to "true" for a team that wants the check to hold merges: a "needs a human" check then waits for an approval, and a "blocked" one fails until the code changes. Off, both end neutral. The same goes for your team''s own checks from the dashboard: on, one that failed, couldn''t tell or couldn''t run holds the merge, and off, it ends neutral. Leave it off if you work alone, since GitHub bars approving your own PR.'
     default: "false"
@@ -173,6 +178,20 @@ runs:
         COMMIT: ${{ github.event.review.commit_id }}
       run: node "$GITHUB_ACTION_PATH/packages/mergelight/dist/cli.js" approve "$GITHUB_REPOSITORY#$PR" --by "$BY" --at "$COMMIT"
 
+    # Teams that use the dashboard can pick who reviews, who checks, models and effort from Settings.
+    # Runs before choosing and installing AI CLIs; explicit workflow inputs below still win.
+    # Skipped for Jobs runs: Jobs run only on Codex or Claude, so picking Antigravity for reviews must not disable them.
+    - name: Read dashboard AI settings
+      id: dashboard_ai
+      if: >
+        inputs.server != '' &&
+        inputs.run != 'jobs' &&
+        (github.event_name == 'pull_request' || github.event_name == 'pull_request_target' || github.event_name == 'issue_comment')
+      shell: bash
+      env:
+        MERGELIGHT_SERVER: ${{ inputs.server }}
+      run: node "$GITHUB_ACTION_PATH/packages/mergelight/scripts/cloud-settings.mjs"
+
     - name: Choose who reviews and who checks
       if: github.event_name != 'pull_request_review'
       shell: bash
@@ -180,9 +199,19 @@ runs:
         RUN: ${{ inputs.run }}
         WANTED: ${{ inputs.provider }}
         WANTED_CHECKER: ${{ inputs.verify-with }}
+        WANTED_MODEL: ${{ inputs.model }}
+        WANTED_VERIFY_MODEL: ${{ inputs.verify-model }}
+        WANTED_EFFORT: ${{ inputs.effort }}
+        DASHBOARD_PROVIDER: ${{ steps.dashboard_ai.outputs.provider }}
+        DASHBOARD_CHECKER: ${{ steps.dashboard_ai.outputs.verify_with }}
+        DASHBOARD_MODEL: ${{ steps.dashboard_ai.outputs.model }}
+        DASHBOARD_VERIFY_MODEL: ${{ steps.dashboard_ai.outputs.verify_model }}
+        DASHBOARD_EFFORT: ${{ steps.dashboard_ai.outputs.effort }}
         HAS_CLAUDE: ${{ (inputs.claude-code-oauth-token != '' || inputs.anthropic-api-key != '') && '1' || '' }}
         HAS_CODEX: ${{ (inputs.codex-auth-json != '' || inputs.openai-api-key != '') && '1' || '' }}
+        HAS_CODEX_CHATGPT: ${{ inputs.codex-auth-json != '' && '1' || '' }}
         HAS_ANTIGRAVITY: ${{ (inputs.antigravity-auth-json != '' || inputs.gemini-api-key != '') && '1' || '' }}
+        JOBS_RESULT: ${{ inputs.jobs-result }}
         HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         VISIBILITY: ${{ github.event.repository.visibility }}
         SECRET_NAME: ${{ inputs.auth-secret-name }}
@@ -202,19 +231,51 @@ runs:
             antigravity) echo "${HAS_ANTIGRAVITY:-}" ;;
           esac
         }
-        provider="$WANTED"
-        if [ -z "$provider" ]; then
+        # What the workflow alone would pick (before dashboard settings), so a workflow model/verify-model
+        # stays tied to the AI it was written for and is never sent to a different AI chosen on the dashboard.
+        workflow_provider="$WANTED"
+        if [ -z "$workflow_provider" ]; then
           if [ -n "$HAS_CLAUDE" ] && [ -z "$HAS_CODEX" ]; then
-            provider=claude
+            workflow_provider=claude
           elif [ -n "${HAS_ANTIGRAVITY:-}" ] && [ -z "$HAS_CODEX" ]; then
-            provider=antigravity
+            workflow_provider=antigravity
           else
-            provider=codex
+            workflow_provider=codex
           fi
+        fi
+        workflow_checker="$WANTED_CHECKER"
+        if [ -z "$workflow_checker" ]; then
+          workflow_checker="$workflow_provider"
+          if [ -n "$(has_of "$workflow_provider")" ]; then
+            for other in claude codex antigravity; do
+              if [ "$other" != "$workflow_provider" ] && [ -n "$(has_of "$other")" ]; then workflow_checker="$other"; break; fi
+            done
+          fi
+        fi
+        # Explicit workflow provider/checker inputs always win over dashboard settings.
+        effective_wanted="${WANTED:-${DASHBOARD_PROVIDER:-}}"
+        effective_checker="${WANTED_CHECKER:-${DASHBOARD_CHECKER:-}}"
+        effective_effort="${WANTED_EFFORT:-${DASHBOARD_EFFORT:-}}"
+        provider="$effective_wanted"
+        if [ -z "$provider" ]; then
+          provider="$workflow_provider"
         fi
         if [ "$provider" != claude ] && [ "$provider" != codex ] && [ "$provider" != antigravity ]; then
           echo "::error::provider must be claude, codex or antigravity, not \"$provider\"."
           exit 1
+        fi
+        # Reviewer model: workflow model applies only when the final provider matches what the workflow
+        # targeted; otherwise drop it so dashboard switching providers never sends a mismatched model.
+        effective_model=""
+        if [ -n "${WANTED_MODEL:-}" ]; then
+          if [ "$provider" = "$workflow_provider" ]; then
+            effective_model="$WANTED_MODEL"
+          else
+            echo "::notice::Ignoring workflow model \"$WANTED_MODEL\" (for $workflow_provider) because dashboard settings selected $provider."
+          fi
+        fi
+        if [ -z "$effective_model" ] && [ -n "${DASHBOARD_MODEL:-}" ] && [ "$provider" = "${DASHBOARD_PROVIDER:-}" ]; then
+          effective_model="$DASHBOARD_MODEL"
         fi
         # Only a pull request from this repository may ask for a login: forks and Dependabot get no
         # secrets, so nothing could be saved for them, and a stranger must never start a sign-in.
@@ -251,7 +312,7 @@ runs:
         # Who checks: when the reviewer has a login and another AI has one too, that other AI, so two AIs
         # look at every finding: Claude first, then Codex, then Antigravity. Otherwise the reviewer checks
         # its own findings.
-        checker="$WANTED_CHECKER"
+        checker="$effective_checker"
         if [ -z "$checker" ]; then
           checker="$provider"
           if [ -n "$(has_of "$provider")" ]; then
@@ -263,6 +324,19 @@ runs:
         if [ "$checker" != claude ] && [ "$checker" != codex ] && [ "$checker" != antigravity ]; then
           echo "::error::verify-with must be claude, codex or antigravity, not \"$checker\"."
           exit 1
+        fi
+        # Checker model: workflow verify-model applies only when the final checker matches what the workflow
+        # targeted; otherwise drop it so dashboard switching the checker never sends a mismatched model.
+        effective_verify_model=""
+        if [ -n "${WANTED_VERIFY_MODEL:-}" ]; then
+          if [ "$checker" = "$workflow_checker" ]; then
+            effective_verify_model="$WANTED_VERIFY_MODEL"
+          else
+            echo "::notice::Ignoring workflow verify-model \"$WANTED_VERIFY_MODEL\" (for $workflow_checker) because $checker was selected to check instead."
+          fi
+        fi
+        if [ -z "$effective_verify_model" ] && [ -n "${DASHBOARD_VERIFY_MODEL:-}" ] && [ "$checker" = "${DASHBOARD_CHECKER:-}" ]; then
+          effective_verify_model="$DASHBOARD_VERIFY_MODEL"
         fi
         # The jobs aren't a review: nothing checks them, so no second AI is set up or asked for.
         if [ "$RUN" = jobs ]; then checker="$provider"; fi
@@ -278,7 +352,7 @@ runs:
           if [ -z "$checker_has" ] && [ -n "$can_ask" ] && [ -n "$reviewer_has" ]; then
             if [ "$checker" = antigravity ]; then
               echo "::notice::Antigravity is set to check, but there's no Antigravity login, and no pull request can connect one. Save one as the ANTIGRAVITY_AUTH_JSON secret, or a Gemini API key as GEMINI_API_KEY. This review is checked by $provider."
-            elif [ "$provider" = antigravity ] && [ -z "$WANTED" ]; then
+            elif [ "$provider" = antigravity ] && [ -z "$effective_wanted" ]; then
               # Antigravity reviews only because it has the one login: with a Claude or ChatGPT login saved
               # too, the next run would pick that AI to review. So the sign-in waits for the workflow to say.
               echo "::notice::$checker is set to check, but connecting it would make it review from the next run on. Set provider: antigravity in the workflow to keep Antigravity reviewing, then push. This review is checked by Antigravity."
@@ -287,7 +361,7 @@ runs:
               # account checks: only a private repository shows one, and one that can't be told doesn't.
               # Claude's link instead goes through mergelight.dev, where you sign in.
               echo "::notice::Codex is set to check, but only a private repository shows a ChatGPT code, as anyone who can see the pull request could enter it. Save a ChatGPT login of its own as the ${SECRET_NAME:-CODEX_AUTH_JSON} secret yourself, never the one your own Codex uses: d=\"\$(mktemp -d)\" && echo 'cli_auth_credentials_store = \"file\"' > \"\$d/config.toml\" && CODEX_HOME=\"\$d\" codex login && gh secret set ${SECRET_NAME:-CODEX_AUTH_JSON} --repo $GITHUB_REPOSITORY < \"\$d/auth.json\" && echo \"Saved the ChatGPT login in $GITHUB_REPOSITORY.\"; s=\$?; [ -n \"\$d\" ] && rm -rf \"\$d\"; (exit \$s). This review is checked by $provider."
-            elif [ "$checker" = codex ] && [ -z "$WANTED" ]; then
+            elif [ "$checker" = codex ] && [ -z "$effective_wanted" ]; then
               # Claude reviews only because it has the one login: with a ChatGPT login saved too, the next
               # run would pick Codex to review. So the sign-in waits for the workflow to say who reviews.
               echo "::notice::Codex is set to check, but connecting ChatGPT would make Codex review from the next run on. Set provider: claude in the workflow to keep Claude reviewing, then push. This review is checked by Claude."
@@ -299,13 +373,18 @@ runs:
         # Left empty, a checker that is the reviewer stays the reviewer: connecting Claude in place of
         # ChatGPT further on makes Claude review, and then Claude checks too.
         follows=0
-        if [ -z "$WANTED_CHECKER" ] && [ "$checker" = "$provider" ]; then follows=1; fi
+        if [ -z "$effective_checker" ] && [ "$checker" = "$provider" ]; then follows=1; fi
         # A checker is set up only when it can check: it has a login, or one is asked for now. Otherwise
         # the reviewer checks, and nothing that could fail is installed for it.
         checker_used=""
         if [ -n "$checker_has" ] || [ -n "$connect_check" ]; then checker_used="$checker"; fi
         uses_codex=0
         if [ "$provider" = codex ] || [ "$checker_used" = codex ]; then uses_codex=1; fi
+        # After Jobs, keep Codex login and refresh active when Jobs would use a ChatGPT login, even if
+        # dashboard settings moved both review roles to other AIs: Jobs leaves refreshing to the review.
+        if [ "$RUN" = review ] && [ -n "${JOBS_RESULT:-}" ] && [ "$workflow_provider" = codex ] && [ -n "${HAS_CODEX_CHATGPT:-}" ]; then
+          uses_codex=1
+        fi
         uses_claude=0
         if [ "$provider" = claude ] || [ "$checker_used" = claude ]; then uses_claude=1; fi
         uses_antigravity=0
@@ -329,6 +408,11 @@ runs:
           echo "MERGELIGHT_PROVIDER=$provider"
           echo "MERGELIGHT_VERIFY=$checker"
           echo "MERGELIGHT_VERIFY_FOLLOWS=$follows"
+          echo "MERGELIGHT_MODEL=$effective_model"
+          echo "MERGELIGHT_MODEL_PROVIDER=${effective_model:+$provider}"
+          echo "MERGELIGHT_VERIFY_MODEL=$effective_verify_model"
+          echo "MERGELIGHT_VERIFY_MODEL_PROVIDER=${effective_verify_model:+$checker}"
+          echo "MERGELIGHT_EFFORT=$effective_effort"
           echo "MERGELIGHT_CONNECT_CHECK=$connect_check"
           echo "MERGELIGHT_CONNECT_CLAUDE=$connect_claude"
           echo "MERGELIGHT_USES_CODEX=$uses_codex"
@@ -364,10 +448,15 @@ runs:
       shell: bash
       run: |
         npm install -g "@openai/codex@${{ inputs.codex-version }}" --no-audit --no-fund --loglevel=error && exit 0
-        # Codex only checking: the reviewer checks instead, and the review goes on.
+        # Codex only checking or refreshing Jobs' login: the review goes on.
         if [ "$MERGELIGHT_PROVIDER" != codex ]; then
-          echo "::warning::Couldn't install Codex, so $MERGELIGHT_PROVIDER checks this review."
-          { echo "MERGELIGHT_USES_CODEX=0"; echo "MERGELIGHT_CHECKER_NOT_INSTALLED=1"; [ "${MERGELIGHT_CONNECT_CHECK:-}" != codex ] || echo "MERGELIGHT_CONNECT_CHECK="; } >> "$GITHUB_ENV"
+          if [ "${MERGELIGHT_VERIFY:-codex}" = codex ]; then
+            echo "::warning::Couldn't install Codex, so $MERGELIGHT_PROVIDER checks this review."
+            { echo "MERGELIGHT_USES_CODEX=0"; echo "MERGELIGHT_CHECKER_NOT_INSTALLED=1"; [ "${MERGELIGHT_CONNECT_CHECK:-}" != codex ] || echo "MERGELIGHT_CONNECT_CHECK="; } >> "$GITHUB_ENV"
+          else
+            echo "::warning::Couldn't install Codex to refresh the ChatGPT login for Jobs. This review goes on."
+            echo "MERGELIGHT_USES_CODEX=0" >> "$GITHUB_ENV"
+          fi
           exit 0
         fi
         exit 1
@@ -618,7 +707,7 @@ runs:
       run: |
         # A ChatGPT login this run couldn't refresh has only its last stretch left: the review needs it more
         # than the checker's sign-in, which can wait 15 minutes.
-        if [ "${MERGELIGHT_LOGIN_SHORT:-0}" = 1 ]; then
+        if [ "${MERGELIGHT_PROVIDER:-}" = codex ] && [ "${MERGELIGHT_LOGIN_SHORT:-0}" = 1 ]; then
           echo "::warning::The reviewer's ChatGPT login couldn't be refreshed and has too little time left to wait for a sign-in, so the reviewer checks this time."
           exit 0
         fi
@@ -687,8 +776,9 @@ runs:
         JOBS_WHY: ${{ inputs.jobs-why }}
         GH_TOKEN: ${{ steps.app.outputs.token || inputs.github-token }}
         PR: ${{ github.event.pull_request.number || github.event.issue.number }}
-        MODEL: ${{ inputs.model }}
-        EFFORT: ${{ inputs.effort }}
+        MODEL: ${{ env.MERGELIGHT_MODEL }}
+        VERIFY_MODEL: ${{ env.MERGELIGHT_VERIFY_MODEL }}
+        EFFORT: ${{ env.MERGELIGHT_EFFORT }}
         YELLOW_BLOCKS: ${{ inputs.yellow-blocks }}
         REVIEW_ALL_FILES: ${{ inputs.review-all-files }}
         AUTO_APPROVE: ${{ inputs.auto-approve }}
@@ -737,7 +827,16 @@ runs:
             args+=(--verify-missed-why login-failed)
           fi
         fi
-        [ -n "$MODEL" ] && args+=(--model "$MODEL")
+        model="${MODEL:-}"
+        if [ -n "$model" ] && [ -n "${MERGELIGHT_MODEL_PROVIDER:-}" ] && [ "$MERGELIGHT_MODEL_PROVIDER" != "$MERGELIGHT_PROVIDER" ]; then
+          model=""
+        fi
+        verify_model="${VERIFY_MODEL:-}"
+        if [ -n "$verify_model" ] && [ -n "${MERGELIGHT_VERIFY_MODEL_PROVIDER:-}" ] && [ "$MERGELIGHT_VERIFY_MODEL_PROVIDER" != "$verify" ]; then
+          verify_model=""
+        fi
+        [ -n "$model" ] && args+=(--model "$model")
+        [ -n "$verify_model" ] && [ -z "$missed" ] && args+=(--verify-model "$verify_model")
         [ -n "$EFFORT" ] && args+=(--effort "$EFFORT")
         [ -n "$COMMIT" ] && args+=(--at "$COMMIT")
         # After jobs: what they did, for the summary. A missing file means no job ran.
@@ -793,15 +892,19 @@ runs:
         # Jobs is part of a paid plan: the org's Mergelight server says whether it is on.
         MERGELIGHT_SERVER: ${{ inputs.server }}
         PR: ${{ github.event.pull_request.number || github.event.issue.number }}
-        MODEL: ${{ inputs.model }}
-        EFFORT: ${{ inputs.effort }}
+        MODEL: ${{ env.MERGELIGHT_MODEL }}
+        EFFORT: ${{ env.MERGELIGHT_EFFORT }}
         SECRET_NAME: ${{ inputs.auth-secret-name }}
         CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude-code-oauth-token || env.MERGELIGHT_CLAUDE_TOKEN }}
         ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
       run: |
         set -euo pipefail
         args=(jobs "$GITHUB_REPOSITORY#$PR" --provider "$MERGELIGHT_PROVIDER" --out "$RUNNER_TEMP/mergelight-jobs.json")
-        [ -n "$MODEL" ] && args+=(--model "$MODEL")
+        model="${MODEL:-}"
+        if [ -n "$model" ] && [ -n "${MERGELIGHT_MODEL_PROVIDER:-}" ] && [ "$MERGELIGHT_MODEL_PROVIDER" != "$MERGELIGHT_PROVIDER" ]; then
+          model=""
+        fi
+        [ -n "$model" ] && args+=(--model "$model")
         [ -n "$EFFORT" ] && args+=(--effort "$EFFORT")
         node "$GITHUB_ACTION_PATH/packages/mergelight/dist/cli.js" "${args[@]}"
 
@@ -839,10 +942,14 @@ runs:
         TOKEN_SERVER: ${{ inputs.token-server }}
       run: |
         bash "$GITHUB_ACTION_PATH/packages/mergelight/scripts/save-login.sh" && exit 0
-        # Codex only checked: a login that can't be saved now doesn't fail a review that went fine. The next
-        # run reads the secret as it was, and asks again if it stopped working.
+        # Codex only checked or refreshed Jobs' login: a login that can't be saved now doesn't fail a review
+        # that went fine. The next run reads the secret as it was, and asks again if it stopped working.
         if [ "${MERGELIGHT_PROVIDER:-codex}" != codex ]; then
-          echo "::warning::The checker's refreshed ChatGPT login couldn't be saved. The review is done; the next run tries again."
+          if [ "${MERGELIGHT_VERIFY:-codex}" = codex ]; then
+            echo "::warning::The checker's refreshed ChatGPT login couldn't be saved. The review is done; the next run tries again."
+          else
+            echo "::warning::The refreshed ChatGPT login for Jobs couldn't be saved. The review is done; the next run tries again."
+          fi
           exit 0
         fi
         exit 1

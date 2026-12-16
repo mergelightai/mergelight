@@ -1230,3 +1230,80 @@ test("createLatestVersionFetcher resolves @v0, caches it, and keeps the last kno
   assert.equal(await latest(), "v0.1.30");
   assert.equal(calls, 3);
 });
+
+test("ai-settings: org owners set org defaults, repo admins set repo overrides, validation and audit log hold", async () => {
+  await connectOrg(pool, ACME.id, ACME.login);
+  const ada = (await signIn(ADA)).token;
+  const eve = (await signIn(EVE)).token;
+  const bo = (await signIn(BO)).token;
+  const postAi = (token, body) => call(`/v1/orgs/${ACME.id}/ai-settings`, { method: "POST", token, body: JSON.stringify(body) });
+
+  // Another org's user gets 404.
+  assert.equal((await call(`/v1/orgs/${ACME.id}/ai-settings`, { token: bo })).status, 404);
+
+  // Initially empty.
+  const initial = await (await call(`/v1/orgs/${ACME.id}/ai-settings`, { token: ada })).json();
+  assert.equal(initial.can_set_org, true);
+  assert.equal(initial.org, null);
+  assert.deepEqual(initial.overrides, []);
+
+  // Non-owner cannot change org default.
+  assert.equal((await postAi(eve, { repo_id: null, provider: "claude" })).status, 403);
+
+  // Naming a model without picking its provider is refused.
+  assert.equal((await postAi(ada, { repo_id: null, model: "opus" })).status, 400);
+  assert.equal((await postAi(ada, { repo_id: null, provider: "claude", verify_model: "gpt-5.4" })).status, 400);
+
+  // Invalid or hidden characters in model name are refused.
+  assert.equal((await postAi(ada, { repo_id: null, provider: "claude", model: "opus; rm -rf /" })).status, 400);
+  assert.equal((await postAi(ada, { repo_id: null, provider: "claude", model: "opus\u200b" })).status, 400);
+
+  // Org owner saves org default.
+  const saveOrg = await postAi(ada, { repo_id: null, provider: "claude", model: "opus", verify_with: "codex", verify_model: "gpt-5.4", effort: "high" });
+  assert.equal(saveOrg.status, 200);
+  assert.deepEqual(await saveOrg.json(), { ok: true, cleared: false });
+
+  // Repo admin (ada on 501) sets a repo override; non-admin (eve on 501, ada on 502) is refused.
+  assert.equal((await postAi(eve, { repo_id: 501, provider: "codex" })).status, 403);
+  assert.equal((await postAi(ada, { repo_id: 502, provider: "codex" })).status, 403);
+  assert.equal((await postAi(ada, { repo_id: 501, provider: "codex", model: "", verify_with: "claude", verify_model: "sonnet[1m]", effort: "medium" })).status, 200);
+
+  const loaded = await (await call(`/v1/orgs/${ACME.id}/ai-settings`, { token: ada })).json();
+  assert.equal(loaded.org.provider, "claude");
+  assert.equal(loaded.org.model, "opus");
+  assert.equal(loaded.org.verify_with, "codex");
+  assert.equal(loaded.org.verify_model, "gpt-5.4");
+  assert.equal(loaded.org.effort, "high");
+  assert.equal(loaded.org.by, "ada");
+  assert.equal(loaded.overrides.length, 1);
+  assert.equal(loaded.overrides[0].repo_id, 501);
+  assert.equal(loaded.overrides[0].provider, "codex");
+  assert.equal(loaded.overrides[0].model, null);
+  assert.equal(loaded.overrides[0].verify_with, "claude");
+  assert.equal(loaded.overrides[0].verify_model, "sonnet[1m]");
+  assert.equal(loaded.overrides[0].effort, "medium");
+
+  // Non-admin sees org default and overrides for repos they can view, read-only.
+  const eveView = await (await call(`/v1/orgs/${ACME.id}/ai-settings`, { token: eve })).json();
+  assert.equal(eveView.can_set_org, false);
+  assert.equal(eveView.org.provider, "claude");
+  assert.equal(eveView.overrides.length, 1);
+  assert.equal(eveView.overrides[0].can_edit, false);
+
+  // Removing a repo override via DELETE works for admin and is audited.
+  assert.equal((await call(`/v1/orgs/${ACME.id}/ai-settings/501`, { method: "DELETE", token: eve })).status, 403);
+  assert.equal((await call(`/v1/orgs/${ACME.id}/ai-settings/501`, { method: "DELETE", token: ada })).status, 204);
+  assert.equal((await call(`/v1/orgs/${ACME.id}/ai-settings/501`, { method: "DELETE", token: ada })).status, 404);
+
+  // Clearing org default via all-null POST removes the row.
+  const clearOrg = await postAi(ada, { repo_id: null, provider: null, model: null, verify_with: null, verify_model: null, effort: null });
+  assert.equal(clearOrg.status, 200);
+  assert.deepEqual(await clearOrg.json(), { ok: true, cleared: true });
+  const afterClear = await (await call(`/v1/orgs/${ACME.id}/ai-settings`, { token: ada })).json();
+  assert.equal(afterClear.org, null);
+  assert.deepEqual(afterClear.overrides, []);
+
+  // Audit log recorded all 4 actions.
+  const audit = await withOrg(pool, ACME.id, async (db) => (await db.query("select action from audit_log order by id")).rows.map((r) => r.action));
+  assert.deepEqual(audit, ["ai_settings_updated", "ai_settings_updated", "ai_settings_cleared", "ai_settings_cleared"]);
+});
