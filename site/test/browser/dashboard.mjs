@@ -131,7 +131,7 @@ const PRO_PRICE = PADDLE.prices.pro;
 let failures = 0;
 const expect = (ok, what) => { console.log(`  ${ok ? 'ok ' : 'FAIL'} ${what}`); if (!ok) failures++; };
 
-async function open(name, { signedOutAfter = Infinity, serverDown = false, forgetFails = false, signedOutOnAdd = false, signedOutOnWrite = false, noOrgs = false, skillsFail = false, keptOn = false, billing = null } = {}) {
+async function open(name, { signedOutAfter = Infinity, serverDown = false, forgetFails = false, signedOutOnAdd = false, signedOutOnWrite = false, noOrgs = false, skillsFail = false, aiRefreshFailsOnce = false, aiInitialFailsOnce = false, keptOn = false, billing = null } = {}) {
   /** For the tests that sell plans: each org's billing page, the orgs that paid since, and the plan changes asked for. */
   const plans = { billing: billing ?? {}, paid: new Set(), free: new Set(), changes: [], portals: 0 };
   /** Orgs the page asked the server to delete everything of, with what was typed. A deleted one is off from then on. */
@@ -157,6 +157,8 @@ async function open(name, { signedOutAfter = Infinity, serverDown = false, forge
   const aiState = Object.fromEntries(Object.entries(AI_SETTINGS).map(([k, v]) => [k, structuredClone(v)]));
   const aiSaves = [];
   const aiRemovals = [];
+  let aiRefreshFailed = false;
+  let aiInitialFailed = false;
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 2 });
   const errors = [];
@@ -332,6 +334,14 @@ async function open(name, { signedOutAfter = Infinity, serverDown = false, forge
         const state = aiState[ai[1]];
         state.overrides = state.overrides.filter((o) => o.repo_id !== repoId);
         return req.respond({ status: 204, headers: cors });
+      }
+      if (ai && m === 'GET' && aiInitialFailsOnce && !aiInitialFailed) {
+        aiInitialFailed = true;
+        return json(req, { error: 'server_error' }, 500);
+      }
+      if (ai && m === 'GET' && aiRefreshFailsOnce && aiSaves.length > 0 && !aiRefreshFailed) {
+        aiRefreshFailed = true;
+        return json(req, { error: 'server_error' }, 500);
       }
       if (ai) return json(req, aiState[ai[1]]);
       const memories = /^\/v1\/orgs\/(\d+)\/memories(?:\/(\d+))?$/.exec(u.pathname);
@@ -1123,6 +1133,31 @@ const done = async (t) => {
   await t.menu('Switch org', 'fresh');
   await wait(400);
   expect(/Only an owner of fresh can change the org default/.test(await t.text()), 'non-owner sees read-only notice on org default');
+  await done(t);
+}
+
+{
+  // A failed refresh after save warns the user instead of silently displaying stale settings, and Retry recovers.
+  const t = await open('review-ai-refresh-retry', { aiInitialFailsOnce: true, aiRefreshFailsOnce: true });
+  await t.signIn();
+  await wait(400);
+  await t.view('Settings');
+  await wait(300);
+  expect(/Your review AI settings couldn't load/.test(await t.text()), 'failed initial load shows an explicit error instead of hiding Review AI');
+  await t.click('main button', 'Try again');
+  await wait(500);
+  expect(/Review AI/.test(await t.text()), 'retrying initial load shows the Review AI card');
+  await t.page.click('[aria-label="Who reviews"]');
+  await wait(300);
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Claude'))?.click());
+  await wait(250);
+  await t.click('main button', 'Save');
+  await wait(600);
+  expect(/Your changes were saved, but the displayed settings could not be refreshed/.test(await t.text()), 'failed post-save refresh shows explicit stale warning');
+  await t.click('main button', 'Retry');
+  await wait(600);
+  const recovered = await t.text();
+  expect(!/could not be refreshed/.test(recovered) && /Reset to automatic/.test(recovered), 'retrying refresh loads the saved settings and clears the warning');
   await done(t);
 }
 

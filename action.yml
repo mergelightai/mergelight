@@ -227,32 +227,51 @@ runs:
             antigravity) echo "${HAS_ANTIGRAVITY:-}" ;;
           esac
         }
-        # Explicit workflow inputs always win over dashboard settings. A dashboard model only applies when
-        # the workflow didn't pick a different AI, so a model name never crosses providers.
+        # What the workflow alone would pick (before dashboard settings), so a workflow model/verify-model
+        # stays tied to the AI it was written for and is never sent to a different AI chosen on the dashboard.
+        workflow_provider="$WANTED"
+        if [ -z "$workflow_provider" ]; then
+          if [ -n "$HAS_CLAUDE" ] && [ -z "$HAS_CODEX" ]; then
+            workflow_provider=claude
+          elif [ -n "${HAS_ANTIGRAVITY:-}" ] && [ -z "$HAS_CODEX" ]; then
+            workflow_provider=antigravity
+          else
+            workflow_provider=codex
+          fi
+        fi
+        workflow_checker="$WANTED_CHECKER"
+        if [ -z "$workflow_checker" ]; then
+          workflow_checker="$workflow_provider"
+          if [ -n "$(has_of "$workflow_provider")" ]; then
+            for other in claude codex antigravity; do
+              if [ "$other" != "$workflow_provider" ] && [ -n "$(has_of "$other")" ]; then workflow_checker="$other"; break; fi
+            done
+          fi
+        fi
+        # Explicit workflow provider/checker inputs always win over dashboard settings.
         effective_wanted="${WANTED:-${DASHBOARD_PROVIDER:-}}"
         effective_checker="${WANTED_CHECKER:-${DASHBOARD_CHECKER:-}}"
-        effective_model="${WANTED_MODEL:-}"
-        if [ -z "$effective_model" ] && [ -n "${DASHBOARD_MODEL:-}" ] && { [ -z "$WANTED" ] || [ "$WANTED" = "${DASHBOARD_PROVIDER:-}" ]; }; then
-          effective_model="$DASHBOARD_MODEL"
-        fi
-        effective_verify_model="${WANTED_VERIFY_MODEL:-}"
-        if [ -z "$effective_verify_model" ] && [ -n "${DASHBOARD_VERIFY_MODEL:-}" ] && { [ -z "$WANTED_CHECKER" ] || [ "$WANTED_CHECKER" = "${DASHBOARD_CHECKER:-}" ]; }; then
-          effective_verify_model="$DASHBOARD_VERIFY_MODEL"
-        fi
         effective_effort="${WANTED_EFFORT:-${DASHBOARD_EFFORT:-}}"
         provider="$effective_wanted"
         if [ -z "$provider" ]; then
-          if [ -n "$HAS_CLAUDE" ] && [ -z "$HAS_CODEX" ]; then
-            provider=claude
-          elif [ -n "${HAS_ANTIGRAVITY:-}" ] && [ -z "$HAS_CODEX" ]; then
-            provider=antigravity
-          else
-            provider=codex
-          fi
+          provider="$workflow_provider"
         fi
         if [ "$provider" != claude ] && [ "$provider" != codex ] && [ "$provider" != antigravity ]; then
           echo "::error::provider must be claude, codex or antigravity, not \"$provider\"."
           exit 1
+        fi
+        # Reviewer model: workflow model applies only when the final provider matches what the workflow
+        # targeted; otherwise drop it so dashboard switching providers never sends a mismatched model.
+        effective_model=""
+        if [ -n "${WANTED_MODEL:-}" ]; then
+          if [ "$provider" = "$workflow_provider" ]; then
+            effective_model="$WANTED_MODEL"
+          else
+            echo "::notice::Ignoring workflow model \"$WANTED_MODEL\" (for $workflow_provider) because dashboard settings selected $provider."
+          fi
+        fi
+        if [ -z "$effective_model" ] && [ -n "${DASHBOARD_MODEL:-}" ] && [ "$provider" = "${DASHBOARD_PROVIDER:-}" ]; then
+          effective_model="$DASHBOARD_MODEL"
         fi
         # Only a pull request from this repository may ask for a login: forks and Dependabot get no
         # secrets, so nothing could be saved for them, and a stranger must never start a sign-in.
@@ -301,6 +320,19 @@ runs:
         if [ "$checker" != claude ] && [ "$checker" != codex ] && [ "$checker" != antigravity ]; then
           echo "::error::verify-with must be claude, codex or antigravity, not \"$checker\"."
           exit 1
+        fi
+        # Checker model: workflow verify-model applies only when the final checker matches what the workflow
+        # targeted; otherwise drop it so dashboard switching the checker never sends a mismatched model.
+        effective_verify_model=""
+        if [ -n "${WANTED_VERIFY_MODEL:-}" ]; then
+          if [ "$checker" = "$workflow_checker" ]; then
+            effective_verify_model="$WANTED_VERIFY_MODEL"
+          else
+            echo "::notice::Ignoring workflow verify-model \"$WANTED_VERIFY_MODEL\" (for $workflow_checker) because dashboard settings selected $checker to check."
+          fi
+        fi
+        if [ -z "$effective_verify_model" ] && [ -n "${DASHBOARD_VERIFY_MODEL:-}" ] && [ "$checker" = "${DASHBOARD_CHECKER:-}" ]; then
+          effective_verify_model="$DASHBOARD_VERIFY_MODEL"
         fi
         # The jobs aren't a review: nothing checks them, so no second AI is set up or asked for.
         if [ "$RUN" = jobs ]; then checker="$provider"; fi
@@ -730,9 +762,9 @@ runs:
         JOBS_WHY: ${{ inputs.jobs-why }}
         GH_TOKEN: ${{ steps.app.outputs.token || inputs.github-token }}
         PR: ${{ github.event.pull_request.number || github.event.issue.number }}
-        MODEL: ${{ inputs.model || env.MERGELIGHT_MODEL }}
-        VERIFY_MODEL: ${{ inputs.verify-model || env.MERGELIGHT_VERIFY_MODEL }}
-        EFFORT: ${{ inputs.effort || env.MERGELIGHT_EFFORT }}
+        MODEL: ${{ env.MERGELIGHT_MODEL }}
+        VERIFY_MODEL: ${{ env.MERGELIGHT_VERIFY_MODEL }}
+        EFFORT: ${{ env.MERGELIGHT_EFFORT }}
         YELLOW_BLOCKS: ${{ inputs.yellow-blocks }}
         REVIEW_ALL_FILES: ${{ inputs.review-all-files }}
         AUTO_APPROVE: ${{ inputs.auto-approve }}
@@ -846,8 +878,8 @@ runs:
         # Jobs is part of a paid plan: the org's Mergelight server says whether it is on.
         MERGELIGHT_SERVER: ${{ inputs.server }}
         PR: ${{ github.event.pull_request.number || github.event.issue.number }}
-        MODEL: ${{ inputs.model || env.MERGELIGHT_MODEL }}
-        EFFORT: ${{ inputs.effort || env.MERGELIGHT_EFFORT }}
+        MODEL: ${{ env.MERGELIGHT_MODEL }}
+        EFFORT: ${{ env.MERGELIGHT_EFFORT }}
         SECRET_NAME: ${{ inputs.auth-secret-name }}
         CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude-code-oauth-token || env.MERGELIGHT_CLAUDE_TOKEN }}
         ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}

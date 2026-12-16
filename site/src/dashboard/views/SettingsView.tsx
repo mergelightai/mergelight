@@ -7,6 +7,7 @@ import type { AiSettings, AiSettingsInput, Org, Session } from '../api';
 import { ViewHeader } from '../AppShell';
 import { BillingCard, type Billing } from '../Billing';
 import { Code, GlassCard, ReadOnly, TextInput } from '../kit';
+import { LoadError } from './States';
 
 /**
  * Deleting takes the org's name typed again, as on GitHub: it can't be undone, so one stray click must not do it.
@@ -19,9 +20,11 @@ export function SettingsView({
   session,
   billing,
   aiSettings,
+  aiStale,
   planEnded,
   onSaveAiSettings,
   onRemoveAiOverride,
+  onRetryAiSettings,
   signedIn,
   onBillingChanged,
 }: {
@@ -32,9 +35,11 @@ export function SettingsView({
   /** Null when the server couldn't say, or sells nothing and the org pays nothing. */
   billing: Billing | null;
   aiSettings: AiSettings | null;
+  aiStale: boolean;
   planEnded: boolean;
-  onSaveAiSettings: (input: AiSettingsInput) => Promise<void>;
+  onSaveAiSettings: (input: AiSettingsInput) => Promise<boolean>;
   onRemoveAiOverride: (repoId: number) => Promise<void>;
+  onRetryAiSettings: () => Promise<boolean>;
   signedIn: (change: () => Promise<void>) => Promise<void>;
   onBillingChanged: () => void;
 }) {
@@ -48,7 +53,11 @@ export function SettingsView({
     <>
       <ViewHeader title="Settings" />
       <div className="grid max-w-2xl gap-6">
-        {aiSettings && <AiSettingsCard org={org} settings={aiSettings} planEnded={planEnded} onSave={onSaveAiSettings} onRemoveOverride={onRemoveAiOverride} />}
+        {aiSettings ? (
+          <AiSettingsCard org={org} settings={aiSettings} planEnded={planEnded} stale={aiStale} onRetryRefresh={onRetryAiSettings} onSave={onSaveAiSettings} onRemoveOverride={onRemoveAiOverride} />
+        ) : (
+          <LoadError onRetry={() => void onRetryAiSettings()} what="review AI settings" />
+        )}
         {billing && (billing.paddle || billing.subscription) && <BillingCard session={session} billing={billing} signedIn={signedIn} onChanged={onBillingChanged} />}
         <GlassCard label="Delete all data" icon={<TrashIcon className="size-4" />}>
           <p className="text-[14px] leading-relaxed text-ink-3">

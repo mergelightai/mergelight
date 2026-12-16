@@ -168,7 +168,7 @@ function OverrideDialog({
   repos: { id: number; name: string }[];
   overrides: RepoAiOverride[];
   editing: RepoAiOverride | null;
-  onSave: (input: AiSettingsInput) => Promise<void>;
+  onSave: (input: AiSettingsInput) => Promise<boolean>;
 }) {
   const [repoId, setRepoId] = useState<string>(() => (editing ? String(editing.repo_id) : repos[0] ? String(repos[0].id) : ''));
   const [draft, setDraft] = useState<Draft>(() => fromConfig(editing));
@@ -201,9 +201,10 @@ function OverrideDialog({
               setBusy(true);
               setError(null);
               onSave(payload)
-                .then(() => {
+                .then((refreshed) => {
                   onOpenChange(false);
-                  toast.success('Repository AI settings saved');
+                  if (refreshed) toast.success('Repository AI settings saved');
+                  else toast.warning('Saved, but the displayed settings could not refresh. Use Retry to reload them.');
                 })
                 .catch((err: unknown) => {
                   if (err instanceof SignedOut) return;
@@ -258,17 +259,22 @@ export function AiSettingsCard({
   org,
   settings,
   planEnded,
+  stale,
+  onRetryRefresh,
   onSave,
   onRemoveOverride,
 }: {
   org: Org;
   settings: AiSettings;
   planEnded: boolean;
-  onSave: (input: AiSettingsInput) => Promise<void>;
+  stale: boolean;
+  onRetryRefresh: () => Promise<boolean>;
+  onSave: (input: AiSettingsInput) => Promise<boolean>;
   onRemoveOverride: (repoId: number) => Promise<void>;
 }) {
   const [draft, setDraft] = useState<Draft>(() => fromConfig(settings.org));
   const [busy, setBusy] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<RepoAiOverride | null>(null);
@@ -287,7 +293,10 @@ export function AiSettingsCard({
     setBusy(true);
     setError(null);
     onSave(input)
-      .then(() => toast.success(message))
+      .then((refreshed) => {
+        if (refreshed) toast.success(message);
+        else toast.warning('Saved, but the displayed settings could not refresh. Use Retry to reload them.');
+      })
       .catch((err: unknown) => {
         if (err instanceof SignedOut) return;
         setError(err instanceof Error ? err.message : 'That did not work.');
@@ -300,6 +309,23 @@ export function AiSettingsCard({
       <p className="text-[14px] leading-relaxed text-ink-3">
         Choose which AI reviews pull requests and which AI checks the findings across {org.login}, without opening workflow pull requests. Each repository still needs the chosen AI&apos;s login saved as a GitHub Actions secret, and explicit <Code>provider:</Code> or <Code>verify-with:</Code> inputs in <Code>.github/workflows/mergelight.yml</Code> still take precedence.
       </p>
+      {stale && (
+        <div role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] bg-human/[0.1] px-3.5 py-2.5 text-[13px] text-human-ink shadow-[inset_0_0_0_1px_rgb(232_186_102/0.28)]">
+          <span>Your changes were saved, but the displayed settings could not be refreshed and may be out of date.</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={retrying}
+            onClick={() => {
+              setRetrying(true);
+              void onRetryRefresh().finally(() => setRetrying(false));
+            }}
+          >
+            {retrying ? 'Retrying' : 'Retry'}
+          </Button>
+        </div>
+      )}
 
       <div className="mt-5">
         {settings.can_set_org ? (

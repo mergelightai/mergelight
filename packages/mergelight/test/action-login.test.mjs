@@ -591,6 +591,27 @@ test("dashboard AI settings steer who reviews, who checks, models and effort, wh
   assert.equal(choose({ wanted: "claude", dashProvider: "claude", dashModel: "opus", claude: "1" }).env.MERGELIGHT_MODEL, "opus");
   assert.equal(choose({ wanted: "claude", model: "sonnet", dashProvider: "claude", dashModel: "opus", claude: "1" }).env.MERGELIGHT_MODEL, "sonnet");
 
+  // Workflow sets model without provider (implicit Codex); dashboard switching provider to Claude drops the Codex model.
+  const implicitSwitch = choose({ model: "gpt-5.4", dashProvider: "claude", claude: "1", codex: "1" });
+  assert.equal(implicitSwitch.env.MERGELIGHT_PROVIDER, "claude");
+  assert.equal(implicitSwitch.env.MERGELIGHT_MODEL, "");
+  assert.equal(implicitSwitch.env.MERGELIGHT_MODEL_PROVIDER, "");
+  assert.match(implicitSwitch.out, /Ignoring workflow model "gpt-5\.4" \(for codex\) because dashboard settings selected claude/);
+  // And when dashboard also sets a Claude model, that Claude model is used instead of the dropped Codex model.
+  const implicitWithDashModel = choose({ model: "gpt-5.4", dashProvider: "claude", dashModel: "opus", claude: "1", codex: "1" });
+  assert.equal(implicitWithDashModel.env.MERGELIGHT_MODEL, "opus");
+  assert.equal(implicitWithDashModel.env.MERGELIGHT_MODEL_PROVIDER, "claude");
+  // Same for verify-model: workflow verify-model for implicit Claude checker is dropped when dashboard switches checker to Codex.
+  const implicitChecker = choose({ verifyModel: "sonnet", dashChecker: "codex", dashVerifyModel: "gpt-5.4", claude: "1", codex: "1" });
+  assert.equal(implicitChecker.env.MERGELIGHT_VERIFY, "codex");
+  assert.equal(implicitChecker.env.MERGELIGHT_VERIFY_MODEL, "gpt-5.4");
+  assert.equal(implicitChecker.env.MERGELIGHT_VERIFY_MODEL_PROVIDER, "codex");
+  assert.match(implicitChecker.out, /Ignoring workflow verify-model "sonnet" \(for claude\) because dashboard settings selected codex/);
+  const implicitCheckerNoDashModel = choose({ verifyModel: "sonnet", dashChecker: "codex", claude: "1", codex: "1" });
+  assert.equal(implicitCheckerNoDashModel.env.MERGELIGHT_VERIFY_MODEL, "");
+  // When dashboard picks the same provider the workflow already auto-selected, the workflow model still wins.
+  assert.equal(choose({ model: "gpt-5.4", dashProvider: "codex", dashModel: "o3", codex: "1" }).env.MERGELIGHT_MODEL, "gpt-5.4");
+
   // Review passes --model, --verify-model, --effort, and drops a model if its provider switched or checker fell back.
   assert.match(
     reviewArgs({ provider: "claude", verify: "codex", claudeToken: "t", codexLoggedIn: true, model: "opus", modelProvider: "claude", verifyModel: "gpt-5.4", verifyModelProvider: "codex", effort: "medium" }),

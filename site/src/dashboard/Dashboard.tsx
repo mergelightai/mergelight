@@ -24,7 +24,7 @@ function fromHash(): ViewId {
   return kept && ALL_VIEWS.includes(kept) ? kept : 'reviews';
 }
 
-type View = { kind: 'loading' } | { kind: 'ready'; at: number; overview: Overview; decisions: Decision[]; total: number; rules: Rules | null; skills: Skills | null; checks: Checks | null; billing: Billing | null; aiSettings: AiSettings | null } | { kind: 'off'; billing: Billing | null } | { kind: 'error' };
+type View = { kind: 'loading' } | { kind: 'ready'; at: number; overview: Overview; decisions: Decision[]; total: number; rules: Rules | null; skills: Skills | null; checks: Checks | null; billing: Billing | null; aiSettings: AiSettings | null; aiStale: boolean } | { kind: 'off'; billing: Billing | null } | { kind: 'error' };
 
 export default function Dashboard() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -110,7 +110,7 @@ export default function Dashboard() {
       return null;
     });
     Promise.all([loadOverview(session, org.id), decisions, rules, skills, checks, billing, aiSettings])
-      .then(([overview, { decisions, total }, rules, skills, checks, billing, aiSettings]) => !gone && setView({ kind: 'ready', at: Date.now(), overview, decisions, total, rules, skills, checks, billing, aiSettings }))
+      .then(([overview, { decisions, total }, rules, skills, checks, billing, aiSettings]) => !gone && setView({ kind: 'ready', at: Date.now(), overview, decisions, total, rules, skills, checks, billing, aiSettings, aiStale: false }))
       .catch((err) => {
         if (gone) return;
         if (err instanceof SignedOut) {
@@ -149,6 +149,29 @@ export default function Dashboard() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+
+  /** Reloads review AI settings for the active org. Returns true on success; marks displayed settings stale on failure. */
+  const refreshAiSettings = async (): Promise<boolean> => {
+    if (!session || !org) return false;
+    const targetOrg = org.id;
+    try {
+      const aiSettings = await loadAiSettings(session, targetOrg);
+      setView((v) => (v.kind === 'ready' && v.overview.org.id === targetOrg ? { ...v, aiSettings, aiStale: false } : v));
+      return true;
+    } catch (err) {
+      if (err instanceof SignedOut) {
+        if (mayRenew()) window.location.assign(signInUrl());
+        else setSession(null);
+        return false;
+      }
+      if (err instanceof NotConnected) {
+        reload();
+        return false;
+      }
+      setView((v) => (v.kind === 'ready' && v.overview.org.id === targetOrg ? { ...v, aiStale: true } : v));
+      return false;
+    }
+  };
 
   /** Runs a change. If the session ran out while the page was open, it signs in again, as loading does. */
   const signedIn = async (change: () => Promise<void>): Promise<void> => {
@@ -329,12 +352,13 @@ export default function Dashboard() {
           session={session}
           billing={ready.billing}
           aiSettings={ready.aiSettings}
+          aiStale={ready.aiStale}
           planEnded={ready.overview.plan_ended === true}
           onSaveAiSettings={async (input) => {
             await signedIn(() => saveAiSettings(session, org.id, input));
-            const aiSettings = await loadAiSettings(session, org.id).catch(() => null);
-            if (aiSettings) setView((v) => (v.kind === 'ready' ? { ...v, aiSettings } : v));
+            return refreshAiSettings();
           }}
+          onRetryAiSettings={refreshAiSettings}
           onRemoveAiOverride={async (repoId) => {
             await signedIn(() => removeAiOverride(session, org.id, repoId));
             setView((v) =>
