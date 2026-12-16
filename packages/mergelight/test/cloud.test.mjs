@@ -59,6 +59,10 @@ test("the numbers hold no text from the review: no title, summary, finding or fi
   });
   assert.equal(reviewNumbers(review, { MERGELIGHT_ACTION_REF: "a".repeat(40) }).pinned, true);
   assert.equal(reviewNumbers(review, { MERGELIGHT_ACTION_REF: "v0" }).pinned, false);
+  assert.equal(reviewNumbers(review, { MERGELIGHT_ACTION_REF: "v0.1.26" }).pinned, null);
+  const prWorkflow = reviewNumbers({ ...review, workflow_changed: true }, { MERGELIGHT_ACTION_REF: "v0" });
+  assert.equal(prWorkflow.action_version, null);
+  assert.equal(prWorkflow.pinned, null);
   assert.doesNotMatch(JSON.stringify(numbers), /Secret|src\//);
 });
 

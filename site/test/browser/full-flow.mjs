@@ -62,6 +62,7 @@ async function run(name, { login = false, apiKey = false, claude = false, orgSec
         if (m === 'POST' && p === '/git/refs') return json(req, { ref: body.ref }, 201);
         if (m === 'PUT' && p.startsWith('/contents/')) return json(req, { content: {}, commit: { sha: 'newsha' } }, 201);
         if (m === 'POST' && p === '/pulls') return json(req, { number: 7, html_url: 'https://github.com/acme/api/pull/7', head: { sha: 'headsha' } }, 201);
+        if (m === 'PATCH' && p.startsWith('/pulls/')) return json(req, { number: 5, html_url: 'https://github.com/acme/api/pull/5', ...body }, 200);
         if (m === 'DELETE') return req.respond({ status: 204, headers: cors });
         return json(req, {}, 404);
       }
@@ -474,7 +475,12 @@ await run('pinned-behind-switch-to-v0', { onBase: customized(`${OLD_SHA} # v0.1.
 await run('pinned-current-switch-to-v0', { onBase: customized(`${RELEASE.sha} # ${RELEASE.tag}`), login: true, button: 'Switch to @v0' }, ({ file, pull, after }) => {
   expect(file?.includes('uses: mergelightai/mergelight@v0\n') && !file?.includes(RELEASE.sha), 'an up-to-date pinned repo can switch straight to @v0');
   expect(pull?.body.title === 'Switch Mergelight to @v0', 'titled as a switch to @v0');
-  expect(/It moves the workflow to @v0/.test(after), 'the timeline says it moves to @v0');
+  expect(/It moves the workflow to @v0/.test(after) && /follows @v0/.test(after) && !/use the new version/.test(after), 'the timeline says it follows @v0 rather than claiming a newer version');
+});
+await run('open-update-pr-switches-to-v0', { onBase: customized(`${OLD_SHA} # v0.1.0`), prFile: customized(`${RELEASE.sha} # ${RELEASE.tag}`), prTitle: 'Update Mergelight to v0.2.0', login: true, pick: 'Automatic (@v0)', button: 'Switch to @v0' }, ({ file, writes }) => {
+  expect(file?.includes('uses: mergelightai/mergelight@v0\n'), 'updates the open update PR to @v0');
+  const patch = writes.find((w) => w.m === 'PATCH' && w.p === '/pulls/5');
+  expect(patch?.body.title === 'Switch Mergelight to @v0' && /Moves the workflow to `@v0`/.test(patch?.body.body ?? ''), 'updates the open PR title and body to match @v0');
 });
 await run('cant-read-release', { noRelease: true }, ({ writes, file }) => {
   expect(writes.map((w) => w.m).join() === 'POST,PUT,PUT,POST', "a new repo doesn't need the release");

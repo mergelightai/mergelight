@@ -865,6 +865,16 @@ export function realClient(token: string): GitHubClient {
         return commit;
       };
 
+      /** Describes what the update PR changes compared against a baseline set of files. */
+      const updateNotes = (items: { file: WorkflowFile; current: { sha: string; content: string } | null; content: string }[]) => {
+        const adds = (name: string) => items.some(({ file, current }) => file.name === name && !current);
+        const refresh = adds(REFRESH_FILE) ? refreshNote(repo, branch) : '';
+        const review = items.find(({ file }) => file.name === 'mergelight.yml');
+        // GitHub runs a comment's workflow from the default branch, so on another branch the trigger waits for that.
+        const comments = review?.current && !hasCommentTrigger(review.current.content) && hasCommentTrigger(review.content) ? `${COMMENTS_NOTE}${branch === repo.defaultBranch ? '' : ` GitHub runs that trigger from ${repo.defaultBranch}, so it works once this change is there too.`}` : '';
+        return { refresh, approve: adds(APPROVE_FILE) ? APPROVE_NOTE : '', comments, later: update ? laterNote(repo, branch) : '' };
+      };
+
       // One that's open already gets brought up to date, however old the version it was opened with.
       const open = await openSetupPull(repo, branch);
       if (open) {
@@ -872,6 +882,15 @@ export function realClient(token: string): GitHubClient {
         if (change.kind === 'roles' || change.kind === 'refresh' || (change.kind === 'update' && (open.refreshOnly || open.title === ROLES_TITLE || open.title === REFRESH_TITLE))) throw new OpenPrError({ number: open.number, url: open.html_url, headSha: open.head.sha });
         const planned = await plan(open.head.ref);
         const commit = await write(open.head.ref, commitFor(change), planned);
+        if (update) {
+          const title = updateTitle(update, updateAuto);
+          // Keep an open update PR's title and description truthful when switched between pinned and @v0 (or a newer release).
+          if (open.title !== title && /^Update Mergelight to |^Switch Mergelight to @v0$/.test(open.title)) {
+            const onBase = await Promise.all(planned.map(({ file }) => workflowOn(repo, branch, file.name).catch(() => null)));
+            const notes = updateNotes(planned.map((item, i) => ({ ...item, current: onBase[i] ?? null })));
+            await call('PATCH', `${r}/pulls/${open.number}`, { title, body: updateBody(update, notes, updateAuto) }).catch(() => undefined);
+          }
+        }
         return { number: open.number, url: open.html_url, headSha: commit ?? open.head.sha };
       }
 
@@ -885,14 +904,8 @@ export function realClient(token: string): GitHubClient {
       await call('POST', `${r}/git/refs`, { ref: `refs/heads/${head}`, sha: base.object.sha });
       try {
         await write(head, change.kind === 'roles' || change.kind === 'refresh' ? commitFor(change) : title, planned);
-        // A file the branch doesn't have yet is one this pull request adds.
-        const adds = (name: string) => planned.some(({ file, current }) => file.name === name && !current);
-        const refresh = adds(REFRESH_FILE) ? refreshNote(repo, branch) : '';
-        const review = planned.find(({ file }) => file.name === 'mergelight.yml');
-        // GitHub runs a comment's workflow from the default branch, so on another branch the trigger waits for that.
-        const comments = review?.current && !hasCommentTrigger(review.current.content) && hasCommentTrigger(review.content) ? `${COMMENTS_NOTE}${branch === repo.defaultBranch ? '' : ` GitHub runs that trigger from ${repo.defaultBranch}, so it works once this change is there too.`}` : '';
-        const notes = { refresh, approve: adds(APPROVE_FILE) ? APPROVE_NOTE : '', comments, later: update ? laterNote(repo, branch) : '' };
-        const body = update ? updateBody(update, notes, updateAuto) : change.kind === 'roles' ? rolesBody(refresh, change.roles) : change.kind === 'refresh' ? refreshBody(repo, branch) : SETUP_BODY;
+        const notes = updateNotes(planned);
+        const body = update ? updateBody(update, notes, updateAuto) : change.kind === 'roles' ? rolesBody(notes.refresh, change.roles) : change.kind === 'refresh' ? refreshBody(repo, branch) : SETUP_BODY;
         const pull = await call<{ number: number; html_url: string; head: { sha: string } }>('POST', `${r}/pulls`, { title, head, base: branch, body });
         return { number: pull.number, url: pull.html_url, headSha: pull.head.sha };
       } catch (err) {

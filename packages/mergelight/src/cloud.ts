@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { PriorFinding, TeamCheck, TeamMemory, TeamRule } from "./prompt.js";
 import { isSkillPath, isSkillText, withoutHidden, type WrittenSkill } from "./skills.js";
 import type { Review } from "./types.js";
-import { isPinnedRef, versionTag } from "./update.js";
+import { isMovingTagRef, isPinnedRef, versionTag } from "./update.js";
 
 /**
  * The Mergelight server, for teams that use the dashboard. Off unless MERGELIGHT_SERVER is set.
@@ -65,6 +65,9 @@ export function reviewNumbers(review: Review, env: Record<string, string | undef
   const model = review.provider.model;
   const version = versionTag();
   const ref = env.MERGELIGHT_ACTION_REF?.trim();
+  // A pull request that changes the Mergelight workflow runs its own unmerged version; leave version/pinned
+  // null so the dashboard keeps reporting the base branch's version until the PR is actually merged.
+  const fromPrWorkflow = Boolean(review.workflow_changed);
   return {
     pr: review.pr.number,
     sha: review.pr.head_sha,
@@ -81,8 +84,8 @@ export function reviewNumbers(review: Review, env: Record<string, string | undef
     files_changed: review.stats.files_changed,
     additions: review.stats.additions,
     deletions: review.stats.deletions,
-    action_version: VERSION_TAG.test(version) ? version : null,
-    pinned: ref ? isPinnedRef(ref) : null,
+    action_version: fromPrWorkflow ? null : VERSION_TAG.test(version) ? version : null,
+    pinned: fromPrWorkflow ? null : isPinnedRef(ref) ? true : isMovingTagRef(ref) ? false : null,
   };
 }
 

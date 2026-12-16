@@ -2960,6 +2960,7 @@ function Milestone({ state, title, last = false, children }: { state: 'done' | '
 
 function LiveStep({ repo, pr, backTo, status, hasLogin, merged, updatedTo, ai, onAnother }: { repo: Repo; pr: SetupPr | null; backTo: SetupPr | null; status: CheckStatus | null; hasLogin: boolean; merged: boolean; updatedTo: string | null; ai: ReactNode; onAnother: () => void }) {
   const name = repo.fullName.split('/')[1]!;
+  const toAuto = updatedTo === '@v0';
   const another = (
     <button type="button" onClick={onAnother} className={`${SECONDARY} mt-3`}>
       Set up another repo
@@ -2975,7 +2976,7 @@ function LiveStep({ repo, pr, backTo, status, hasLogin, merged, updatedTo, ai, o
         </motion.div>
         <h1 className="mt-5 text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink">{updatedTo ? `You're on ${updatedTo}` : 'Mergelight is on'}</h1>
         <p className="mx-auto mt-2.5 max-w-[340px] text-[15px] leading-relaxed text-ink-3 [text-wrap:pretty]">
-          {updatedTo ? `Reviews on ${name} now use the new version.` : `New PRs on ${name} get reviewed by themselves, and the results show up on the PR.`}{backTo ? '' : ' You can close this page.'}
+          {toAuto ? `Reviews on ${name} now follow @v0, so new releases arrive once their canary passes.` : updatedTo ? `Reviews on ${name} now use the new version.` : `New PRs on ${name} get reviewed by themselves, and the results show up on the PR.`}{backTo ? '' : ' You can close this page.'}
         </p>
         {ai}
         <div className="mt-6">
@@ -3001,7 +3002,7 @@ function LiveStep({ repo, pr, backTo, status, hasLogin, merged, updatedTo, ai, o
   const reviewingNote = updatedTo ? `reviewing this PR with ${updatedTo}` : 'reviewing this same PR, so you can see what a review looks like';
   return (
     <div>
-      <Heading title="Your PR is open" sub={updatedTo ? `Merge it to update Mergelight on ${name}.` : `Merge it to turn on reviews for ${name}.`} />
+      <Heading title="Your PR is open" sub={toAuto ? `Merge it to switch Mergelight on ${name} to @v0.` : updatedTo ? `Merge it to update Mergelight on ${name}.` : `Merge it to turn on reviews for ${name}.`} />
       <ol className="mt-6">
         <Milestone state="done" title={`PR #${pr.number} opened`}>
           {updatedTo ? `It moves the workflow to ${updatedTo}.` : 'It adds what Mergelight needs to run.'}
@@ -3010,7 +3011,7 @@ function LiveStep({ repo, pr, backTo, status, hasLogin, merged, updatedTo, ai, o
           {failed ? 'The Mergelight check on the PR says why, and the next push tries again.' : done ? `${plainTitle(status)}. It ${reviewNote}.` : `It's ${reviewingNote}. It usually takes 2 to 15 minutes.`}
         </Milestone>
         <Milestone last state={done ? 'now' : 'next'} title="Merge the PR">
-          {updatedTo ? `After that, reviews on ${name} use the new version.` : `After that, new PRs on ${name} get reviewed by themselves.`} You can merge any time.
+          {toAuto ? `After that, ${name} follows @v0 and gets each new release once its canary passes.` : updatedTo ? `After that, reviews on ${name} use the new version.` : `After that, new PRs on ${name} get reviewed by themselves.`} You can merge any time.
         </Milestone>
       </ol>
       {ai}

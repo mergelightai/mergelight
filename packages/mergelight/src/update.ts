@@ -16,6 +16,9 @@ export const versionTag = (version = CURRENT) => `v${version.replace(/^v/, "")}`
 /** True when a workflow references Mergelight by an exact 40-character commit SHA rather than a moving tag. */
 export const isPinnedRef = (ref: string | undefined): boolean => /^[0-9a-f]{40}$/i.test(ref ?? "");
 
+/** True when a workflow follows a moving major version tag like v0 (not a fixed version tag like v0.1.26). */
+export const isMovingTagRef = (ref: string | undefined): boolean => /^v\d+$/.test(ref ?? "");
+
 const parts = (version: string) => version.replace(/^v/, "").split(".").map(Number);
 
 export function isNewer(candidate: string, than: string): boolean {
