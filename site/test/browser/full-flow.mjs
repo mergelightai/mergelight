@@ -271,11 +271,11 @@ await run('update-waits-for-a-renamed-refresh-pr', { onBase: customized(`${OLD_S
   expect(writes.length === 0, 'a PR that changes only the refresh job is told apart by its files, whatever its title');
   expect(/PR #5 changes your Mergelight workflow already\. Merge or close it first, then update\./.test(after), 'and says to merge or close it first');
 });
-await run('setup-keeps-the-prs-refresh-job', { baseRefresh: customized('v0'), prFile: customized('v0'), prRefresh: ourRefresh('v0') }, ({ puts }) => {
+await run('setup-keeps-the-prs-refresh-job', { baseRefresh: customized(`${OLD_SHA} # v0.1.0`), prFile: customized(`${OLD_SHA} # v0.1.0`), prRefresh: ourRefresh(`${OLD_SHA} # v0.1.0`) }, ({ puts }) => {
   const job = puts.find((w) => w.p.endsWith('/mergelight-refresh.yml'));
   const content = job && Buffer.from(job.body.content, 'base64').toString();
   expect(job?.body.branch === 'mergelight-setup-old', 'updates the open PR');
-  expect(content === ourRefresh(`${RELEASE.sha} # ${RELEASE.tag}`), "keeps that PR's own refresh job, and moves only its version");
+  expect(content === ourRefresh('v0'), "keeps that PR's own refresh job, and moves only its version");
 });
 await run('finish-ignores-a-refresh-pr', { prFile: customized('v0'), prFiles: ['.github/workflows/mergelight-refresh.yml'], refuse: '/contents/.github/workflows/mergelight.yml' }, async ({ page, text2 }) => {
   // Adding the file fails, so they add it by hand. The open PR only has the refresh job, which installs no review.

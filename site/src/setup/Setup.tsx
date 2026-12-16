@@ -591,7 +591,7 @@ export default function Setup() {
     if (details && update) return updateFiles(details, update, updateAuto);
     const list: WorkflowFile[] = [{ name: 'mergelight.yml', content: workflow }];
     if (!details || !repo) return { files: list, prFiles: list };
-    const version = (content: string) => (pinTo ? pinned(content, pinTo) : content);
+    const version = (content: string) => (pinTo ? pinned(content, pinTo) : unpinned(content));
     // The job that turns a "needs a human" check green when someone approves. A setup adds it where it's missing and
     // leaves one that's there as it is.
     list.push({ name: APPROVE_FILE, content: version(approveFile), keep: true });
