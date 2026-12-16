@@ -10,7 +10,7 @@ import { hasCommentTrigger, withCommentTrigger } from './comment-trigger';
 import { OPENAI_PATH } from '../brandIcons';
 import { Check, GitHubIcon } from '../ui';
 import type { ConnectLink } from './github';
-import { compareVersions, cleanUrl, finishSignIn, GitHubError, INSTALL_URL, onlyAi, onRef, OpenPrError, ScanLimitError, readConnectLink, readInstalled, rememberConnect, rememberRepo, reviewAppUrl, takeRememberedConnect, takeRememberedRepo, isPinned, mockClient, pinned, RateLimitError, realClient, APPROVE_FILE, REFRESH_FILE, signInUrl, updateFor, wakeTokenServer, withReviewer, WorkflowEditError, type CheckStatus, type ConnectCode, type GitHubClient, type Release, type Repo, type RepoDetails, type SetupPr, type UpdateDetails, type WorkflowFile } from './github';
+import { compareVersions, cleanUrl, finishSignIn, GitHubError, INSTALL_URL, onlyAi, onRef, OpenPrError, ScanLimitError, readConnectLink, readInstalled, rememberConnect, rememberRepo, reviewAppUrl, takeRememberedConnect, takeRememberedRepo, isPinned, mockClient, pinned, unpinned, RateLimitError, realClient, APPROVE_FILE, REFRESH_FILE, signInUrl, updateFor, wakeTokenServer, withReviewer, WorkflowEditError, type CheckStatus, type ConnectCode, type GitHubClient, type Release, type Repo, type RepoDetails, type SetupPr, type UpdateDetails, type WorkflowFile } from './github';
 import { AIS, aiName, anyLogin, checkerFor, connectsAfterMerge, defaultPicksChecker, isStandard, readsPlanLogin, runsOnBase, waitsForBase, LOGIN_INPUTS, LOGIN_SECRET, loginInputs, loginsFrom, loginsIn, passesLogin, passingAntigravity, readRoles, reviewerFixedBy, rolesFor, withInputs, withoutInputs, withRoles, type Ai, type Logins, type Roles } from './roles';
 
 const CHATGPT_SECURITY = 'https://chatgpt.com/settings/security';
@@ -69,9 +69,9 @@ function refreshLike(review: string): string {
  * there stays. One whose Mergelight step is gone has no version to move, so it stops the update rather than claiming it
  * worked. The review also gets the trigger for answering the findings in a comment, where the workflow's shape is known.
  */
-function updateFiles(details: UpdateDetails, release: Release): { files: WorkflowFile[]; prFiles: WorkflowFile[] } {
+function updateFiles(details: UpdateDetails, release: Release | null, auto = false): { files: WorkflowFile[]; prFiles: WorkflowFile[] } {
   const live = details.installed?.content ?? '';
-  const version = (content: string) => pinned(content, release);
+  const version = (content: string) => (auto || !release ? unpinned(content) : pinned(content, release));
   const review: WorkflowFile = { name: 'mergelight.yml', content: version(withCommentTrigger(live) ?? live), edit: (current) => (readInstalled(current) ? version(withCommentTrigger(current) ?? current) : null) };
   // The job that turns a "needs a human" check green when someone approves gets its version lines moved, and goes in
   // where it's missing, so a repo this page set up before it added the job gets it.
@@ -85,7 +85,7 @@ function updateFiles(details: UpdateDetails, release: Release): { files: Workflo
   // Where the branch has none, it goes in only where the workflow the PR ends up with reads a ChatGPT plan's login: an
   // open PR may have changed which one it reads. A repo with only keys or a Claude login doesn't get it.
   const wanted = details.secretNames.includes(CHATGPT_SECRET) || !details.hasApiKey;
-  const job: WorkflowFile = { name: REFRESH_FILE, content: refreshJob(release), edit: version, orAdd: true, addIf: (review) => wanted && readsPlanLogin(review) };
+  const job: WorkflowFile = { name: REFRESH_FILE, content: refreshJob(auto ? null : release), edit: version, orAdd: true, addIf: (review) => wanted && readsPlanLogin(review) };
   return { files: wanted && readsChatgpt(live) ? [...list, job] : list, prFiles: [...list, job] };
 }
 
@@ -231,6 +231,10 @@ export default function Setup() {
   const [details, setDetails] = useState<RepoDetails | null>(null);
   const [branch, setBranch] = useState('main');
   const [scope, setScope] = useState<Scope>('all');
+  /** New repos default to @v0 (canary-gated automatic updates) so they don't silently drift behind; users can pin to an exact commit. */
+  const [setupUpdates, setSetupUpdates] = useState<'auto' | 'pin'>('auto');
+  /** Pinned repos updating from an older version stay pinned by default, or can switch to @v0 in one click. */
+  const [updateTarget, setUpdateTarget] = useState<'pin' | 'auto'>('pin');
   const [fileOpen, setFileOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [addFailed, setAddFailed] = useState<'refused' | 'open' | 'scan' | 'no-step' | 'other' | null>(null);
@@ -494,6 +498,8 @@ export default function Setup() {
     setFileOpen(false);
     setAddFailed(null);
     setScanCapped(false);
+    setSetupUpdates('auto');
+    setUpdateTarget('pin');
     setView('settling');
     client?.details(r).then((d) => {
       setDetails(d);
@@ -554,21 +560,25 @@ export default function Setup() {
 
   /** A pinned repo only moves when someone asks, and anything else in its file stays theirs. */
   const update = updateFor(details);
+  const updateAuto = Boolean(update && updateTarget === 'auto');
   /**
-   * New repos are pinned to the release @v0 is on, the newest whose canary passed, so a bad release can't reach them by itself. If the release can't be
-   * read, they follow the moving tag instead, which still works.
+   * New repos follow @v0 by default (which only moves after a canary review passes), or pin to @v0's commit when chosen.
+   * Updates to a pinned repo move the pin unless the person chooses to switch to @v0.
    */
-  const pinTo = update ?? (details && !details.installed ? details.release : null);
+  const pinTo = update ? (updateAuto ? null : update) : details && !details.installed && setupUpdates === 'pin' ? details.release : null;
   const workflow = useMemo(() => {
     if (!details) return workflowFile;
     // An update also adds the trigger for answering the findings in a comment, where the workflow's shape is known.
-    if (update && details.installed) return pinned(withCommentTrigger(details.installed.content) ?? details.installed.content, update);
+    if (update && details.installed) {
+      const next = withCommentTrigger(details.installed.content) ?? details.installed.content;
+      return updateAuto ? unpinned(next) : pinned(next, update);
+    }
     // A repo with a login already gets its reviewer written down, so a second login added later doesn't change it. Only
     // when every secret a run gets was seen: one its organization shares may be a login the Action would review with.
     const scoped = workflowFor(scope, branch, details.skip);
     const fresh = details.allSecretsSeen ? withReviewer(scoped, loginsFrom(details.secretNames)) : scoped;
     return pinTo ? pinned(fresh, pinTo) : fresh;
-  }, [scope, branch, details, update, pinTo]);
+  }, [scope, branch, details, update, updateAuto, pinTo]);
   /**
    * The review, and the job that keeps a ChatGPT login fresh. Without that job reviews refresh the login themselves,
    * and one that starts during another's refresh can fail. An API key needs no refreshing.
@@ -578,7 +588,7 @@ export default function Setup() {
    * PR has gets its version moved whatever main's workflow reads.
    */
   const { files, prFiles } = useMemo<{ files: WorkflowFile[]; prFiles: WorkflowFile[] }>(() => {
-    if (details && update) return updateFiles(details, update);
+    if (details && update) return updateFiles(details, update, updateAuto);
     const list: WorkflowFile[] = [{ name: 'mergelight.yml', content: workflow }];
     if (!details || !repo) return { files: list, prFiles: list };
     const version = (content: string) => (pinTo ? pinned(content, pinTo) : content);
@@ -598,7 +608,7 @@ export default function Setup() {
     const job: WorkflowFile = { name: REFRESH_FILE, content: refreshJob(pinTo), edit: version, orAdd: true, addIf: (review) => wanted && readsPlanLogin(review) };
     const shown = wanted && readsChatgpt(details.installed?.content) ? [...list, job] : list;
     return { files: shown, prFiles: shown };
-  }, [workflow, details, repo, pinTo, update]);
+  }, [workflow, details, repo, pinTo, update, updateAuto]);
   const fileUrl = repo ? newFileUrl(repo.fullName, branch, workflow) : '#';
   // A repo that's on, whose secrets couldn't all be read, may well have a login, so it isn't sent to connect one.
   // A workflow that names its reviewer needs that AI's own login: another one being there doesn't make reviews work.
@@ -619,16 +629,19 @@ export default function Setup() {
   );
 
   /** Opens the pull request right here, with the person's own sign-in. Nothing goes through Mergelight. */
-  const addToRepo = async () => {
+  const addToRepo = async (switchAuto = false) => {
     if (!client || !repo || !details || adding) return;
     setAdding(true);
     setAddFailed(null);
     setFileOpen(false);
     try {
-      const opened = await client.proposeWorkflows(repo, branch, prFiles, update ? { kind: 'update', release: update } : { kind: 'setup' });
+      const toAuto = switchAuto || updateAuto;
+      const targetFiles = switchAuto ? updateFiles(details, details.release, true).prFiles : prFiles;
+      const change = switchAuto || update ? ({ kind: 'update', release: update ?? details.release ?? { tag: 'v0', sha: '' }, ...(toAuto ? { auto: true } : {}) } as const) : ({ kind: 'setup' } as const);
+      const opened = await client.proposeWorkflows(repo, branch, targetFiles, change);
       setPr(opened);
       setupBase.current = branch;
-      setUpdatePr(opened && update ? update.tag : null);
+      setUpdatePr(opened && (switchAuto || update) ? (toAuto ? '@v0' : update!.tag) : null);
       // What the PR holds, which an open one can have changed in other ways, like who reviews.
       setPendingFile(null);
       const pending = opened ? await readPendingFile(client, repo, opened.headSha) : null;
@@ -1213,7 +1226,7 @@ export default function Setup() {
               {view === 'updates' && client && repos && <UpdateAllStep client={client} repos={repos} onBack={() => setView('repo')} />}
               {view === 'review-app' && repo && <ReviewAppStep repo={repo} onCheck={() => choose(repo)} onBack={back['review-app']!} />}
               {view === 'add' && repo && (
-                <AddStep repo={repo} details={details} ai={yourAi} fileCount={files.length} addsRefresh={Boolean(details && !details.refresh && files.some((f) => f.name === REFRESH_FILE))} branch={branch} setBranch={setBranch} scope={scope} setScope={setScope} fileOpen={fileOpen} onToggleFile={() => setFileOpen((v) => !v)} adding={adding} failed={addFailed} blockedBy={addBlockedBy} detailsFailed={detailsFailed} onRetry={() => choose(repo)} update={update} onAdd={() => void addToRepo()} fileUrl={fileUrl} onBack={adding ? () => undefined : back.add!} onByHand={() => { setFileOpen(false); setView('finish'); }} onContinue={() => afterAdding()} />
+                <AddStep repo={repo} details={details} ai={yourAi} fileCount={files.length} addsRefresh={Boolean(details && !details.refresh && files.some((f) => f.name === REFRESH_FILE))} branch={branch} setBranch={setBranch} scope={scope} setScope={setScope} setupUpdates={setupUpdates} setSetupUpdates={setSetupUpdates} updateTarget={updateTarget} setUpdateTarget={setUpdateTarget} fileOpen={fileOpen} onToggleFile={() => setFileOpen((v) => !v)} adding={adding} failed={addFailed} blockedBy={addBlockedBy} detailsFailed={detailsFailed} onRetry={() => choose(repo)} update={update} onAdd={() => void addToRepo()} onSwitchAuto={() => void addToRepo(true)} fileUrl={fileUrl} onBack={adding ? () => undefined : back.add!} onByHand={() => { setFileOpen(false); setView('finish'); }} onContinue={() => afterAdding()} />
               )}
               {view === 'finish' && repo && <FinishStep repo={repo} branch={branch} fileUrl={fileUrl} pr={pr} capped={scanCapped} onBack={back.finish!} />}
               {/* A new AI to connect, like the reviewer of a workflow read just now, a new PR or a new run starts the step over: what it learned from the last one doesn't hold. */}
@@ -1707,6 +1720,7 @@ function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient
   const [found, setFound] = useState<Record<string, Found>>({});
   const [opened, setOpened] = useState<Record<string, Opened>>({});
   const [phase, setPhase] = useState<'checking' | 'ready' | 'opening' | 'done'>('checking');
+  const [target, setTarget] = useState<'pin' | 'auto'>('pin');
   const [limit, setLimit] = useState<RateLimitError | null>(null);
   const gone = useRef(false);
   const openAbort = useRef<AbortController | null>(null);
@@ -1816,7 +1830,8 @@ function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient
           if (gone.current || rateLimited) return;
         }
         setOpened((o) => ({ ...o, [repo.fullName]: { kind: 'opening' } }));
-        const result = await client.proposeWorkflows(repo, details.base, updateFiles(details, release).prFiles, { kind: 'update', release }).then(
+        const toAuto = target === 'auto';
+        const result = await client.proposeWorkflows(repo, details.base, updateFiles(details, release, toAuto).prFiles, { kind: 'update', release, ...(toAuto ? { auto: true } : {}) }).then(
           (pr): Opened => (pr ? { kind: 'opened', pr } : { kind: 'same' }),
           (err: unknown) => (err instanceof RateLimitError ? err : openFailure(err)),
         );
@@ -1869,7 +1884,7 @@ function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient
     if (f.kind === 'behind') {
       return (
         <span className="font-mono text-[12px] text-ink-2">
-          {f.details.installed?.version ?? 'older'} → {f.release.tag}
+          {f.details.installed?.version ?? 'older'} → {target === 'auto' ? '@v0' : f.release.tag}
         </span>
       );
     }
@@ -1884,12 +1899,24 @@ function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient
         ? { title: n === 1 ? 'Opening your PR' : 'Opening your PRs', sub: 'Please keep this page open.' }
         : phase === 'done'
           ? prs.length
-            ? { title: prs.length === 1 ? 'Your PR is open' : `${countWord(prs.length)[0]!.toUpperCase()}${countWord(prs.length).slice(1)} PRs are open`, sub: `Each one reviews itself with the new version. Merge each one to move that repo${tag ? ` to ${tag}` : ''}.` }
+            ? {
+                title: prs.length === 1 ? 'Your PR is open' : `${countWord(prs.length)[0]!.toUpperCase()}${countWord(prs.length).slice(1)} PRs are open`,
+                sub:
+                  target === 'auto'
+                    ? 'Each one reviews itself with @v0. Merge each one to get future releases automatically.'
+                    : `Each one reviews itself with the new version. Merge each one to move that repo${tag ? ` to ${tag}` : ''}.`,
+              }
             : { title: 'No PRs were opened', sub: 'Nothing was changed.' }
           : limit
             ? { title: "GitHub's limit is used up", sub: `GitHub allows your sign-in a set number of requests an hour, and they're used up ${untilText(limit)}. Nothing was changed, so please try again then.` }
             : n
-              ? { title: `Update ${n === 1 ? 'one repo' : `${countWord(n)} repos`}${tag ? ` to ${tag}` : ''}`, sub: 'Each repo gets its own PR, the same one its own Update button opens. The PR reviews itself with the new version, and the repo moves to it only once you merge.' }
+              ? {
+                  title: target === 'auto' ? `Switch ${n === 1 ? 'one repo' : `${countWord(n)} repos`} to @v0` : `Update ${n === 1 ? 'one repo' : `${countWord(n)} repos`}${tag ? ` to ${tag}` : ''}`,
+                  sub:
+                    target === 'auto'
+                      ? 'Each repo gets its own PR that moves its workflows to @v0. The PR reviews itself, and future canary-tested releases arrive automatically once you merge.'
+                      : 'Each repo gets its own PR, the same one its own Update button opens. The PR reviews itself with the new version, and the repo moves to it only once you merge.',
+                }
               : { title: 'Nothing to update', sub: `No repo ${readOnly ? 'you can push to ' : ''}is pinned to an older Mergelight version.${checkFailed ? " We couldn't check some of them, so open those one by one." : ''}` };
 
   return (
@@ -1936,8 +1963,18 @@ function UpdateAllStep({ client, repos: listed, onBack }: { client: GitHubClient
 
       {phase === 'ready' && n > 0 && !limit && (
         <>
-          <button type="button" onClick={() => void openAll()} className={`${PRIMARY} mt-5`}>
-            {n === 1 ? 'Open the PR' : `Open ${countWord(n)} PRs`}
+          <Choices
+            label="How to update"
+            top="mt-4"
+            value={target}
+            onChange={setTarget}
+            options={[
+              { id: 'pin', title: tag ? `Pin to ${tag}` : 'Pin to latest', note: 'Stays pinned until the next update' },
+              { id: 'auto', title: 'Automatic (@v0)', note: 'Gets future releases automatically' },
+            ]}
+          />
+          <button type="button" onClick={() => void openAll()} className={`${PRIMARY} mt-4`}>
+            {target === 'auto' ? (n === 1 ? 'Switch to @v0' : `Switch ${countWord(n)} repos to @v0`) : n === 1 ? 'Open the PR' : `Open ${countWord(n)} PRs`}
           </button>
           {tag && (
             <a href={`https://github.com/mergelightai/mergelight/releases/tag/${tag}`} target="_blank" rel="noreferrer" className="mt-4 flex items-center justify-center gap-1 text-[13px] text-ink-3 transition-colors hover:text-ink">
@@ -2033,6 +2070,10 @@ function AddStep(props: {
   setBranch: (b: string) => void;
   scope: Scope;
   setScope: (s: Scope) => void;
+  setupUpdates: 'auto' | 'pin';
+  setSetupUpdates: (m: 'auto' | 'pin') => void;
+  updateTarget: 'pin' | 'auto';
+  setUpdateTarget: (m: 'pin' | 'auto') => void;
   fileOpen: boolean;
   onToggleFile: () => void;
   adding: boolean;
@@ -2043,12 +2084,13 @@ function AddStep(props: {
   onRetry: () => void;
   update: Release | null;
   onAdd: () => void;
+  onSwitchAuto: () => void;
   fileUrl: string;
   onBack: () => void;
   onByHand: () => void;
   onContinue: () => void;
 }) {
-  const { repo, details, ai, fileCount, addsRefresh, branch, setBranch, scope, setScope, fileOpen, onToggleFile, adding, failed, blockedBy, detailsFailed, onRetry, update, onAdd, fileUrl, onBack, onByHand, onContinue } = props;
+  const { repo, details, ai, fileCount, addsRefresh, branch, setBranch, scope, setScope, setupUpdates, setSetupUpdates, updateTarget, setUpdateTarget, fileOpen, onToggleFile, adding, failed, blockedBy, detailsFailed, onRetry, update, onAdd, onSwitchAuto, fileUrl, onBack, onByHand, onContinue } = props;
   const name = repo.fullName.split('/')[1]!;
 
   if (detailsFailed) {
@@ -2074,8 +2116,19 @@ function AddStep(props: {
       <div>
         <BackButton onClick={onBack} />
         <Heading title={`Update Mergelight on ${name}`} sub={`It's pinned to ${details.installed?.version ?? 'an older version'}, and ${update.tag} is out.`} />
-        <ul className={`${INSET} mt-5 divide-y divide-line`}>
-          <Fact icon={<Check className="size-4" />}>Moves the pin to the exact commit of {update.tag}</Fact>
+        <Choices
+          label="How to update"
+          value={updateTarget}
+          onChange={setUpdateTarget}
+          options={[
+            { id: 'pin', title: `Pin to ${update.tag}`, note: 'Stays on this commit until the next update' },
+            { id: 'auto', title: 'Automatic (@v0)', note: 'Gets future releases once their canary passes' },
+          ]}
+        />
+        <ul className={`${INSET} mt-3 divide-y divide-line`}>
+          <Fact icon={<Check className="size-4" />}>
+            {updateTarget === 'auto' ? 'Moves the workflow to @v0, which gets each new release once its canary passes' : `Moves the pin to the exact commit of ${update.tag}`}
+          </Fact>
           <Fact icon={<Check className="size-4" />}>
             {comments === 'adds'
               ? `Changes the Mergelight version lines ${where}, and adds the trigger that lets a comment that mentions @mergelight-ai answer the findings${branch === repo.defaultBranch ? '' : `. GitHub runs that trigger from ${repo.defaultBranch}, so it works once the change is there too`}`
@@ -2110,7 +2163,7 @@ function AddStep(props: {
         {ai}
         <button type="button" onClick={onAdd} disabled={adding} className={`${PRIMARY} mt-5 ${adding ? 'pointer-events-none opacity-70' : ''}`}>
           {adding && <Spinner />}
-          {adding ? 'Opening your PR...' : `Update to ${update.tag}`}
+          {adding ? 'Opening your PR...' : updateTarget === 'auto' ? 'Switch to @v0' : `Update to ${update.tag}`}
         </button>
         <a href={`https://github.com/mergelightai/mergelight/releases/tag/${update.tag}`} target="_blank" rel="noreferrer" className="mt-4 flex items-center justify-center gap-1 text-[13px] text-ink-3 transition-colors hover:text-ink">
           What's new in {update.tag} <External />
@@ -2169,6 +2222,18 @@ function AddStep(props: {
               ]}
             />
           )}
+          {!already && details.release && (
+            <Choices
+              label="How it updates"
+              top={canChoose ? 'mt-3' : 'mt-5'}
+              value={setupUpdates}
+              onChange={setSetupUpdates}
+              options={[
+                { id: 'auto', title: 'Automatic (@v0)', note: 'Gets each release once its canary passes' },
+                { id: 'pin', title: 'Pinned commit', note: `Stays on ${details.release.tag} until you merge an update` },
+              ]}
+            />
+          )}
           <ul className={`${INSET} mt-3 divide-y divide-line`}>
             {!already && scope === 'new' && (
               <>
@@ -2189,7 +2254,18 @@ function AddStep(props: {
             )}
             <Fact icon={<Check className="size-4" />}>Runs in your own GitHub Actions, on your AI plan</Fact>
             {details.installed && (
-              <Fact icon={<Check className="size-4" />}>{isPinned(details.installed) ? `Pinned to ${details.installed.version ?? 'one version'}, so you choose when to update` : 'Gets new versions by itself'}</Fact>
+              <Fact center={isPinned(details.installed)} icon={<Check className="size-4" />}>
+                {isPinned(details.installed) ? (
+                  <span className="flex items-center justify-between gap-3">
+                    <span className="[text-wrap:pretty]">Pinned to {details.installed.version ?? 'one version'}, so you choose when to update</span>
+                    <button type="button" onClick={onSwitchAuto} disabled={adding} className={SMALL}>
+                      {adding ? 'Opening...' : 'Switch to @v0'}
+                    </button>
+                  </span>
+                ) : (
+                  'Gets new versions by itself'
+                )}
+              </Fact>
             )}
             {!already && (
               <Fact center={!pickFileBranch} tall={pickFileBranch} icon={<LockIcon className="size-4" />}>
@@ -2225,6 +2301,21 @@ function AddStep(props: {
           <button type="button" onClick={onContinue} className={`${PRIMARY} mt-5`}>
             Continue
           </button>
+          {failed && (
+            <div role="alert" className="mt-4 text-center text-[13px] leading-relaxed text-ink-3">
+              <p>{failed === 'open' && blockedBy ? `PR #${blockedBy.number} changes your Mergelight workflow already. Merge or close it first, then update.` : failed === 'scan' ? SCAN_NOTE : failed === 'no-step' ? 'The workflow on your open PR has no Mergelight step, so nothing was changed.' : failed === 'refused' ? "GitHub didn't let us open the PR. Your install may need to approve the access." : "That didn't work. Please try again."}</p>
+              {failed === 'open' && blockedBy && (
+                <a href={blockedBy.url} target="_blank" rel="noreferrer" className={`${LINK} mx-auto mt-1.5`}>
+                  Open PR #{blockedBy.number} <External />
+                </a>
+              )}
+              {failed === 'refused' && (
+                <a href={repo.accessUrl} target="_blank" rel="noreferrer" className={`${LINK} mx-auto mt-1.5`}>
+                  Approve on GitHub <External />
+                </a>
+              )}
+            </div>
+          )}
         </>
       ) : (
         <>

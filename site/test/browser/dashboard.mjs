@@ -997,6 +997,26 @@ const done = async (t) => {
 }
 
 {
+  const savedRepos = OVERVIEWS[1001].repos;
+  OVERVIEWS[1001].latest_version = 'v0.2.0';
+  OVERVIEWS[1001].repos = [
+    { id: 501, name: 'acme/widgets', last_review_at: hoursAgo(1), reviews: 2, action_version: 'v0.1.26', action_pinned: true },
+    { id: 502, name: 'acme/api', last_review_at: hoursAgo(30), reviews: 1, action_version: 'v0.1.26', action_pinned: false },
+  ];
+  const t = await open('outdated-pinned-repos');
+  await t.signIn();
+  await wait(400);
+  const page = await t.text();
+  expect(/acme\/widgets is pinned to v0\.1\.26, and v0\.2\.0 is out\./.test(page), 'warns when a pinned repo is behind @v0');
+  expect(/v0\.1\.26 \(v0\.2\.0 out\)/.test(page) && /v0\.1\.26 \(@v0\)/.test(page), 'shows each repo version and distinguishes pinned vs @v0');
+  const setupHref = await t.page.evaluate(() => [...document.querySelectorAll('main a')].find((a) => a.textContent.includes('Update repo'))?.getAttribute('href'));
+  expect(setupHref === '/setup/', `banner links to /setup/ (${setupHref})`);
+  delete OVERVIEWS[1001].latest_version;
+  OVERVIEWS[1001].repos = savedRepos;
+  await done(t);
+}
+
+{
   const t = await open('no-orgs', { noOrgs: true });
   await t.signIn();
   expect(/No repositories to show/.test(await t.text()), 'a sign-in with no org to show says so');

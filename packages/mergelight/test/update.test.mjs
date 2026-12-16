@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { summaryBody } from "../dist/publish/markdown.js";
-import { isNewer, newerVersion, releaseNews, rolledOut } from "../dist/update.js";
+import { isNewer, newerVersion, parseUpdateBanner, releaseNews, rolledOut } from "../dist/update.js";
 
 test("compares versions as numbers", () => {
   assert.equal(isNewer("v0.2.0", "0.1.0"), true);
@@ -26,7 +26,7 @@ test("a moving tag gets each release by itself, so only a pinned commit hears ab
 });
 
 test("only speaks up when there's something newer", async () => {
-  assert.deepEqual(await newerVersion(latest("v0.2.0"), "0.1.0", PINNED), { tag: "v0.2.0", current: "v0.1.0", news: [] });
+  assert.deepEqual(await newerVersion(latest("v0.2.0"), "0.1.0", PINNED), { tag: "v0.2.0", current: "v0.1.0", behind: 1, news: [] });
   assert.equal(await newerVersion(latest("v0.1.0"), "0.1.0", PINNED), null);
 });
 
@@ -53,7 +53,7 @@ test("collects the news from every release since this one, newest first, without
     release("v0.2.0", notes("Older thing")),
     release("v0.1.0", notes("Already have this")),
   ] };
-  assert.deepEqual(await newerVersion(api, "0.1.0", PINNED), { tag: "v0.3.0", current: "v0.1.0", news: ["Newest thing", "Older thing"] });
+  assert.deepEqual(await newerVersion(api, "0.1.0", PINNED), { tag: "v0.3.0", current: "v0.1.0", behind: 2, news: ["Newest thing", "Older thing"] });
 });
 
 test("reads only the change lines of release notes", () => {
@@ -81,11 +81,17 @@ test("a release still in its canary isn't offered: only up to the version @v0 po
   const releases = [release("v0.3.0", notes("Still being tried")), release("v0.2.0", notes("Cleared"))];
   const tags = [{ name: "v0.3.0", commit: { sha: "c3" } }, { name: "v0", commit: { sha: "c2" } }, { name: "v0.2.0", commit: { sha: "c2" } }];
   const api = { get: async () => releases, list: async () => tags };
-  assert.deepEqual(await newerVersion(api, "0.1.0", PINNED), { tag: "v0.2.0", current: "v0.1.0", news: ["Cleared"] });
+  assert.deepEqual(await newerVersion(api, "0.1.0", PINNED), { tag: "v0.2.0", current: "v0.1.0", behind: 1, news: ["Cleared"] });
   assert.equal(await newerVersion(api, "0.2.0", PINNED), null, "on the cleared one: nothing to offer yet");
   // Without @v0, or with nothing at its commit, it can't be told: no hint.
   assert.equal(rolledOut([{ name: "v0.2.0", commit: { sha: "c2" } }]), null);
   assert.equal(rolledOut([{ name: "v0", commit: { sha: "c9" } }, { name: "v0.2.0", commit: { sha: "c2" } }]), null);
   // Two versions at one commit: the newer one.
   assert.equal(rolledOut([{ name: "v0", commit: { sha: "c" } }, { name: "v0.1.9", commit: { sha: "c" } }, { name: "v0.1.10", commit: { sha: "c" } }]), "v0.1.10");
+});
+
+test("parseUpdateBanner reads the update notice from older summary comments", () => {
+  const body = summaryBody({ ...input, update: { tag: "v0.2.0", current: "v0.1.0", behind: 1, news: ["A change"] } }, false);
+  assert.deepEqual(parseUpdateBanner(body), { current: "v0.1.0", latest: "v0.2.0" });
+  assert.equal(parseUpdateBanner(summaryBody(input, false)), null);
 });

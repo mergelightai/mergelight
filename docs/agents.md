@@ -71,7 +71,7 @@ Findings come grouped by tier. Each one has how it happens, what breaks, the sma
 | `decision` | "Your call" in the summary | `ask` |
 | `hardening` | "Left alone" in the summary | `leave` |
 
-It also says whether the review is up to date with the latest commit, whether a new one is running, what's already handled, and what to do next.
+It also says whether the review is up to date with the latest commit, whether a new one is running, what's already handled, and what to do next. When a repository is pinned to an older Mergelight release, `list_findings` also returns `update_available` so the agent mentions it once when reporting back.
 
 ### `mark_finding_handled`
 

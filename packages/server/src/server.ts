@@ -29,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { createApi, MAX_BODY } from "./api.js";
 import { parsePaddleConfig } from "./billing.js";
 import { assertRowRulesHold, connectOrg, createPool, migrate, parseConnectOrgs, parseJobsOrgs, purgeExpiredMemories } from "./db.js";
+import { createLatestVersionFetcher } from "./github.js";
 import { parseOrigins } from "./people.js";
 
 async function readBody(req: IncomingMessage): Promise<Buffer> {
@@ -80,7 +81,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     const orgs = parseConnectOrgs(process.env.CONNECT_ORGS);
     const paddle = parsePaddleConfig(process.env);
-    api = createApi({ pool, publicUrl: PUBLIC_URL, origins: parseOrigins(process.env.DASHBOARD_ORIGINS), signInApp: process.env.SIGN_IN_APP || undefined, jobsOrgs: parseJobsOrgs(process.env.JOBS_ORGS), keptOn: new Set(orgs.map((o) => o.id)), paddle });
+    api = createApi({ pool, publicUrl: PUBLIC_URL, origins: parseOrigins(process.env.DASHBOARD_ORIGINS), signInApp: process.env.SIGN_IN_APP || undefined, jobsOrgs: parseJobsOrgs(process.env.JOBS_ORGS), keptOn: new Set(orgs.map((o) => o.id)), paddle, latestVersion: createLatestVersionFetcher() });
     await assertRowRulesHold(pool);
     await migrate(pool);
     for (const org of orgs) await connectOrg(pool, org.id, org.login);

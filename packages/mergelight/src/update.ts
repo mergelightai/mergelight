@@ -10,6 +10,12 @@ import type { GitHub } from "./publish/api.js";
 /** This package's version, like 0.1.19. */
 export const CURRENT = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
+/** Normalized release tag for a version, like v0.1.19. */
+export const versionTag = (version = CURRENT) => `v${version.replace(/^v/, "")}`;
+
+/** True when a workflow references Mergelight by an exact 40-character commit SHA rather than a moving tag. */
+export const isPinnedRef = (ref: string | undefined): boolean => /^[0-9a-f]{40}$/i.test(ref ?? "");
+
 const parts = (version: string) => version.replace(/^v/, "").split(".").map(Number);
 
 export function isNewer(candidate: string, than: string): boolean {
@@ -26,8 +32,16 @@ export interface UpdateNotice {
   tag: string;
   /** The version this run is on. */
   current: string;
+  /** How many releases behind @v0 this run is. */
+  behind: number;
   /** What the releases since then added, newest first. */
   news: string[];
+}
+
+/** Fallback for older summary comments (<= v0.1.29) whose hidden state doesn't carry `update` yet. */
+export function parseUpdateBanner(body: string | undefined): { current: string; latest: string } | null {
+  const m = body?.match(/Mergelight (v\d+\.\d+\.\d+) is out, and this repo is on (v\d+\.\d+\.\d+)\./);
+  return m ? { latest: m[1]!, current: m[2]! } : null;
 }
 
 /** A tag as GitHub's list of a repository's tags has it. */
@@ -53,7 +67,7 @@ export function releaseNews(notes: string): string[] {
 
 /** What a pinned run is missing, if there's a newer release. */
 export async function newerVersion(api: Pick<GitHub, "get" | "list">, current = CURRENT, ref = process.env.MERGELIGHT_ACTION_REF): Promise<UpdateNotice | null> {
-  if (!/^[0-9a-f]{40}$/i.test(ref ?? "")) return null;
+  if (!isPinnedRef(ref)) return null;
   try {
     const releases = await api.get<{ tag_name: string; body?: string | null; draft: boolean; prerelease: boolean }[]>("/repos/mergelightai/mergelight/releases?per_page=30");
     // Never past the version @v0 points to: a release still in its canary isn't offered yet.
@@ -62,7 +76,7 @@ export async function newerVersion(api: Pick<GitHub, "get" | "list">, current = 
     if (!top) return null;
     const newer = releases.filter((r) => !r.draft && !r.prerelease && isNewer(r.tag_name, current) && !isNewer(r.tag_name, top)).sort((a, b) => (isNewer(a.tag_name, b.tag_name) ? -1 : 1));
     if (!newer.length) return null;
-    return { tag: newer[0]!.tag_name, current: `v${current.replace(/^v/, "")}`, news: newer.flatMap((r) => releaseNews(r.body ?? "")) };
+    return { tag: newer[0]!.tag_name, current: versionTag(current), behind: newer.length, news: newer.flatMap((r) => releaseNews(r.body ?? "")) };
   } catch {
     return null;
   }

@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import { ADD_REPOS_URL, SERVER, type Light, type Overview, type Review } from '../api';
 import { ViewHeader } from '../AppShell';
 import { DataBody, DataCard, DataCell, DataHead, DataHeadCell, DataRow, DataTable, DotMeter, Filler, GroupRow, TwoLines } from '../DataTable';
-import { ago, findings, LIGHTS, plural, took } from '../format';
+import { ago, findings, isOlderVersion, LIGHTS, plural, took } from '../format';
 
 const ORDER: Light[] = ['green', 'yellow', 'red'];
 
@@ -377,6 +377,7 @@ export function ReviewsView({ overview, login, orgLogin, filters, onFilters }: {
             {overview.repos.map((repo) => {
               const mine = overview.reviews.filter((r) => r.repo_id === repo.id).sort((a, b) => a.created_at.localeCompare(b.created_at));
               const latest = mine[mine.length - 1];
+              const stale = repo.action_pinned === true && isOlderVersion(repo.action_version, overview.latest_version);
               return (
                 <DataRow key={repo.id} href={`https://github.com/${repo.name}`}>
                   <DataCell>
@@ -387,6 +388,12 @@ export function ReviewsView({ overview, login, orgLogin, filters, onFilters }: {
                         sub={
                           <>
                             {latest ? `last: ${LIGHTS[latest.light].label.toLowerCase()}` : repo.reviews > 0 ? `not in the latest ${RECENT_REVIEWS}` : 'no reviews yet'}
+                            {repo.action_version && (
+                              <span className={cn('ml-1.5 font-mono text-[11.5px]', stale ? 'text-human-ink' : 'text-ink-4')}>
+                                · {repo.action_version}
+                                {stale ? ` (${overview.latest_version} out)` : repo.action_pinned === false ? ' (@v0)' : ''}
+                              </span>
+                            )}
                             <span className="sm:hidden">, {ago(repo.last_review_at)}</span>
                           </>
                         }

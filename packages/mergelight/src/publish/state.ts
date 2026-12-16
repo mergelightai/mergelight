@@ -60,6 +60,20 @@ export interface ReviewState {
    * review after them. Kept here so later rounds read them like marks. Older state doesn't have it.
    */
   decided?: StateDecision[];
+  /** Action version that wrote the latest round, like "v0.1.30". Older state doesn't have it. */
+  action_version?: string;
+  /** Whether the workflow was pinned to a commit SHA when the latest round ran. Older state doesn't have it. */
+  pinned?: boolean;
+  /** Present when a pinned run is behind @v0, so MCP agents can mention it without opening the PR comment. */
+  update?: StateUpdate;
+}
+
+/** Update notice stored in the hidden review state for coding agents. */
+export interface StateUpdate {
+  current: string;
+  latest: string;
+  behind?: number;
+  news?: string[];
 }
 
 /** One decision from a team's comment: whose it is, their reason, and the comment it came from. */
@@ -132,7 +146,7 @@ export function nextState(
   at = new Date(),
   remember: { id: string; at: string; tries?: number }[] = [],
   decided: StateDecision[] = [],
-  read: { base?: string; partial?: boolean; whole?: boolean } = {},
+  read: { base?: string; partial?: boolean; whole?: boolean; actionVersion?: string; pinned?: boolean; update?: StateUpdate | null } = {},
 ): ReviewState {
   const round = (prev?.round ?? 0) + 1;
   const current = new Set(findings.map((f) => f.id));
@@ -176,6 +190,9 @@ export function nextState(
     findings: merged,
     ...(remember.length ? { remember: remember.slice(0, 100) } : {}),
     ...withDecided(prev?.decided, decided),
+    ...(read.actionVersion ? { action_version: read.actionVersion } : {}),
+    ...(read.pinned !== undefined ? { pinned: read.pinned } : {}),
+    ...(read.update ? { update: read.update } : {}),
   };
 }
 

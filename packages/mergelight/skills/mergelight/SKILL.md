@@ -77,4 +77,4 @@ Mergelight also checks each `.github/instructions/*.instructions.md` file as a r
 
 ## 6. Report back
 
-Keep it short: what you fixed, what the tests said, what you left alone and how many, and what you still need from the user. Then stop. A new review takes 2 to 15 minutes, so don't sit and poll for it. Call `list_findings` again when the user asks, or when you're already waiting on the pull request's checks.
+Keep it short: what you fixed, what the tests said, what you left alone and how many, and what you still need from the user. If `update_available` is present, add one short line telling the user this repository is pinned to an older Mergelight version (naming `current` and `latest`, and pointing to `https://mergelight.dev/setup/` to update or switch to `@v0`); don't edit workflow files unless they ask. Then stop. A new review takes 2 to 15 minutes, so don't sit and poll for it. Call `list_findings` again when the user asks, or when you're already waiting on the pull request's checks.

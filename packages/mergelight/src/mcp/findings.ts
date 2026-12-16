@@ -3,9 +3,10 @@ import { GitHub } from "../publish/api.js";
 import { encodeMark, findingState, markedSince, MAX_NOTE, type FindingState, type HandledAs, type Mark } from "../publish/handled.js";
 import { clean } from "../publish/markdown.js";
 import { isFailedCheckTitle, latestCheck, readPrReviewState, resolveThread, reviewThreads, type CheckRun, type ReviewThread } from "../publish/publish.js";
-import type { StateFinding } from "../publish/state.js";
+import type { StateFinding, StateUpdate } from "../publish/state.js";
 import { runOk } from "../run.js";
 import type { Tier } from "../types.js";
+import { parseUpdateBanner } from "../update.js";
 
 export const TIERS: Tier[] = ["post", "list", "decision", "hardening"];
 
@@ -78,7 +79,7 @@ export function reviewStatus(check: CheckRun | undefined, hasState: boolean, upT
 }
 
 /** One line on what to do next, so an agent without the skill still gets it right. */
-export function nextStep(status: ReviewStatus, reviewedSha: string | undefined, findings: Record<Tier, unknown[]>, pending: number, disputed = 0): string {
+export function nextStep(status: ReviewStatus, reviewedSha: string | undefined, findings: Record<Tier, unknown[]>, pending: number, disputed = 0, update?: StateUpdate | null): string {
   const old = reviewedSha?.slice(0, 7);
   if (!reviewedSha) {
     if (status === "reviewing") return "A review is running. It usually takes 2 to 15 minutes. Tell the user and check again later.";
@@ -104,7 +105,18 @@ export function nextStep(status: ReviewStatus, reviewedSha: string | undefined, 
   const wait = pending ? ` ${pending} marked fixed, waiting for the next review to check.` : "";
   // These can hold the check at red after everything else is fixed, so the user needs to hear about them.
   const tell = disputed ? ` Tell the user: the review read why ${disputed} marked won't fix and still reports it.` : "";
-  return `${before}${todo}${after}${wait}${tell}`;
+  const behind = update?.behind && update.behind > 1 ? `, ${update.behind} versions behind` : "";
+  const upgrade = update
+    ? ` Mergelight in this repo is pinned to ${update.current} (${update.latest} is out${behind}). Mention this once when reporting back: the user can update or switch to @v0 at https://mergelight.dev/setup/.`
+    : "";
+  return `${before}${todo}${after}${wait}${tell}${upgrade}`;
+}
+
+const VERSION_TAG = /^v\d+\.\d+\.\d+$/;
+
+function readUpdate(stateUpdate: StateUpdate | undefined, summaryBody: string | undefined): StateUpdate | null {
+  if (stateUpdate && VERSION_TAG.test(stateUpdate.current) && VERSION_TAG.test(stateUpdate.latest)) return stateUpdate;
+  return parseUpdateBanner(summaryBody);
 }
 
 export async function listFindings(args: { pr?: unknown; tier?: unknown }) {
@@ -112,7 +124,7 @@ export async function listFindings(args: { pr?: unknown; tier?: unknown }) {
   if (args.tier !== undefined && !TIERS.includes(args.tier as Tier)) throw new Error(`tier must be one of ${TIERS.join(", ")}.`);
   const api = new GitHub(ref.owner, ref.repo);
   const pr = await fetchPullRequest(ref);
-  const { state, marks } = await readPrReviewState(api, ref.number);
+  const { summary, state, marks } = await readPrReviewState(api, ref.number);
   const check = await latestCheck(api, pr.headSha).catch(() => undefined);
 
   const last = state?.rounds.at(-1);
@@ -132,6 +144,7 @@ export async function listFindings(args: { pr?: unknown; tier?: unknown }) {
   findings.post.sort((a, b) => (a.rank ?? 9) - (b.rank ?? 9));
   const pending = handled.filter((f) => f.state === "fix_pending").length;
   const disputed = handled.filter((f) => f.handled?.still_reported).length;
+  const update = readUpdate(state?.update, summary?.body);
 
   return {
     pr: `${ref.owner}/${ref.repo}#${ref.number}`,
@@ -144,9 +157,22 @@ export async function listFindings(args: { pr?: unknown; tier?: unknown }) {
       reviewed_sha: last?.sha,
       head_sha: pr.headSha,
       up_to_date: upToDate,
+      ...(state?.action_version ? { action_version: state.action_version } : {}),
+      ...(state?.pinned !== undefined ? { pinned: state.pinned } : {}),
       check: check ? { status: check.status, conclusion: check.conclusion, title: check.output.title, started_at: check.started_at } : undefined,
     },
-    next: nextStep(status, last?.sha, findings, pending, disputed),
+    ...(update
+      ? {
+          update_available: {
+            current: update.current,
+            latest: update.latest,
+            ...(update.behind ? { behind: update.behind } : {}),
+            ...(update.news?.length ? { news: update.news } : {}),
+            setup_url: "https://mergelight.dev/setup/",
+          },
+        }
+      : {}),
+    next: nextStep(status, last?.sha, findings, pending, disputed, update),
     findings: args.tier ? { [args.tier as Tier]: findings[args.tier as Tier] } : findings,
     handled,
     gone,

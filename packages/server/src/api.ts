@@ -88,6 +88,10 @@ export interface ReviewRow {
   files_changed: number;
   additions: number;
   deletions: number;
+  /** Which Mergelight release ran this review, like "v0.1.30". Null for older Action versions. */
+  action_version: string | null;
+  /** True when the workflow pins Mergelight to a commit SHA, false on a moving tag like @v0, null when unknown. */
+  action_pinned: boolean | null;
 }
 
 /** A finding someone on the team chose not to fix, with their reason. */
@@ -134,6 +138,8 @@ export interface ApiOptions {
   keptOn?: ReadonlySet<number>;
   /** Payments through Paddle, or null when this server sells nothing. */
   paddle?: PaddleConfig | null;
+  /** Latest canary-cleared Mergelight release tag (what @v0 points to), for flagging outdated pinned repos. */
+  latestVersion?: () => Promise<string | null>;
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
@@ -154,7 +160,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 export function parseReview(body: unknown): ReviewRow {
   const bad = (what: string) => new HttpError(400, "bad_request", `The review's ${what} isn't valid.`);
   if (!isRecord(body)) throw bad("body");
-  const { report_id, pr, sha, light, counts, tiers, major, provider, model, verifier, duration_ms, files_changed, additions, deletions } = body;
+  const { report_id, pr, sha, light, counts, tiers, major, provider, model, verifier, duration_ms, files_changed, additions, deletions, action_version, pinned } = body;
   if (typeof report_id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(report_id)) throw bad("report id");
   if (typeof pr !== "number" || !Number.isInteger(pr) || pr < 1 || pr > MAX_INT) throw bad("pull request number");
   if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) throw bad("commit");
@@ -170,12 +176,16 @@ export function parseReview(body: unknown): ReviewRow {
   if (!count(files_changed, MAX_INT)) throw bad("files_changed");
   if (!count(additions, MAX_INT)) throw bad("additions");
   if (!count(deletions, MAX_INT)) throw bad("deletions");
+  if (action_version != null && (typeof action_version !== "string" || !/^v\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(action_version))) throw bad("action_version");
+  if (pinned != null && typeof pinned !== "boolean") throw bad("pinned");
   return {
     report_id, pr, sha, light,
     bugs: counts.bug, risks: counts.risk, hardening: counts.hardening,
     major, tier_post: tiers.post, tier_list: tiers.list, tier_decision: tiers.decision,
     provider, model: model ?? null, verifier: verifier ?? null,
     duration_ms, files_changed, additions, deletions,
+    action_version: action_version ?? null,
+    action_pinned: pinned ?? null,
   };
 }
 
@@ -215,12 +225,12 @@ export function parseUsedMemories(value: unknown): number[] {
   });
 }
 
-export function createApi({ pool, publicUrl, origins = ["https://mergelight.dev"], signInApp, jobsOrgs = new Set(), keptOn = new Set(), paddle = null, fetchImpl = fetch, now = () => Date.now() }: ApiOptions): (request: Request) => Promise<Response> {
+export function createApi({ pool, publicUrl, origins = ["https://mergelight.dev"], signInApp, jobsOrgs = new Set(), keptOn = new Set(), paddle = null, latestVersion, fetchImpl = fetch, now = () => Date.now() }: ApiOptions): (request: Request) => Promise<Response> {
   const audience = audienceOf(publicUrl);
   /** The dashboard's side: signed-in people. Runs and people never share a route or a kind of token. */
   /** What the operator gives for free, next to what an org pays for (plan.ts). */
   const grants: Grants = { dashboard: keptOn, jobs: jobsOrgs };
-  const people = createPeopleApi({ pool, origins, signInApp, grants, paddle, fetchImpl, now });
+  const people = createPeopleApi({ pool, origins, signInApp, grants, paddle, latestVersion, fetchImpl, now });
   /** Paddle's messages about what orgs pay for. Signed by Paddle, so they need no sign-in. */
   const billing = createPaddleWebhook({ pool, config: paddle, now });
   /** The path the server is mounted under, if any. A proxy may strip it or pass it on, so both forms are routed. */
@@ -344,17 +354,21 @@ export function createApi({ pool, publicUrl, origins = ["https://mergelight.dev"
       // Nothing is kept for an org whose dashboard is off.
       if (!coversRepo(await planOf(db, who.orgId, grants), who.isPublic)) return null;
       await db.query(
-        `insert into repos (org_id, id, name, last_review_at) values ($1, $2, $3, now())
-         on conflict (org_id, id) do update set name = excluded.name, last_review_at = now()`,
-        [who.orgId, who.repoId, who.repo],
+        `insert into repos (org_id, id, name, last_review_at, action_version, action_pinned) values ($1, $2, $3, now(), $4, $5)
+         on conflict (org_id, id) do update set
+           name = excluded.name,
+           last_review_at = now(),
+           action_version = coalesce(excluded.action_version, repos.action_version),
+           action_pinned = coalesce(excluded.action_pinned, repos.action_pinned)`,
+        [who.orgId, who.repoId, who.repo, r.action_version, r.action_pinned],
       );
       const inserted = await db.query(
         `insert into reviews (org_id, repo_id, run_id, run_attempt, report_id, pr, sha, light, bugs, risks, hardening, major, tier_post, tier_list, tier_decision,
-                              provider, model, verifier, duration_ms, files_changed, additions, deletions)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+                              provider, model, verifier, duration_ms, files_changed, additions, deletions, action_version, action_pinned)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
          on conflict (org_id, repo_id, run_id, run_attempt, report_id) do nothing`,
         [who.orgId, who.repoId, who.runId, who.runAttempt, r.report_id, r.pr, r.sha, r.light, r.bugs, r.risks, r.hardening, r.major, r.tier_post, r.tier_list, r.tier_decision,
-         r.provider, r.model, r.verifier, r.duration_ms, r.files_changed, r.additions, r.deletions],
+         r.provider, r.model, r.verifier, r.duration_ms, r.files_changed, r.additions, r.deletions, r.action_version, r.action_pinned],
       );
       const fresh = (inserted.rowCount ?? 0) > 0;
       // An owner deleted the org's data at this time: decisions written before it stay deleted.

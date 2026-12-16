@@ -108,7 +108,7 @@ beforeEach(async () => {
 test("migrations apply once, and a second run changes nothing", async () => {
   await migrate(pool);
   const { rows } = await pool.query("select name from schema_migrations");
-  assert.deepEqual(rows.map((r) => r.name).sort(), ["001_base.sql", "002_memories.sql", "003_rules.sql", "004_skills.sql", "005_checks.sql", "006_written_skills.sql", "007_billing.sql", "008_billing_events.sql", "009_data_deleted.sql", "010_public_free.sql", "011_antigravity.sql"]);
+  assert.deepEqual(rows.map((r) => r.name).sort(), ["001_base.sql", "002_memories.sql", "003_rules.sql", "004_skills.sql", "005_checks.sql", "006_written_skills.sql", "007_billing.sql", "008_billing_events.sql", "009_data_deleted.sql", "010_public_free.sql", "011_antigravity.sql", "012_action_version.sql"]);
 });
 
 test("the server's own role can't bypass the row rules, and a superuser is refused", async () => {
@@ -605,9 +605,17 @@ test("a review that isn't plain numbers is refused, and nothing is stored", asyn
 
 test("parseReview keeps only the fields it knows, and a missing model is fine", () => {
   const parsed = parseReview({ ...REVIEW, model: null, verifier: undefined, note: "ignore me", title: "secret code" });
-  assert.deepEqual(Object.keys(parsed).sort(), ["additions", "bugs", "deletions", "duration_ms", "files_changed", "hardening", "light", "major", "model", "pr", "provider", "report_id", "risks", "sha", "tier_decision", "tier_list", "tier_post", "verifier"]);
+  assert.deepEqual(Object.keys(parsed).sort(), ["action_pinned", "action_version", "additions", "bugs", "deletions", "duration_ms", "files_changed", "hardening", "light", "major", "model", "pr", "provider", "report_id", "risks", "sha", "tier_decision", "tier_list", "tier_post", "verifier"]);
   assert.equal(parsed.model, null);
   assert.equal(parsed.verifier, null);
+  assert.equal(parsed.action_version, null);
+  assert.equal(parsed.action_pinned, null);
+  const withVersion = parseReview({ ...REVIEW, action_version: "v0.1.30", pinned: true });
+  assert.equal(withVersion.action_version, "v0.1.30");
+  assert.equal(withVersion.action_pinned, true);
+  assert.throws(() => parseReview({ ...REVIEW, action_version: "0.1.30" }));
+  assert.throws(() => parseReview({ ...REVIEW, action_version: "v0.1.30; drop" }));
+  assert.throws(() => parseReview({ ...REVIEW, pinned: "yes" }));
 });
 
 test("an org that sends too many requests in a minute is slowed down, and other orgs aren't", async () => {
