@@ -133,8 +133,8 @@ export function OutdatedRepos({ overview }: { overview: Overview }) {
     <div role="status" className="mb-6 flex max-w-3xl flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-[12px] bg-human/[0.12] px-4 py-3 text-[13.5px] leading-relaxed text-human-ink">
       <p>
         {one
-          ? `${one.name} is pinned to ${one.action_version}, and ${latest} is out. Update it or switch to @v0 so future releases arrive automatically. Its version refreshes on the next review.`
-          : `${behind.length} repositories are pinned to an older Mergelight version (latest is ${latest}). Update them all at once or switch to @v0 so they stay current. Each repo's version refreshes on its next review.`}
+          ? `${one.name} is pinned to ${one.action_version}, and ${latest} is out. Update it or switch to @v0 so future releases arrive automatically. Its version refreshes on the first review after the update merges.`
+          : `${behind.length} repositories are pinned to an older Mergelight version (latest is ${latest}). Update them all at once or switch to @v0 so they stay current. Each repo's version refreshes on its first review after the update merges.`}
       </p>
       <Button size="sm" variant="outline" nativeButton={false} render={<a href="/setup/" target="_blank" rel="noreferrer" />}>
         {one ? 'Update repo' : 'Update repos'}
