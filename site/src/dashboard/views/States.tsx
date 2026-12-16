@@ -2,8 +2,9 @@
 import type { ReactNode } from 'react';
 import { LoaderCircleIcon, LockIcon } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
-import { ADD_REPOS_URL, SERVER, signInUrl, type Org } from '../api';
+import { ADD_REPOS_URL, SERVER, signInUrl, type Org, type Overview } from '../api';
 import { ViewHeader } from '../AppShell';
+import { outdatedRepos } from '../format';
 import { GlassCard } from '../kit';
 
 function GitHubMark({ className = 'size-4' }: { className?: string }) {
@@ -118,6 +119,26 @@ export function PublicOnly({ org, canPick, onPick }: { org: Org; canPick: boolea
           Pick a plan
         </Button>
       )}
+    </div>
+  );
+}
+
+/** Above every view when one or more pinned repositories are behind @v0's latest release. */
+export function OutdatedRepos({ overview }: { overview: Overview }) {
+  const behind = outdatedRepos(overview);
+  if (!behind.length || !overview.latest_version) return null;
+  const latest = overview.latest_version;
+  const one = behind.length === 1 ? behind[0]! : null;
+  return (
+    <div role="status" className="mb-6 flex max-w-3xl flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-[12px] bg-human/[0.12] px-4 py-3 text-[13.5px] leading-relaxed text-human-ink">
+      <p>
+        {one
+          ? `${one.name} is pinned to ${one.action_version}, and ${latest} is out. Update it or switch to @v0 so future releases arrive automatically. Its version refreshes on the first review after the update merges.`
+          : `${behind.length} repositories are pinned to an older Mergelight version (latest is ${latest}). Update them all at once or switch to @v0 so they stay current. Each repo's version refreshes on its first review after the update merges.`}
+      </p>
+      <Button size="sm" variant="outline" nativeButton={false} render={<a href="/setup/" target="_blank" rel="noreferrer" />}>
+        {one ? 'Update repo' : 'Update repos'}
+      </Button>
     </div>
   );
 }

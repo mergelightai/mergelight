@@ -127,3 +127,72 @@ export async function lookUp(token: string, fetchImpl: typeof fetch = fetch, app
     throw new HttpError(502, "github_error", signal.aborted ? "GitHub took too long to answer." : "GitHub couldn't be reached.");
   }
 }
+
+const ACTION_REPO = "mergelightai/mergelight";
+const RELEASE_TAG = /^v\d{1,5}\.\d{1,5}\.\d{1,5}$/;
+const LATEST_TTL_MS = 10 * 60_000;
+const LATEST_RETRY_MS = 60_000;
+const LATEST_TIMEOUT_MS = 4_000;
+const LATEST_TAG_PAGES = 5;
+
+function compareSemver(a: string, b: string): number {
+  const x = a.slice(1).split(".").map(Number);
+  const y = b.slice(1).split(".").map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+  return 0;
+}
+
+/**
+ * Looks up the newest Mergelight release tag that @v0 points to (canary-cleared) and caches it in memory.
+ * Never throws and never blocks the dashboard if GitHub is slow or rate-limiting.
+ */
+export function createLatestVersionFetcher(fetchImpl: typeof fetch = fetch, now: () => number = () => Date.now()): () => Promise<string | null> {
+  let cached: { value: string | null; until: number } | null = null;
+  let pending: Promise<string | null> | null = null;
+
+  const lookup = async (): Promise<string | null> => {
+    const signal = AbortSignal.timeout(LATEST_TIMEOUT_MS);
+    const headers = { accept: "application/vnd.github+json", "user-agent": "mergelight-server", "x-github-api-version": "2022-11-28" };
+    const res = await fetchImpl(`${API}/repos/${ACTION_REPO}/commits/v0`, { headers, redirect: "error", signal });
+    if (!res.ok) return null;
+    const { sha } = (await res.json()) as { sha?: unknown };
+    if (typeof sha !== "string" || !/^[0-9a-f]{40}$/i.test(sha)) return null;
+    for (let page = 1; page <= LATEST_TAG_PAGES; page++) {
+      const tagsRes = await fetchImpl(`${API}/repos/${ACTION_REPO}/tags?per_page=100&page=${page}`, { headers, redirect: "error", signal });
+      if (!tagsRes.ok) return null;
+      const list = (await tagsRes.json()) as unknown;
+      if (!Array.isArray(list)) return null;
+      const matches = list
+        .filter((t): t is { name: string; commit: { sha: string } } => Boolean(t && typeof t === "object" && typeof (t as { name?: unknown }).name === "string" && RELEASE_TAG.test((t as { name: string }).name) && (t as { commit?: { sha?: unknown } }).commit?.sha === sha))
+        .map((t) => t.name)
+        .sort(compareSemver);
+      if (matches.length) return matches.at(-1)!;
+      if (list.length < 100) return null;
+    }
+    return null;
+  };
+
+  return async () => {
+    const at = now();
+    if (cached && at < cached.until) return cached.value;
+    if (!pending) {
+      pending = lookup()
+        .catch(() => null)
+        .then((fresh) => {
+          const doneAt = now();
+          if (fresh) {
+            cached = { value: fresh, until: doneAt + LATEST_TTL_MS };
+            return fresh;
+          }
+          // Keep a previously known release on transient failures, retrying after a short cooldown.
+          const value = cached?.value ?? null;
+          cached = { value, until: doneAt + LATEST_RETRY_MS };
+          return value;
+        })
+        .finally(() => {
+          pending = null;
+        });
+    }
+    return pending;
+  };
+}

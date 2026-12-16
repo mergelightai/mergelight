@@ -10,7 +10,7 @@ import { parsePatch, place } from "../dist/publish/diff-lines.js";
 import { LATE_ROUND, mergeLight, placeFinding, rankTop, tierOf } from "../dist/review.js";
 import { closedBody, patchTouches, readClosed, reopenedBody, resolvedByPeople, threadAction } from "../dist/publish/closed.js";
 import { checkerMissedLine, clean, failedSummaryBody, heldLoginNotice, loopBreakerLine, isFailedSummary, limitNotice, notReadLine, loginNotice, FINDING_MARKER_RE, inlineBody, isPendingSummary, pendingSummaryBody, SUMMARY_MARKER, summaryBody } from "../dist/publish/markdown.js";
-import { APPROVAL_MARKER, approvalHold, approvalLight, checkHeldTitle, checkLimitTitle as limitTitle, failSummary, startCheck, startSummary, UNREVIEWED, checkConclusion, isYellowCheck, syncApproval, trustedComment, CHECK_FAILED_TITLE, checkLimitTitle, checkLoginTitle, isFailedCheckTitle } from "../dist/publish/publish.js";
+import { APPROVAL_MARKER, approvalHold, approvalLight, checkHeldTitle, checkLimitTitle as limitTitle, checkTitle, failSummary, startCheck, startSummary, UNREVIEWED, checkConclusion, isYellowCheck, syncApproval, trustedComment, CHECK_FAILED_TITLE, checkLimitTitle, checkLoginTitle, isFailedCheckTitle } from "../dist/publish/publish.js";
 import { decodeState, encodeState, nextState } from "../dist/publish/state.js";
 import { buildVerifierPrompt } from "../dist/prompt.js";
 import { assignIds } from "../dist/review.js";
@@ -899,4 +899,16 @@ test("a login held back on purpose isn't called one that didn't work", () => {
   assert.match(notice.body, /Nothing is wrong with the login/);
   assert.equal(checkHeldTitle, "Couldn't review this pull request: the ChatGPT login was held back");
   assert.ok(isFailedCheckTitle(checkHeldTitle), "a later run still knows this check as one that couldn't review");
+});
+
+test("checkTitle adds a subtle update suffix only when a pinned repo is at least two releases behind", () => {
+  const green = { light: "green", findings: [] };
+  assert.equal(checkTitle(green, 0, null), "🟢 Safe to merge: Nothing worth fixing");
+  assert.equal(checkTitle(green, 0, { tag: "v0.1.30", behind: 1 }), "🟢 Safe to merge: Nothing worth fixing");
+  assert.equal(checkTitle(green, 0, { tag: "v0.1.31", behind: 2 }), "🟢 Safe to merge: Nothing worth fixing · v0.1.31 available");
+  const yellow = { light: "yellow", findings: [{ class: "risk", severity: "minor", tier: "decision" }] };
+  const yTitle = checkTitle(yellow, 0, { tag: "v0.1.31", behind: 3 });
+  assert.equal(yTitle, "🟡 Needs a human: 1 for you to decide · v0.1.31 available");
+  assert.ok(isYellowCheck({ conclusion: "neutral", output: { title: yTitle } }));
+  assert.ok(!isFailedCheckTitle(yTitle));
 });

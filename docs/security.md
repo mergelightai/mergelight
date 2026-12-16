@@ -96,9 +96,9 @@ There are two apps so that a leak on Mergelight's server can't change your code 
 
 ### Versions
 
-The setup page and `mergelight setup` pin your workflow to the commit of a release. The Mergelight step can read your AI login, so new Mergelight code runs in your repository only after you merge an update. The review says when a newer release is out. **Update all repos** on the setup page opens that same update pull request in each repository that's behind, from your browser with your own sign-in. Nothing merges by itself.
+The setup page follows `@v0` by default, which moves to a new release only after a real canary review with it passes in our test repository. You can also choose **Pinned commit** during setup (or use `mergelight setup`), which pins your workflow to the exact commit of a release so new Mergelight code runs in your repository only after you merge an update. Pinned repos get update notices on pull requests, in the **Mergelight** check title once two or more releases behind, in your coding agent via MCP, and on the dashboard. **Update all repos** on the setup page opens update pull requests (or switches pinned repos to `@v0`) from your browser with your own sign-in. Nothing merges by itself.
 
-The files in [`examples/`](../examples) use the `@v0` tag instead, which moves to each new release by itself. Then you trust each release as it comes. The Action also pins the actions it uses to a commit, and installs set versions of Codex, Claude Code and Antigravity.
+The files in [`examples/`](../examples) use the `@v0` tag. The Action also pins the actions it uses to a commit, and installs set versions of Codex, Claude Code and Antigravity.
 
 ## Who counts
 
@@ -125,7 +125,7 @@ With `server` set, Mergelight's program talks to it before the AI starts and aft
 
 ### What it stores
 
-- **Numbers for each review:** the repository's name and id, the pull request number, the commit, the result, how many findings of each kind, which AI and model ran, how long it took and the size of the change.
+- **Numbers for each review:** the repository's name and id, the pull request number, the commit, the result, how many findings of each kind, which AI and model ran, which Mergelight version ran and whether it is pinned, how long it took and the size of the change.
 - **Declined findings:** the title, file and lines, the reason, who declined it, when, and in which pull request. This is the only text about your code it holds. A decision nobody needed for 90 days is deleted.
 - **Your team's rules, checks and written skills,** with who set them. For a skill folder picked from your repository, only its path.
 - **A log of changes** that can't be edited: who changed what, and when.

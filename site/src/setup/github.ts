@@ -124,7 +124,7 @@ export interface WorkflowFile {
 }
 
 /** What a pull request from this page is for. */
-export type Change = { kind: 'setup' } | { kind: 'update'; release: Release } | { kind: 'roles'; roles: Roles } | { kind: 'refresh' };
+export type Change = { kind: 'setup' } | { kind: 'update'; release: Release; auto?: boolean } | { kind: 'roles'; roles: Roles } | { kind: 'refresh' };
 
 /**
  * The workflow wasn't there to change, its Mergelight step couldn't be found in it, or it changed since the page read
@@ -220,6 +220,18 @@ const pinnedNote = (note: string) => {
 
 /** Points every use of the Action at this ref, like a tag. A tag isn't a pin, so the note about pinning stays. */
 export const onRef = (content: string, ref: string) => content.replace(new RegExp(ACTION_USE, 'gm'), (_, before: string, step?: string) => `${before}mergelightai/mergelight${step ?? ''}@${ref}`);
+
+/** The note in a pinned workflow saying why it's pinned, swapped back when switching to @v0. */
+const PINNED_NOTE = /^[ \t]*# Pinned to a release[^\n]*\n(?:[ \t]*#[^\n]*\n)*(?=[ \t]*(?:-[ \t]+)?uses:[ \t]*["']?mergelightai\/mergelight(?:\/push-jobs)?@)/gm;
+const notPinnedNote = (note: string) => {
+  const indent = note.match(/^[ \t]*/)![0];
+  return `${indent}# Not pinned, on purpose. @v0 moves to each new release, so fixes reach you without\n${indent}# updating this file. For a fixed commit instead, see the release notes.\n`;
+};
+
+/** Points every use of the Action at @v0 so future canary-tested releases arrive automatically. */
+export function unpinned(content: string): string {
+  return content.replace(PINNED_NOTE, notPinnedNote).replace(new RegExp(ACTION_USE, 'gm'), (_, before: string, step?: string) => `${before}mergelightai/mergelight${step ?? ''}@v0`);
+}
 
 /** Points every use of the Action at this release's commit. The only other change is the note about pinning. */
 export function pinned(content: string, release: Release): string {
@@ -322,7 +334,7 @@ const SETUP_BODY = [
 ].join('\n');
 
 const SETUP_CHANGED = 'Update the Mergelight workflow';
-const updateTitle = (release: Release) => `Update Mergelight to ${release.tag}`;
+const updateTitle = (release: Release, auto = false) => (auto ? 'Switch Mergelight to @v0' : `Update Mergelight to ${release.tag}`);
 /** Scheduled jobs only run from the default branch, so a job added to another branch says so. */
 const refreshNote = (repo: Repo, branch: string) => ` It also adds a small job that keeps a ChatGPT login fresh.${branch === repo.defaultBranch ? '' : ` That job only runs on a schedule from ${repo.defaultBranch}, so merge it there too.`}`;
 /** A job an update adds where it was missing. */
@@ -333,8 +345,10 @@ const COMMENTS_NOTE =
 /** GitHub runs comment and scheduled workflows from the default branch only, so an update into another branch reaches them later. */
 const laterNote = (repo: Repo, branch: string) =>
   branch === repo.defaultBranch ? '' : ` Reviews that a comment starts, and scheduled jobs, use the workflow on ${repo.defaultBranch}, so they get this change once it is there too.`;
-const updateBody = (release: Release, notes: { refresh: string; approve: string; comments: string; later: string }) =>
-  `Moves the workflow to [${release.tag}](https://github.com/mergelightai/mergelight/releases/tag/${release.tag}), pinned to its exact commit. ${notes.comments ? 'Besides the Mergelight version lines, the review workflow changes in one way.' : 'Only the Mergelight version lines change.'}${notes.comments}${notes.refresh}${notes.approve} This pull request reviews itself with the new version.${notes.later}`;
+const updateBody = (release: Release, notes: { refresh: string; approve: string; comments: string; later: string }, auto = false) =>
+  auto
+    ? `Moves the workflow to \`@v0\`, which automatically gets each new Mergelight release once its canary review passes. ${notes.comments ? 'Besides the Mergelight version lines, the review workflow changes in one way.' : 'Only the Mergelight version lines change.'}${notes.comments}${notes.refresh}${notes.approve} This pull request reviews itself with the new version.${notes.later}`
+    : `Moves the workflow to [${release.tag}](https://github.com/mergelightai/mergelight/releases/tag/${release.tag}), pinned to its exact commit. ${notes.comments ? 'Besides the Mergelight version lines, the review workflow changes in one way.' : 'Only the Mergelight version lines change.'}${notes.comments}${notes.refresh}${notes.approve} This pull request reviews itself with the new version.${notes.later}`;
 /** Says nothing about which AI, so it stays true when a second change lands on the same pull request. */
 const ROLES_TITLE = 'Set who reviews and who checks in Mergelight';
 const rolesBody = (refresh: string, roles: Roles) =>
@@ -353,7 +367,7 @@ const refreshBody = (repo: Repo, branch: string) =>
     '',
     'Merge it to keep it.',
   ].join('\n');
-const commitFor = (change: Change) => (change.kind === 'update' ? updateTitle(change.release) : change.kind === 'roles' ? rolesCommit(change.roles) : change.kind === 'refresh' ? REFRESH_TITLE : SETUP_CHANGED);
+const commitFor = (change: Change) => (change.kind === 'update' ? updateTitle(change.release, change.auto) : change.kind === 'roles' ? rolesCommit(change.roles) : change.kind === 'refresh' ? REFRESH_TITLE : SETUP_CHANGED);
 
 const toBase64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 const fromBase64 = (text: string) => new TextDecoder().decode(Uint8Array.from(atob(text.replace(/\s/g, '')), (c) => c.charCodeAt(0)));
@@ -823,6 +837,7 @@ export function realClient(token: string): GitHubClient {
     proposeWorkflows: async (repo, branch, files, change) => {
       const r = `/repos/${repo.fullName}`;
       const update = change.kind === 'update' ? change.release : null;
+      const updateAuto = change.kind === 'update' && Boolean(change.auto);
       /**
        * What each file should hold on this branch, all worked out before anything is written, so a change that can't be
        * made writes nothing at all.
@@ -850,6 +865,16 @@ export function realClient(token: string): GitHubClient {
         return commit;
       };
 
+      /** Describes what the update PR changes compared against a baseline set of files. */
+      const updateNotes = (items: { file: WorkflowFile; current: { sha: string; content: string } | null; content: string }[]) => {
+        const adds = (name: string) => items.some(({ file, current }) => file.name === name && !current);
+        const refresh = adds(REFRESH_FILE) ? refreshNote(repo, branch) : '';
+        const review = items.find(({ file }) => file.name === 'mergelight.yml');
+        // GitHub runs a comment's workflow from the default branch, so on another branch the trigger waits for that.
+        const comments = review?.current && !hasCommentTrigger(review.current.content) && hasCommentTrigger(review.content) ? `${COMMENTS_NOTE}${branch === repo.defaultBranch ? '' : ` GitHub runs that trigger from ${repo.defaultBranch}, so it works once this change is there too.`}` : '';
+        return { refresh, approve: adds(APPROVE_FILE) ? APPROVE_NOTE : '', comments, later: update ? laterNote(repo, branch) : '' };
+      };
+
       // One that's open already gets brought up to date, however old the version it was opened with.
       const open = await openSetupPull(repo, branch);
       if (open) {
@@ -857,6 +882,15 @@ export function realClient(token: string): GitHubClient {
         if (change.kind === 'roles' || change.kind === 'refresh' || (change.kind === 'update' && (open.refreshOnly || open.title === ROLES_TITLE || open.title === REFRESH_TITLE))) throw new OpenPrError({ number: open.number, url: open.html_url, headSha: open.head.sha });
         const planned = await plan(open.head.ref);
         const commit = await write(open.head.ref, commitFor(change), planned);
+        if (update) {
+          const title = updateTitle(update, updateAuto);
+          // Keep an open update PR's title and description truthful when switched between pinned and @v0 (or a newer release).
+          if (open.title !== title && /^Update Mergelight to |^Switch Mergelight to @v0$/.test(open.title)) {
+            const onBase = await Promise.all(planned.map(({ file }) => workflowOn(repo, branch, file.name).catch(() => null)));
+            const notes = updateNotes(planned.map((item, i) => ({ ...item, current: onBase[i] ?? null })));
+            await call('PATCH', `${r}/pulls/${open.number}`, { title, body: updateBody(update, notes, updateAuto) }).catch(() => undefined);
+          }
+        }
         return { number: open.number, url: open.html_url, headSha: commit ?? open.head.sha };
       }
 
@@ -865,19 +899,13 @@ export function realClient(token: string): GitHubClient {
       const base = await get<{ object: { sha: string } }>(`${r}/git/ref/heads/${branch.split('/').map(encodeURIComponent).join('/')}`);
       const planned = await plan(base.object.sha);
       if (planned.every(({ current, content }) => current?.content === content)) return null;
-      const title = update ? updateTitle(update) : change.kind === 'roles' ? ROLES_TITLE : change.kind === 'refresh' ? REFRESH_TITLE : SETUP_TITLE;
+      const title = update ? updateTitle(update, updateAuto) : change.kind === 'roles' ? ROLES_TITLE : change.kind === 'refresh' ? REFRESH_TITLE : SETUP_TITLE;
       const head = `mergelight-setup-${Date.now().toString(36)}`;
       await call('POST', `${r}/git/refs`, { ref: `refs/heads/${head}`, sha: base.object.sha });
       try {
         await write(head, change.kind === 'roles' || change.kind === 'refresh' ? commitFor(change) : title, planned);
-        // A file the branch doesn't have yet is one this pull request adds.
-        const adds = (name: string) => planned.some(({ file, current }) => file.name === name && !current);
-        const refresh = adds(REFRESH_FILE) ? refreshNote(repo, branch) : '';
-        const review = planned.find(({ file }) => file.name === 'mergelight.yml');
-        // GitHub runs a comment's workflow from the default branch, so on another branch the trigger waits for that.
-        const comments = review?.current && !hasCommentTrigger(review.current.content) && hasCommentTrigger(review.content) ? `${COMMENTS_NOTE}${branch === repo.defaultBranch ? '' : ` GitHub runs that trigger from ${repo.defaultBranch}, so it works once this change is there too.`}` : '';
-        const notes = { refresh, approve: adds(APPROVE_FILE) ? APPROVE_NOTE : '', comments, later: update ? laterNote(repo, branch) : '' };
-        const body = update ? updateBody(update, notes) : change.kind === 'roles' ? rolesBody(refresh, change.roles) : change.kind === 'refresh' ? refreshBody(repo, branch) : SETUP_BODY;
+        const notes = updateNotes(planned);
+        const body = update ? updateBody(update, notes, updateAuto) : change.kind === 'roles' ? rolesBody(notes.refresh, change.roles) : change.kind === 'refresh' ? refreshBody(repo, branch) : SETUP_BODY;
         const pull = await call<{ number: number; html_url: string; head: { sha: string } }>('POST', `${r}/pulls`, { title, head, base: branch, body });
         return { number: pull.number, url: pull.html_url, headSha: pull.head.sha };
       } catch (err) {

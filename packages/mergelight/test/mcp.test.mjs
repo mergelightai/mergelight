@@ -688,6 +688,7 @@ test("review status and next step cover the cases an agent has to act on", () =>
   assert.equal(reviewStatus(check("completed", "🟢 Safe to merge: Nothing worth fixing", "success"), true, true), "done");
   const empty = { post: [], list: [], decision: [], hardening: [] };
   assert.equal(nextStep("done", "abc", empty, 0), "Nothing to do here.");
+  assert.match(nextStep("done", "abc", empty, 0, 0, { current: "v0.1.26", latest: "v0.1.29", behind: 3 }), /pinned to v0\.1\.26 \(v0\.1\.29 is out, 3 versions behind\).*mergelight\.dev\/setup/);
   assert.match(nextStep("failed", undefined, empty, 0), /couldn't run/);
   assert.match(nextStep("failed", "abcdef1234", empty, 0), /couldn't run, so these findings are from abcdef1/);
   assert.doesNotMatch(nextStep("done", "abc", { ...empty, hardening: [1] }, 0), /tests/, "nothing to fix means nothing to test");
@@ -972,6 +973,25 @@ test("a fixed finding's comment is folded away as resolved when GitHub won't let
   });
   await withFakeGh(hidden.env, () => publishReview(review([finding({ id: "aaaaaaaaaa", tier: "post" })])));
   assert.ok(!hidden.writes().some((w) => w.graphql === "unfold"));
+});
+
+test("list_findings surfaces update_available from state or from an older summary banner", async () => {
+  const fromState = stateOf([]);
+  fromState.action_version = "v0.1.26";
+  fromState.pinned = true;
+  fromState.update = { current: "v0.1.26", latest: "v0.1.29", behind: 3, news: ["Faster checks"] };
+  const out1 = await call(useScenario({ issueComments: [summaryComment(fromState)] }).env, "list_findings", { pr: PR });
+  assert.equal(out1.review.action_version, "v0.1.26");
+  assert.equal(out1.review.pinned, true);
+  assert.deepEqual(out1.update_available, { current: "v0.1.26", latest: "v0.1.29", behind: 3, news: ["Faster checks"], setup_url: "https://mergelight.dev/setup/" });
+  assert.match(out1.next, /v0\.1\.26.*v0\.1\.29.*3 versions behind/);
+
+  const legacy = stateOf([]);
+  const legacyComment = summaryComment(legacy);
+  legacyComment.body = legacyComment.body.replace("<!-- mergelight:summary -->", "<!-- mergelight:summary -->\n> [!IMPORTANT]\n> **You're missing out: Mergelight v0.1.29 is out, and this repo is on v0.1.25.**");
+  const out2 = await call(useScenario({ issueComments: [legacyComment] }).env, "list_findings", { pr: PR });
+  assert.deepEqual(out2.update_available, { current: "v0.1.25", latest: "v0.1.29", setup_url: "https://mergelight.dev/setup/" });
+  assert.match(out2.next, /pinned to v0\.1\.25 \(v0\.1\.29 is out\)/);
 });
 
 

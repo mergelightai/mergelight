@@ -4,6 +4,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { resetJwksCache } from "../../token-server/dist/token.js";
 import { createApi } from "../dist/api.js";
 import { connectOrg, createPool, deleteOrg, migrate, withOrg } from "../dist/db.js";
+import { createLatestVersionFetcher } from "../dist/github.js";
 import { parseOrigins } from "../dist/people.js";
 import { parsePaddleConfig } from "../dist/billing.js";
 import { createDataServer } from "../dist/server.js";
@@ -1185,4 +1186,47 @@ test("an owner turns on Light for the org's public repositories, for free", asyn
   // A server that sells nothing leaves turning on to whoever runs it.
   api = createApi({ pool, publicUrl: PUBLIC_URL, origins: [SITE], fetchImpl, now: () => clock });
   assert.equal((await call(`/v1/orgs/${ACME.id}/billing/free`, { method: "POST", token: (await signIn(ADA)).token })).status, 503);
+});
+
+test("overview reports each repo's action version, pinned state, and the latest @v0 release", async () => {
+  await connectOrg(pool, ACME.id, ACME.login);
+  assert.equal((await report({ run_id: "9401" }, { action_version: "v0.1.26", pinned: true })).status, 201);
+  // A review from an older Action that omits version/pinned keeps the repo's known version.
+  assert.equal((await report({ run_id: "9402" }, {})).status, 201);
+  api = createApi({ pool, publicUrl: PUBLIC_URL, origins: [SITE], fetchImpl, now: () => clock, latestVersion: async () => "v0.1.30" });
+  const ada = (await signIn(ADA)).token;
+  const page = await (await call(`/v1/orgs/${ACME.id}/overview`, { token: ada })).json();
+  assert.equal(page.latest_version, "v0.1.30");
+  assert.equal(page.repos[0].action_version, "v0.1.26");
+  assert.equal(page.repos[0].action_pinned, true);
+  // Switching the repo to @v0 updates action_pinned from true to false.
+  assert.equal((await report({ run_id: "9403" }, { action_version: "v0.1.30", pinned: false })).status, 201);
+  const after = await (await call(`/v1/orgs/${ACME.id}/overview`, { token: ada })).json();
+  assert.equal(after.repos[0].action_version, "v0.1.30");
+  assert.equal(after.repos[0].action_pinned, false);
+});
+
+test("createLatestVersionFetcher resolves @v0, caches it, and keeps the last known value on failure", async () => {
+  let calls = 0;
+  let fail = false;
+  let t = 1_000_000;
+  const latest = createLatestVersionFetcher(async (url) => {
+    calls++;
+    if (fail) return json(500, {});
+    const u = new URL(url);
+    if (u.pathname === "/repos/mergelightai/mergelight/commits/v0") return json(200, { sha: "a".repeat(40) });
+    if (u.pathname === "/repos/mergelightai/mergelight/tags") return json(200, [{ name: "v0.1.29", commit: { sha: "a".repeat(40) } }, { name: "v0.1.30", commit: { sha: "a".repeat(40) } }, { name: "v0", commit: { sha: "a".repeat(40) } }]);
+    return json(404, {});
+  }, () => t);
+  assert.equal(await latest(), "v0.1.30");
+  assert.equal(calls, 2);
+  // Cached within TTL.
+  t += 60_000;
+  assert.equal(await latest(), "v0.1.30");
+  assert.equal(calls, 2);
+  // Expired + transient failure keeps the last known release.
+  t += 10 * 60_000;
+  fail = true;
+  assert.equal(await latest(), "v0.1.30");
+  assert.equal(calls, 3);
 });

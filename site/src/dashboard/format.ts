@@ -1,4 +1,4 @@
-import type { Light, Review } from './api';
+import type { Light, Overview, OverviewRepo, Review } from './api';
 
 /**
  * The three lights, with the words the pull request uses for them. dot: a plain dot. text: the
@@ -43,3 +43,23 @@ export function findings(r: Review): string {
 }
 
 export const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
+
+const SEMVER = /^v(\d+)\.(\d+)\.(\d+)$/;
+
+/** True when `current` is strictly older than `latest` (both `vX.Y.Z`). */
+export function isOlderVersion(current: string | null | undefined, latest: string | null | undefined): boolean {
+  const a = current?.match(SEMVER);
+  const b = latest?.match(SEMVER);
+  if (!a || !b) return false;
+  for (let i = 1; i <= 3; i++) {
+    const diff = Number(a[i]) - Number(b[i]);
+    if (diff !== 0) return diff < 0;
+  }
+  return false;
+}
+
+/** Pinned repositories whose last reported Mergelight version is behind @v0. */
+export function outdatedRepos(overview: Pick<Overview, 'repos' | 'latest_version'>): OverviewRepo[] {
+  if (!overview.latest_version) return [];
+  return overview.repos.filter((r) => r.action_pinned === true && isOlderVersion(r.action_version, overview.latest_version));
+}

@@ -227,6 +227,25 @@ await scenario(
 );
 
 await scenario(
+  'switches-pinned-repos-to-v0',
+  { a: { file: OLD }, b: { file: OLD } },
+  async ({ page, until, click, of }) => {
+    await until((t) => /Which repo should we review\?/.test(t), 'shows the list');
+    await click('Update all repos');
+    await until((t) => /Update two repos to v0\.2\.0/.test(t), 'finds both behind repos');
+    await page.evaluate(() => [...document.querySelectorAll('label')].find((l) => l.textContent.includes('Automatic (@v0)'))?.click());
+    await until((t) => /Switch two repos to @v0/.test(t), 'switches mode to @v0');
+    await click('Switch two repos to @v0');
+    await until((t) => /Two PRs are open/.test(t), 'opens both @v0 PRs', 30000);
+    for (const r of ['a', 'b']) {
+      const pull = of(r).find((w) => w.m === 'POST' && w.p === '/pulls');
+      const review = of(r).find((w) => w.m === 'PUT' && w.p.endsWith('/mergelight.yml'));
+      expect(pull?.body.title === 'Switch Mergelight to @v0' && fileIn(review).includes('uses: mergelightai/mergelight@v0\n'), `${r} switches to @v0`);
+    }
+  },
+);
+
+await scenario(
   'stops-checking-once-githubs-limit-is-used-up',
   {
     api: { file: OLD, delayMs: 80 },

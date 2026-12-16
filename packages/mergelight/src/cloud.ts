@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { PriorFinding, TeamCheck, TeamMemory, TeamRule } from "./prompt.js";
 import { isSkillPath, isSkillText, withoutHidden, type WrittenSkill } from "./skills.js";
 import type { Review } from "./types.js";
+import { isMovingTagRef, isPinnedRef, versionTag } from "./update.js";
 
 /**
  * The Mergelight server, for teams that use the dashboard. Off unless MERGELIGHT_SERVER is set.
@@ -49,14 +50,24 @@ export interface ReviewNumbers {
   files_changed: number;
   additions: number;
   deletions: number;
+  /** Which Mergelight release ran this review, like "v0.1.30". */
+  action_version: string | null;
+  /** True when the workflow pins Mergelight to a commit SHA, false on a moving tag like @v0, null when unknown. */
+  pinned: boolean | null;
 }
 
 /** The server checks a model's name against the same alphabet. */
 const MODEL_NAME = /^[\w.:/@[\]-]{1,100}$/;
+const VERSION_TAG = /^v\d{1,5}\.\d{1,5}\.\d{1,5}$/;
 
-export function reviewNumbers(review: Review): ReviewNumbers {
+export function reviewNumbers(review: Review, env: Record<string, string | undefined> = process.env): ReviewNumbers {
   const n = (keep: (f: Review["findings"][number]) => boolean) => review.findings.filter(keep).length;
   const model = review.provider.model;
+  const version = versionTag();
+  const ref = env.MERGELIGHT_ACTION_REF?.trim();
+  // A pull request that changes the Mergelight workflow runs its own unmerged version; leave version/pinned
+  // null so the dashboard keeps reporting the base branch's version until the PR merges and a later review runs.
+  const fromPrWorkflow = Boolean(review.workflow_changed);
   return {
     pr: review.pr.number,
     sha: review.pr.head_sha,
@@ -73,6 +84,8 @@ export function reviewNumbers(review: Review): ReviewNumbers {
     files_changed: review.stats.files_changed,
     additions: review.stats.additions,
     deletions: review.stats.deletions,
+    action_version: fromPrWorkflow ? null : VERSION_TAG.test(version) ? version : null,
+    pinned: fromPrWorkflow ? null : isPinnedRef(ref) ? true : isMovingTagRef(ref) ? false : null,
   };
 }
 
@@ -416,7 +429,7 @@ export async function reportReview(review: Review, deps: CloudDeps = {}, decline
   try {
     // One id for this report, the same on both tries, so the server keeps it once.
     const used = (review.used_memories ?? []).filter((id) => /^M\d{1,12}$/.test(id)).slice(0, 200);
-    const body = JSON.stringify({ ...reviewNumbers(review), report_id: randomUUID(), ...(declines.length ? { declines } : {}), ...(used.length ? { used_memories: used } : {}) });
+    const body = JSON.stringify({ ...reviewNumbers(review, d.env), report_id: randomUUID(), ...(declines.length ? { declines } : {}), ...(used.length ? { used_memories: used } : {}) });
     let res = await call(d, server, "/v1/reviews", { method: "POST", body });
     if (res.status === 400 && declines.length) {
       // The server refused something in the report. If it was a decision, the numbers still count: send

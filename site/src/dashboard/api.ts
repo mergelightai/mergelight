@@ -48,10 +48,21 @@ export interface Review {
   risks: number;
   hardening: number;
   major: number;
-  provider: 'codex' | 'claude';
+  provider: 'codex' | 'claude' | 'antigravity';
   model: string | null;
   duration_ms: number;
+  action_version?: string | null;
+  action_pinned?: boolean | null;
   created_at: string;
+}
+
+export interface OverviewRepo {
+  id: number;
+  name: string;
+  last_review_at: string | null;
+  reviews: number;
+  action_version?: string | null;
+  action_pinned?: boolean | null;
 }
 
 export interface Overview {
@@ -60,7 +71,9 @@ export interface Overview {
   can_delete?: boolean;
   /** The org's plan ended or is paused: reviews don't use or store anything, and nothing new can be added. */
   plan_ended?: boolean;
-  repos: { id: number; name: string; last_review_at: string | null; reviews: number }[];
+  /** Latest canary-cleared Mergelight release tag (@v0), when known. */
+  latest_version?: string | null;
+  repos: OverviewRepo[];
   reviews: Review[];
 }
 

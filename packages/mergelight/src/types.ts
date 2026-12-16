@@ -136,6 +136,8 @@ export interface Review {
   team_checks?: TeamCheckResult[];
   /** Actions a changed workflow uses whose code the reviewers couldn't see. */
   not_read?: { uses: string; why: "program" | "unreadable" }[];
+  /** True when the pull request itself changes a workflow that runs Mergelight, so its version isn't the base branch's yet. */
+  workflow_changed?: boolean;
   /** What the team's jobs did on this pull request just before the review, when any ran. */
   jobs?: JobsReport;
   /**

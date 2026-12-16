@@ -850,6 +850,7 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
       ...(input.memories?.length ? { used_memories: usedMemories(input.memories, verified.rejected, found) } : {}),
       ...(team_checks?.length ? { team_checks } : {}),
       ...(unread.length ? { not_read: unread } : {}),
+      ...(input.mergelightAction ? { workflow_changed: true } : {}),
       stats: {
         duration_ms: Date.now() - started,
         diff_chars: input.diff.length,

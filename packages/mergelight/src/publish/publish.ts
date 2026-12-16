@@ -11,7 +11,7 @@ import { askWriteAccess, MAX_NOTE, readMarks, trustedComment, writeAccess, type 
 import { withoutHidden } from "../skills.js";
 import { decodeState, nextState, stateBlock, type ReviewState, type StateDecision, type StateFinding } from "./state.js";
 import { teamComments, type TeamAnswer } from "../answer.js";
-import { newerVersion } from "../update.js";
+import { isPinnedRef, newerVersion, versionTag, type UpdateNotice } from "../update.js";
 
 export { trustedComment } from "./handled.js";
 export type { ReviewThread } from "./closed.js";
@@ -25,6 +25,19 @@ export const CHECK_NAME = "Mergelight";
  * is action_required, which doesn't pass until someone approves (see approveCheck), and red fails
  * until the code changes.
  */
+/** Minimum missed releases before a pinned repo also gets a subtle update hint in the check title. */
+export const CHECK_UPDATE_MIN_BEHIND = 2;
+
+/**
+ * The check run's title line. When a pinned repo falls meaningfully behind @v0, adds a compact suffix
+ * so developers watching CI status or PR lists still notice without turning the check yellow or red.
+ */
+export function checkTitle(review: Pick<Review, "light" | "findings" | "needs_human">, handledCount: number, update?: Pick<UpdateNotice, "tag" | "behind"> | null): string {
+  const light = LIGHT[review.light];
+  const base = `${light.dot} ${light.label}: ${headline(review, handledCount)}`;
+  return update && update.behind >= CHECK_UPDATE_MIN_BEHIND ? `${base} · ${update.tag} available` : base;
+}
+
 export function checkConclusion(light: Light, yellowBlocks = false): "success" | "neutral" | "action_required" | "failure" {
   if (light === "green") return "success";
   if (light === "red") return yellowBlocks ? "failure" : "neutral";
@@ -473,14 +486,19 @@ export async function publishReview(
   // A round with no failed reviewer read all of the pull request: in full, or as a follow-up, which only
   // ever builds on a whole round.
   const partial = (review.trace?.failed_hunters?.length ?? 0) > 0;
+  const update = await newerVersion(api);
+  const actionRef = process.env.MERGELIGHT_ACTION_REF;
   const state = nextState(prev, review.findings, review.pr.head_sha, review.light, urls, Number.isFinite(started.getTime()) ? started : new Date(), opts.remember ?? prev?.remember, opts.decided, {
     base: review.pr.base_sha,
     partial,
     whole: !partial,
+    actionVersion: versionTag(),
+    ...(actionRef ? { pinned: isPinnedRef(actionRef) } : {}),
+    update: update ? { current: update.current, latest: update.tag, behind: update.behind, ...(update.news.length ? { news: update.news.slice(0, 4) } : {}) } : null,
   });
   // This round's decisions count as handled in the summary it writes, as they will for later rounds.
   withStateDecisions(marks, opts.decided);
-  const summaryInput = { review, state, urls, marks, handled, update: await newerVersion(api) };
+  const summaryInput = { review, state, urls, marks, handled, update };
   const commentBody = summaryBody(summaryInput);
   let summaryUrl: string | null = summary?.html_url ?? null;
   if (summary) {
@@ -490,14 +508,13 @@ export async function publishReview(
     summaryUrl = created?.html_url ?? null;
   }
 
-  const light = LIGHT[review.light];
   const check = {
     status: "completed",
     conclusion: checkConclusion(review.light, opts.yellowBlocks),
     completed_at: new Date().toISOString(),
     ...(summaryUrl ? { details_url: summaryUrl } : {}),
     output: {
-      title: `${light.dot} ${light.label}: ${headline(review, handled.size)}`,
+      title: checkTitle(review, handled.size, update),
       summary: summaryBody(summaryInput, false).replace(SUMMARY_MARKER, "").slice(0, 65_000),
     },
   };

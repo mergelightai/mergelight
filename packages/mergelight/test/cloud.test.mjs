@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { audienceFor, cloudConnected, declinesOf, endpoint, fetchContext, readMemories, readRules, reportReview, reviewNumbers, serverUrl } from "../dist/cloud.js";
+import { versionTag } from "../dist/update.js";
 import { agentEnv } from "../dist/providers/codex.js";
 
 const env = {
@@ -38,7 +39,7 @@ const review = {
 };
 
 test("the numbers hold no text from the review: no title, summary, finding or file path", () => {
-  const numbers = reviewNumbers(review);
+  const numbers = reviewNumbers(review, {});
   assert.deepEqual(numbers, {
     pr: 42,
     sha: "a".repeat(40),
@@ -53,7 +54,15 @@ test("the numbers hold no text from the review: no title, summary, finding or fi
     files_changed: 7,
     additions: 120,
     deletions: 14,
+    action_version: versionTag(),
+    pinned: null,
   });
+  assert.equal(reviewNumbers(review, { MERGELIGHT_ACTION_REF: "a".repeat(40) }).pinned, true);
+  assert.equal(reviewNumbers(review, { MERGELIGHT_ACTION_REF: "v0" }).pinned, false);
+  assert.equal(reviewNumbers(review, { MERGELIGHT_ACTION_REF: "v0.1.26" }).pinned, null);
+  const prWorkflow = reviewNumbers({ ...review, workflow_changed: true }, { MERGELIGHT_ACTION_REF: "v0" });
+  assert.equal(prWorkflow.action_version, null);
+  assert.equal(prWorkflow.pinned, null);
   assert.doesNotMatch(JSON.stringify(numbers), /Secret|src\//);
 });
 

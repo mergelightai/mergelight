@@ -205,7 +205,7 @@ function plural(n: number, word: string): string {
 }
 
 /** One line on what the review found, for the summary and the check title. */
-export function headline(r: Review, handled = 0): string {
+export function headline(r: Pick<Review, "findings" | "needs_human">, handled = 0): string {
   const toFix = r.findings.filter((f) => f.tier === "post" || f.tier === "list");
   const bugs = toFix.filter((f) => f.class === "bug" && f.severity !== "minor").length;
   const minor = toFix.filter((f) => f.class === "bug" && f.severity === "minor").length;

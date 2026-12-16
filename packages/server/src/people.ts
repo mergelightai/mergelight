@@ -88,6 +88,8 @@ export interface PeopleOptions {
   grants?: Grants;
   /** Payments through Paddle, or null when this server sells nothing. */
   paddle?: PaddleConfig | null;
+  /** Latest canary-cleared Mergelight release tag (what @v0 points to), for flagging outdated pinned repos. */
+  latestVersion?: () => Promise<string | null>;
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
@@ -114,7 +116,7 @@ const bearer = (request: Request): string => {
 /** Sessions are kept under a hash, so the list in memory holds nothing that could be used as a token. */
 const keyOf = (token: string) => createHash("sha256").update(token).digest("hex");
 
-export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP, grants = NO_GRANTS, paddle = null, fetchImpl = fetch, now = () => Date.now() }: PeopleOptions) {
+export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP, grants = NO_GRANTS, paddle = null, latestVersion, fetchImpl = fetch, now = () => Date.now() }: PeopleOptions) {
   const sessions = new Map<string, Session>();
   const persons = new Map<number, PersonState>();
   /** GitHub tokens that signed in a moment ago, by hash, with when each may sign in again. */
@@ -221,29 +223,32 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
     if (!reach) throw new HttpError(404, "not_found", "No such org.");
     const repoIds = [...reach.repos.keys()];
 
-    const found = await withOrg(pool, orgId, async (db) => {
-      const plan = await planOf(db, orgId, grants);
-      if (!plan.connected) return null;
-      // The database limits the rows to this org. The list of repositories limits them to what GitHub shows this person.
-      const repos = await db.query(
-        `select r.id, r.name, r.last_review_at, count(v.id)::int as reviews
-           from repos r left join reviews v on v.org_id = r.org_id and v.repo_id = r.id
-          where r.id = any($1::bigint[])
-          group by r.id, r.name, r.last_review_at
-          order by r.last_review_at desc nulls last`,
-        [repoIds],
-      );
-      const reviews = await db.query(
-        `select v.repo_id, r.name as repo, v.pr, v.sha, v.light, v.bugs, v.risks, v.hardening, v.major,
-                v.provider, v.model, v.duration_ms, v.created_at
-           from reviews v join repos r on r.org_id = v.org_id and r.id = v.repo_id
-          where v.repo_id = any($1::bigint[])
-          order by v.created_at desc
-          limit ${RECENT_REVIEWS}`,
-        [repoIds],
-      );
-      return { repos: repos.rows, reviews: reviews.rows, ended: plan.ended };
-    });
+    const [found, latest] = await Promise.all([
+      withOrg(pool, orgId, async (db) => {
+        const plan = await planOf(db, orgId, grants);
+        if (!plan.connected) return null;
+        // The database limits the rows to this org. The list of repositories limits them to what GitHub shows this person.
+        const repos = await db.query(
+          `select r.id, r.name, r.last_review_at, r.action_version, r.action_pinned, count(v.id)::int as reviews
+             from repos r left join reviews v on v.org_id = r.org_id and v.repo_id = r.id
+            where r.id = any($1::bigint[])
+            group by r.id, r.name, r.last_review_at, r.action_version, r.action_pinned
+            order by r.last_review_at desc nulls last`,
+          [repoIds],
+        );
+        const reviews = await db.query(
+          `select v.repo_id, r.name as repo, v.pr, v.sha, v.light, v.bugs, v.risks, v.hardening, v.major,
+                  v.provider, v.model, v.duration_ms, v.action_version, v.action_pinned, v.created_at
+             from reviews v join repos r on r.org_id = v.org_id and r.id = v.repo_id
+            where v.repo_id = any($1::bigint[])
+            order by v.created_at desc
+            limit ${RECENT_REVIEWS}`,
+          [repoIds],
+        );
+        return { repos: repos.rows, reviews: reviews.rows, ended: plan.ended };
+      }),
+      latestVersion ? latestVersion().catch(() => null) : Promise.resolve(null),
+    ]);
     if (!found) throw new HttpError(404, "not_connected", "This org hasn't turned the Mergelight dashboard on.");
     return {
       status: 200,
@@ -253,7 +258,8 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
         can_delete: reach.admin,
         // The plan ended or is paused: reviews don't use or store anything, and nothing new can be added. What is kept still shows.
         plan_ended: found.ended,
-        repos: found.repos.map((r) => ({ id: Number(r.id), name: r.name, last_review_at: r.last_review_at, reviews: r.reviews })),
+        ...(latest ? { latest_version: latest } : {}),
+        repos: found.repos.map((r) => ({ id: Number(r.id), name: r.name, last_review_at: r.last_review_at, reviews: r.reviews, ...(r.action_version ? { action_version: r.action_version } : {}), ...(r.action_pinned != null ? { action_pinned: r.action_pinned } : {}) })),
         reviews: found.reviews.map((v) => ({ ...v, repo_id: Number(v.repo_id) })),
       },
     };

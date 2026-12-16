@@ -24,7 +24,7 @@ const expect = (ok, what) => { console.log(`  ${ok ? 'ok ' : 'FAIL'} ${what}`); 
 // ONLY=name,name runs just those, to try one while changing it.
 const only = process.env.ONLY?.split(',');
 
-async function run(name, { login = false, apiKey = false, claude = false, orgSecrets = [], refuse = null, onBase = null, prFile = null, prTitle = 'Add Mergelight code review', prFiles = ['.github/workflows/mergelight.yml'], prRefresh = null, baseRefresh = null, noRelease = false, reviewDone = false, manyOpen = 0, headFails = 0, checkTitle = null, scope = 'new', button = 'Add to api', baseApprove = null } = {}, check = () => {}) {
+async function run(name, { login = false, apiKey = false, claude = false, orgSecrets = [], refuse = null, onBase = null, prFile = null, prTitle = 'Add Mergelight code review', prFiles = ['.github/workflows/mergelight.yml'], prRefresh = null, baseRefresh = null, noRelease = false, reviewDone = false, manyOpen = 0, headFails = 0, checkTitle = null, scope = 'new', pick = null, button = 'Add to api', baseApprove = null } = {}, check = () => {}) {
   if (only && !only.includes(name)) return {};
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 860, deviceScaleFactor: 2 });
@@ -62,6 +62,7 @@ async function run(name, { login = false, apiKey = false, claude = false, orgSec
         if (m === 'POST' && p === '/git/refs') return json(req, { ref: body.ref }, 201);
         if (m === 'PUT' && p.startsWith('/contents/')) return json(req, { content: {}, commit: { sha: 'newsha' } }, 201);
         if (m === 'POST' && p === '/pulls') return json(req, { number: 7, html_url: 'https://github.com/acme/api/pull/7', head: { sha: 'headsha' } }, 201);
+        if (m === 'PATCH' && p.startsWith('/pulls/')) return json(req, { number: 5, html_url: 'https://github.com/acme/api/pull/5', ...body }, 200);
         if (m === 'DELETE') return req.respond({ status: 204, headers: cors });
         return json(req, {}, 404);
       }
@@ -151,6 +152,10 @@ async function run(name, { login = false, apiKey = false, claude = false, orgSec
     await click('label', 'Every PR');
     await wait(400);
   }
+  if (pick) {
+    await click('label', pick);
+    await wait(400);
+  }
   const before = await text2();
   await page.screenshot({ path: `${out}flow-${name}-1-add.png` }).catch(() => {});
   if (button) {
@@ -178,12 +183,11 @@ async function run(name, { login = false, apiKey = false, claude = false, orgSec
 
 const pinnedUse = `mergelightai/mergelight@${RELEASE.sha} # ${RELEASE.tag}`;
 await run('new-repo', {}, ({ writes, file, refresh, pull, after, approve }) => {
-  expect(refresh?.includes(`uses: ${pinnedUse}\n`), 'the refresh job comes along, pinned too');
-  expect(file?.includes(`uses: ${pinnedUse}\n`), 'the file is pinned to the release @v0 is on, not a newer one whose canary hasn\'t passed');
-  expect(!/Not pinned/.test(file ?? '') && !/Not pinned/.test(refresh ?? ''), 'neither says it is not pinned');
-  expect(/# Pinned to a release/.test(file ?? '') && /# Pinned to a release/.test(refresh ?? ''), 'both say why they are pinned');
+  expect(refresh?.includes('uses: mergelightai/mergelight@v0\n'), 'the refresh job follows @v0 by default');
+  expect(file?.includes('uses: mergelightai/mergelight@v0\n'), 'new repos follow @v0 by default for canary-tested automatic updates');
+  expect(/# Not pinned, on purpose/.test(file ?? '') && /# Not pinned, on purpose/.test(refresh ?? ''), 'both say why they follow @v0');
   expect(writes.map((w) => w.m).join() === 'POST,PUT,PUT,POST', 'branch, two files, pull request');
-  expect(approve?.includes(`uses: ${pinnedUse}\n`) && /# Pinned to a release/.test(approve) && !/Not pinned/.test(approve), 'and the approval job, pinned the same way');
+  expect(approve?.includes('uses: mergelightai/mergelight@v0\n') && /# Not pinned, on purpose/.test(approve), 'and the approval job follows @v0 too');
   expect(/turns a "needs a human" check green/.test(pull?.body.body), 'the PR says what the approval job does');
   expect(pull?.body.title === 'Add Mergelight code review', 'titled as an add');
   expect(/Connect your AI/.test(after), 'moves on to connecting');
@@ -192,6 +196,14 @@ await run('new-repo', {}, ({ writes, file, refresh, pull, after, approve }) => {
   // A comment that mentions @mergelight-ai reviews the pull request again. Skipping branches is about pull requests only.
   expect(/\n  issue_comment:\n    types: \[created\]\n/.test(file ?? ''), 'a comment that mentions Mergelight reviews the pull request again');
   expect(/github\.repository &&\n      !contains\(fromJSON\('\["main"\]'\), github\.head_ref\)\)\n/.test(file ?? ''), "the branches it skips go into the pull request part of the condition, not the comment's");
+});
+await run('new-repo-pinned', { pick: 'Pinned commit' }, ({ writes, file, refresh, approve }) => {
+  expect(refresh?.includes(`uses: ${pinnedUse}\n`), 'the refresh job comes along, pinned too');
+  expect(file?.includes(`uses: ${pinnedUse}\n`), 'choosing Pinned commit pins to the release @v0 is on, not a newer one whose canary hasn\'t passed');
+  expect(!/Not pinned/.test(file ?? '') && !/Not pinned/.test(refresh ?? ''), 'neither says it is not pinned');
+  expect(/# Pinned to a release/.test(file ?? '') && /# Pinned to a release/.test(refresh ?? ''), 'both say why they are pinned');
+  expect(writes.map((w) => w.m).join() === 'POST,PUT,PUT,POST', 'branch, two files, pull request');
+  expect(approve?.includes(`uses: ${pinnedUse}\n`) && /# Pinned to a release/.test(approve) && !/Not pinned/.test(approve), 'and the approval job, pinned the same way');
 });
 const withLogin = await run('has-login', { login: true }, ({ after, file }) => {
   expect(file?.includes('          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}\n          provider: codex\n'), 'names ChatGPT as the reviewer, so a second login later changes nothing');
@@ -259,11 +271,11 @@ await run('update-waits-for-a-renamed-refresh-pr', { onBase: customized(`${OLD_S
   expect(writes.length === 0, 'a PR that changes only the refresh job is told apart by its files, whatever its title');
   expect(/PR #5 changes your Mergelight workflow already\. Merge or close it first, then update\./.test(after), 'and says to merge or close it first');
 });
-await run('setup-keeps-the-prs-refresh-job', { baseRefresh: customized('v0'), prFile: customized('v0'), prRefresh: ourRefresh('v0') }, ({ puts }) => {
+await run('setup-keeps-the-prs-refresh-job', { baseRefresh: customized(`${OLD_SHA} # v0.1.0`), prFile: customized(`${OLD_SHA} # v0.1.0`), prRefresh: ourRefresh(`${OLD_SHA} # v0.1.0`) }, ({ puts }) => {
   const job = puts.find((w) => w.p.endsWith('/mergelight-refresh.yml'));
   const content = job && Buffer.from(job.body.content, 'base64').toString();
   expect(job?.body.branch === 'mergelight-setup-old', 'updates the open PR');
-  expect(content === ourRefresh(`${RELEASE.sha} # ${RELEASE.tag}`), "keeps that PR's own refresh job, and moves only its version");
+  expect(content === ourRefresh('v0'), "keeps that PR's own refresh job, and moves only its version");
 });
 await run('finish-ignores-a-refresh-pr', { prFile: customized('v0'), prFiles: ['.github/workflows/mergelight-refresh.yml'], refuse: '/contents/.github/workflows/mergelight.yml' }, async ({ page, text2 }) => {
   // Adding the file fails, so they add it by hand. The open PR only has the refresh job, which installs no review.
@@ -453,6 +465,22 @@ await run('already-current', { onBase: customized(`${RELEASE.sha} # ${RELEASE.ta
   expect(/Pinned to v0\.2\.0, so you choose when to update/.test(before), 'says it is pinned');
   expect(writes.length === 0, 'writes nothing');
   expect(/Mergelight is on/.test(after), 'and it really is on');
+});
+await run('pinned-behind-switch-to-v0', { onBase: customized(`${OLD_SHA} # v0.1.0`), login: true, pick: 'Automatic (@v0)', button: 'Switch to @v0' }, ({ file, pull, approve, after }) => {
+  expect(file?.includes('uses: mergelightai/mergelight@v0\n') && !file?.includes(OLD_SHA), 'switches the workflow to @v0');
+  expect(approve?.includes('uses: mergelightai/mergelight@v0\n'), 'and adds the approval job on @v0');
+  expect(pull?.body.title === 'Switch Mergelight to @v0', 'titled as a switch to @v0');
+  expect(/It moves the workflow to @v0/.test(after), 'the timeline says it moves to @v0');
+});
+await run('pinned-current-switch-to-v0', { onBase: customized(`${RELEASE.sha} # ${RELEASE.tag}`), login: true, button: 'Switch to @v0' }, ({ file, pull, after }) => {
+  expect(file?.includes('uses: mergelightai/mergelight@v0\n') && !file?.includes(RELEASE.sha), 'an up-to-date pinned repo can switch straight to @v0');
+  expect(pull?.body.title === 'Switch Mergelight to @v0', 'titled as a switch to @v0');
+  expect(/It moves the workflow to @v0/.test(after) && /follows @v0/.test(after) && !/use the new version/.test(after), 'the timeline says it follows @v0 rather than claiming a newer version');
+});
+await run('open-update-pr-switches-to-v0', { onBase: customized(`${OLD_SHA} # v0.1.0`), prFile: customized(`${RELEASE.sha} # ${RELEASE.tag}`), prTitle: 'Update Mergelight to v0.2.0', login: true, pick: 'Automatic (@v0)', button: 'Switch to @v0' }, ({ file, writes }) => {
+  expect(file?.includes('uses: mergelightai/mergelight@v0\n'), 'updates the open update PR to @v0');
+  const patch = writes.find((w) => w.m === 'PATCH' && w.p === '/pulls/5');
+  expect(patch?.body.title === 'Switch Mergelight to @v0' && /Moves the workflow to `@v0`/.test(patch?.body.body ?? ''), 'updates the open PR title and body to match @v0');
 });
 await run('cant-read-release', { noRelease: true }, ({ writes, file }) => {
   expect(writes.map((w) => w.m).join() === 'POST,PUT,PUT,POST', "a new repo doesn't need the release");
