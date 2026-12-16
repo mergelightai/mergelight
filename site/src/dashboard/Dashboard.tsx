@@ -82,9 +82,11 @@ export default function Dashboard() {
     return orgs.find((o) => o.id === orgId) ?? orgs.find((o) => o.connected) ?? orgs[0] ?? null;
   }, [session, orgId]);
 
+  const aiLoadSeq = useRef(0);
   const load = useCallback(() => {
     if (!session || !org) return () => undefined;
     let gone = false;
+    aiLoadSeq.current += 1;
     setView({ kind: 'loading' });
     // The reviews are the page. If only the list of decisions fails, they still show.
     const decisions = loadDecisions(session, org.id).catch((err) => {
@@ -155,11 +157,14 @@ export default function Dashboard() {
   const refreshAiSettings = async (): Promise<boolean> => {
     if (!session || !org) return false;
     const targetOrg = org.id;
+    const seq = ++aiLoadSeq.current;
     try {
       const aiSettings = await loadAiSettings(session, targetOrg);
+      if (aiLoadSeq.current !== seq) return true;
       setView((v) => (v.kind === 'ready' && v.overview.org.id === targetOrg ? { ...v, aiSettings, aiStale: false } : v));
       return true;
     } catch (err) {
+      if (aiLoadSeq.current !== seq) return false;
       if (err instanceof SignedOut) {
         if (mayRenew()) window.location.assign(signInUrl());
         else setSession(null);
@@ -249,7 +254,7 @@ export default function Dashboard() {
       }}
       loadedAt={ready ? ready.at : null}
       onRefresh={() => {
-        setResume(null);
+        if (resume !== 'settings#ai-repo') setResume(null);
         reload();
       }}
       onSignOut={() => {
@@ -365,9 +370,11 @@ export default function Dashboard() {
           }}
           onRetryAiSettings={refreshAiSettings}
           onRemoveAiOverride={async (repoId) => {
-            await signedIn(() => removeAiOverride(session, org.id, repoId));
+            const targetOrg = org.id;
+            await signedIn(() => removeAiOverride(session, targetOrg, repoId));
+            aiLoadSeq.current += 1;
             setView((v) =>
-              v.kind === 'ready' && v.aiSettings
+              v.kind === 'ready' && v.overview.org.id === targetOrg && v.aiSettings
                 ? { ...v, aiSettings: { ...v.aiSettings, overrides: v.aiSettings.overrides.filter((o) => o.repo_id !== repoId) } }
                 : v,
             );
