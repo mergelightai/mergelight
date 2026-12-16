@@ -131,7 +131,7 @@ const PRO_PRICE = PADDLE.prices.pro;
 let failures = 0;
 const expect = (ok, what) => { console.log(`  ${ok ? 'ok ' : 'FAIL'} ${what}`); if (!ok) failures++; };
 
-async function open(name, { signedOutAfter = Infinity, serverDown = false, forgetFails = false, signedOutOnAdd = false, signedOutOnWrite = false, signedOutOnAiSave = false, noOrgs = false, skillsFail = false, aiRefreshFailsOnce = false, aiInitialFailsOnce = false, keptOn = false, billing = null } = {}) {
+async function open(name, { signedOutAfter = Infinity, serverDown = false, forgetFails = false, signedOutOnAdd = false, signedOutOnWrite = false, signedOutOnAiSave = false, noOrgs = false, skillsFail = false, aiRefreshFailsOnce = false, aiInitialFails = 0, aiFailAfterRenew = 0, keptOn = false, billing = null } = {}) {
   /** For the tests that sell plans: each org's billing page, the orgs that paid since, and the plan changes asked for. */
   const plans = { billing: billing ?? {}, paid: new Set(), free: new Set(), changes: [], portals: 0 };
   /** Orgs the page asked the server to delete everything of, with what was typed. A deleted one is off from then on. */
@@ -158,7 +158,8 @@ async function open(name, { signedOutAfter = Infinity, serverDown = false, forge
   const aiSaves = [];
   const aiRemovals = [];
   let aiRefreshFailed = false;
-  let aiInitialFailed = false;
+  let aiInitialFailCount = 0;
+  let aiRenewFailCount = 0;
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 2 });
   const errors = [];
@@ -339,8 +340,12 @@ async function open(name, { signedOutAfter = Infinity, serverDown = false, forge
         state.overrides = state.overrides.filter((o) => o.repo_id !== repoId);
         return req.respond({ status: 204, headers: cors });
       }
-      if (ai && m === 'GET' && aiInitialFailsOnce && !aiInitialFailed) {
-        aiInitialFailed = true;
+      if (ai && m === 'GET' && aiInitialFailCount < aiInitialFails) {
+        aiInitialFailCount++;
+        return json(req, { error: 'server_error' }, 500);
+      }
+      if (ai && m === 'GET' && addSignedOut && aiRenewFailCount < aiFailAfterRenew) {
+        aiRenewFailCount++;
         return json(req, { error: 'server_error' }, 500);
       }
       if (ai && m === 'GET' && aiRefreshFailsOnce && aiSaves.length > 0 && !aiRefreshFailed) {
@@ -451,7 +456,7 @@ async function open(name, { signedOutAfter = Infinity, serverDown = false, forge
     return { href, state };
   };
   console.log(`\n== ${name}`);
-  return { page, plans, calls, deletes, exchanges, renewals, forgotten, added, removed, skillsAdded, skillsRemoved, written, writtenRemoved, checksAdded, checksRemoved, aiSaves, aiRemovals, errors, text, click, toggleMenu, menu, view, options, choose, dialog, signIn, comeBackFromGitHub, shot: (file) => page.screenshot({ path: `${out}${file}.png`, fullPage: true }).catch(() => {}) };
+  return { page, plans, calls, deletes, exchanges, renewals, forgotten, added, removed, skillsAdded, skillsRemoved, written, writtenRemoved, checksAdded, checksRemoved, aiState, aiSaves, aiRemovals, errors, text, click, toggleMenu, menu, view, options, choose, dialog, signIn, comeBackFromGitHub, shot: (file) => page.screenshot({ path: `${out}${file}.png`, fullPage: true }).catch(() => {}) };
 }
 const done = async (t) => {
   if (t.errors.length) { console.log('  page errors', t.errors.slice(0, 3)); failures++; }
@@ -1152,8 +1157,8 @@ const done = async (t) => {
 }
 
 {
-  // Saving a repository override after session expiry renews sign-in and restores the dialog and draft.
-  const t = await open('review-ai-session-ran-out', { signedOutOnAiSave: true });
+  // Saving a repository override after session expiry renews sign-in and keeps recovery alive across failed loads.
+  const t = await open('review-ai-session-ran-out', { signedOutOnAiSave: true, aiFailAfterRenew: 2 });
   await t.signIn();
   await wait(400);
   await t.view('Settings');
@@ -1168,8 +1173,14 @@ const done = async (t) => {
   await t.click('[role=dialog] button', 'Save override');
   await wait(1600);
   expect(t.renewals.length === 1 && t.aiSaves.length === 0, 'expired session on AI save renews sign-in without saving');
+  expect(/Your review AI settings couldn't load/.test(await t.text()), 'failed load after sign-in shows LoadError instead of dropping recovery');
+  await t.click('main button', 'Try again');
+  await wait(500);
+  expect(/Still could not load review AI settings/.test(await t.text()), 'a second failed AI settings load shows explicit retry failure feedback');
+  await t.click('main button', 'Try again');
+  await wait(600);
   const restoredModel = await t.page.evaluate(() => document.querySelector('[role=dialog] [aria-label="Reviewer model"]')?.value);
-  expect(restoredModel === 'sonnet', `after re-sign-in, the override dialog re-opens with the draft intact (${restoredModel})`);
+  expect(restoredModel === 'sonnet', `after retry succeeds, the override dialog still re-opens with the draft intact (${restoredModel})`);
   await t.click('[role=dialog] button', 'Save override');
   await wait(600);
   expect(t.aiSaves.length === 1 && t.aiSaves[0].repo_id === 501 && t.aiSaves[0].provider === 'claude' && t.aiSaves[0].model === 'sonnet', 'one more click saves the restored override');
@@ -1177,8 +1188,41 @@ const done = async (t) => {
 }
 
 {
+  // An old org draft must not silently overwrite newer org settings saved by another owner.
+  const t = await open('review-ai-stale-draft');
+  await t.signIn();
+  await wait(400);
+  await t.view('Settings');
+  await wait(300);
+  await t.page.click('[aria-label="Reasoning effort"]');
+  await wait(300);
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('High'))?.click());
+  await wait(250);
+  // Another owner updates org AI settings to Codex (gpt-5.4) while this owner holds an unsaved effort draft.
+  t.aiState['1001'].org = { provider: 'codex', model: 'gpt-5.4', verify_with: 'claude', verify_model: null, effort: null, by: 'bob', updated_at: new Date().toISOString() };
+  await t.page.reload({ waitUntil: 'networkidle2' });
+  await wait(600);
+  const conflictText = await t.text();
+  expect(/Organization AI settings changed since you started this draft/.test(conflictText) && /Reviews with Codex \(gpt-5\.4\)/.test(conflictText), 'warns when an older org draft conflicts with newer saved settings');
+  const saveDisabled = await t.page.evaluate(() => [...document.querySelectorAll('main button')].find((b) => b.textContent.trim() === 'Save')?.disabled);
+  expect(saveDisabled === true, 'Save is disabled until the owner reconciles the conflicting draft');
+  await t.click('main button', 'Load latest settings');
+  await wait(300);
+  expect(!/changed since you started this draft/.test(await t.text()), 'Load latest settings clears the stale draft conflict');
+  // Inheriting org Codex (gpt-5.4) in a repo override and picking Codex to check shows the inherited model hint.
+  await t.click('main button', 'Add override');
+  await wait(400);
+  await t.page.click('[role=dialog] [aria-label="Who checks findings"]');
+  await wait(300);
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Codex'))?.click());
+  await wait(250);
+  expect(/Leave blank to reuse the inherited org reviewer model\./.test(await t.dialog()), 'checker model hint accounts for inherited org reviewer model');
+  await done(t);
+}
+
+{
   // A failed refresh after save warns the user instead of silently displaying stale settings, and Retry recovers.
-  const t = await open('review-ai-refresh-retry', { aiInitialFailsOnce: true, aiRefreshFailsOnce: true });
+  const t = await open('review-ai-refresh-retry', { aiInitialFails: 1, aiRefreshFailsOnce: true });
   await t.signIn();
   await wait(400);
   await t.view('Settings');

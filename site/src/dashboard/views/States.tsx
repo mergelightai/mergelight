@@ -157,13 +157,18 @@ export function PlanEnded({ org, canPick, onPick }: { org: Org; canPick: boolean
   );
 }
 
-export function LoadError({ onRetry, what }: { onRetry: () => void; what?: string }) {
+export function LoadError({ onRetry, what, busy = false, note }: { onRetry: () => void; what?: string; busy?: boolean; note?: string | null }) {
   return (
     <GlassCard className="max-w-2xl">
       <h2 className="text-[16px] font-medium text-ink">{what ? `Your ${what} couldn't load` : "The dashboard couldn't load"}</h2>
       <p className="mt-2 text-[14px] text-ink-3">{what ? 'The Mergelight server answered with an error for this list. The other views work, and your reviews are not affected.' : "The Mergelight server didn't answer. Your reviews are not affected."}</p>
-      <Button className="mt-5" onClick={onRetry}>
-        Try again
+      {note && (
+        <p role="alert" className="mt-3 text-[13px] text-blocked-ink">
+          {note}
+        </p>
+      )}
+      <Button className="mt-5" onClick={onRetry} disabled={busy}>
+        {busy ? 'Retrying…' : 'Try again'}
       </Button>
     </GlassCard>
   );

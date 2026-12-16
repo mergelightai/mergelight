@@ -144,6 +144,7 @@ export default function Dashboard() {
   useEffect(() => {
     const onHash = () => {
       const id = window.location.hash.slice(1) as ViewId;
+      setResume(null);
       setTab(ALL_VIEWS.includes(id) ? id : 'reviews');
     };
     window.addEventListener('hashchange', onHash);
@@ -168,7 +169,7 @@ export default function Dashboard() {
         reload();
         return false;
       }
-      setView((v) => (v.kind === 'ready' && v.overview.org.id === targetOrg ? { ...v, aiStale: true } : v));
+      setView((v) => (v.kind === 'ready' && v.overview.org.id === targetOrg ? { ...v, aiStale: v.aiSettings ? true : v.aiStale } : v));
       return false;
     }
   };
@@ -200,8 +201,10 @@ export default function Dashboard() {
     // Runs once each time the data is ready.
   }, [view.kind]);
   // The form has opened by now. Clear the mark, so a refresh or a new view doesn't open it again.
+  // Keep settings#ai-repo until AiSettingsCard actually mounts and consumes it, so a failed initial load can still reopen the draft after retry.
+  const clearResume = useCallback(() => setResume(null), []);
   useEffect(() => {
-    if (resume) setResume(null);
+    if (resume && resume !== 'settings#ai-repo') setResume(null);
   }, [resume]);
 
   if (signingIn) {
@@ -355,6 +358,7 @@ export default function Dashboard() {
           aiStale={ready.aiStale}
           planEnded={ready.overview.plan_ended === true}
           resume={resume}
+          onResumeHandled={clearResume}
           onSaveAiSettings={async (input) => {
             await signedIn(() => saveAiSettings(session, org.id, input));
             return refreshAiSettings();

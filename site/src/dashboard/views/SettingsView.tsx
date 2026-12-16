@@ -23,6 +23,7 @@ export function SettingsView({
   aiStale,
   planEnded,
   resume,
+  onResumeHandled,
   onSaveAiSettings,
   onRemoveAiOverride,
   onRetryAiSettings,
@@ -39,6 +40,7 @@ export function SettingsView({
   aiStale: boolean;
   planEnded: boolean;
   resume: string | null;
+  onResumeHandled: () => void;
   onSaveAiSettings: (input: AiSettingsInput) => Promise<boolean>;
   onRemoveAiOverride: (repoId: number) => Promise<void>;
   onRetryAiSettings: () => Promise<boolean>;
@@ -49,6 +51,8 @@ export function SettingsView({
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const [retryingAi, setRetryingAi] = useState(false);
+  const [retryAiFailed, setRetryAiFailed] = useState(false);
   // GitHub's names don't care about case, and the server doesn't either.
   const matches = typed.trim().toLowerCase() === org.login.toLowerCase();
   return (
@@ -56,9 +60,33 @@ export function SettingsView({
       <ViewHeader title="Settings" />
       <div className="grid max-w-2xl gap-6">
         {aiSettings ? (
-          <AiSettingsCard org={org} settings={aiSettings} planEnded={planEnded} stale={aiStale} resume={resume} onRetryRefresh={onRetryAiSettings} onSave={onSaveAiSettings} onRemoveOverride={onRemoveAiOverride} />
+          <AiSettingsCard
+            org={org}
+            settings={aiSettings}
+            planEnded={planEnded}
+            stale={aiStale}
+            resume={resume}
+            onResumeHandled={onResumeHandled}
+            onRetryRefresh={onRetryAiSettings}
+            onSave={onSaveAiSettings}
+            onRemoveOverride={onRemoveAiOverride}
+          />
         ) : (
-          <LoadError onRetry={() => void onRetryAiSettings()} what="review AI settings" />
+          <LoadError
+            what="review AI settings"
+            busy={retryingAi}
+            note={retryAiFailed ? 'Still could not load review AI settings. Try again in a moment.' : null}
+            onRetry={() => {
+              if (retryingAi) return;
+              setRetryingAi(true);
+              setRetryAiFailed(false);
+              void onRetryAiSettings()
+                .then((ok) => {
+                  if (!ok) setRetryAiFailed(true);
+                })
+                .finally(() => setRetryingAi(false));
+            }}
+          />
         )}
         {billing && (billing.paddle || billing.subscription) && <BillingCard session={session} billing={billing} signedIn={signedIn} onChanged={onBillingChanged} />}
         <GlassCard label="Delete all data" icon={<TrashIcon className="size-4" />}>

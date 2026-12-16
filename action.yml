@@ -209,7 +209,9 @@ runs:
         DASHBOARD_EFFORT: ${{ steps.dashboard_ai.outputs.effort }}
         HAS_CLAUDE: ${{ (inputs.claude-code-oauth-token != '' || inputs.anthropic-api-key != '') && '1' || '' }}
         HAS_CODEX: ${{ (inputs.codex-auth-json != '' || inputs.openai-api-key != '') && '1' || '' }}
+        HAS_CODEX_CHATGPT: ${{ inputs.codex-auth-json != '' && '1' || '' }}
         HAS_ANTIGRAVITY: ${{ (inputs.antigravity-auth-json != '' || inputs.gemini-api-key != '') && '1' || '' }}
+        JOBS_RESULT: ${{ inputs.jobs-result }}
         HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         VISIBILITY: ${{ github.event.repository.visibility }}
         SECRET_NAME: ${{ inputs.auth-secret-name }}
@@ -330,7 +332,7 @@ runs:
           if [ "$checker" = "$workflow_checker" ]; then
             effective_verify_model="$WANTED_VERIFY_MODEL"
           else
-            echo "::notice::Ignoring workflow verify-model \"$WANTED_VERIFY_MODEL\" (for $workflow_checker) because dashboard settings selected $checker to check."
+            echo "::notice::Ignoring workflow verify-model \"$WANTED_VERIFY_MODEL\" (for $workflow_checker) because $checker was selected to check instead."
           fi
         fi
         if [ -z "$effective_verify_model" ] && [ -n "${DASHBOARD_VERIFY_MODEL:-}" ] && [ "$checker" = "${DASHBOARD_CHECKER:-}" ]; then
@@ -378,6 +380,11 @@ runs:
         if [ -n "$checker_has" ] || [ -n "$connect_check" ]; then checker_used="$checker"; fi
         uses_codex=0
         if [ "$provider" = codex ] || [ "$checker_used" = codex ]; then uses_codex=1; fi
+        # After Jobs, keep Codex login and refresh active when Jobs would use a ChatGPT login, even if
+        # dashboard settings moved both review roles to other AIs: Jobs leaves refreshing to the review.
+        if [ "$RUN" = review ] && [ -n "${JOBS_RESULT:-}" ] && [ "$workflow_provider" = codex ] && [ -n "${HAS_CODEX_CHATGPT:-}" ]; then
+          uses_codex=1
+        fi
         uses_claude=0
         if [ "$provider" = claude ] || [ "$checker_used" = claude ]; then uses_claude=1; fi
         uses_antigravity=0
@@ -441,10 +448,15 @@ runs:
       shell: bash
       run: |
         npm install -g "@openai/codex@${{ inputs.codex-version }}" --no-audit --no-fund --loglevel=error && exit 0
-        # Codex only checking: the reviewer checks instead, and the review goes on.
+        # Codex only checking or refreshing Jobs' login: the review goes on.
         if [ "$MERGELIGHT_PROVIDER" != codex ]; then
-          echo "::warning::Couldn't install Codex, so $MERGELIGHT_PROVIDER checks this review."
-          { echo "MERGELIGHT_USES_CODEX=0"; echo "MERGELIGHT_CHECKER_NOT_INSTALLED=1"; [ "${MERGELIGHT_CONNECT_CHECK:-}" != codex ] || echo "MERGELIGHT_CONNECT_CHECK="; } >> "$GITHUB_ENV"
+          if [ "${MERGELIGHT_VERIFY:-codex}" = codex ]; then
+            echo "::warning::Couldn't install Codex, so $MERGELIGHT_PROVIDER checks this review."
+            { echo "MERGELIGHT_USES_CODEX=0"; echo "MERGELIGHT_CHECKER_NOT_INSTALLED=1"; [ "${MERGELIGHT_CONNECT_CHECK:-}" != codex ] || echo "MERGELIGHT_CONNECT_CHECK="; } >> "$GITHUB_ENV"
+          else
+            echo "::warning::Couldn't install Codex to refresh the ChatGPT login for Jobs. This review goes on."
+            echo "MERGELIGHT_USES_CODEX=0" >> "$GITHUB_ENV"
+          fi
           exit 0
         fi
         exit 1
@@ -695,7 +707,7 @@ runs:
       run: |
         # A ChatGPT login this run couldn't refresh has only its last stretch left: the review needs it more
         # than the checker's sign-in, which can wait 15 minutes.
-        if [ "${MERGELIGHT_LOGIN_SHORT:-0}" = 1 ]; then
+        if [ "${MERGELIGHT_PROVIDER:-}" = codex ] && [ "${MERGELIGHT_LOGIN_SHORT:-0}" = 1 ]; then
           echo "::warning::The reviewer's ChatGPT login couldn't be refreshed and has too little time left to wait for a sign-in, so the reviewer checks this time."
           exit 0
         fi
@@ -930,10 +942,14 @@ runs:
         TOKEN_SERVER: ${{ inputs.token-server }}
       run: |
         bash "$GITHUB_ACTION_PATH/packages/mergelight/scripts/save-login.sh" && exit 0
-        # Codex only checked: a login that can't be saved now doesn't fail a review that went fine. The next
-        # run reads the secret as it was, and asks again if it stopped working.
+        # Codex only checked or refreshed Jobs' login: a login that can't be saved now doesn't fail a review
+        # that went fine. The next run reads the secret as it was, and asks again if it stopped working.
         if [ "${MERGELIGHT_PROVIDER:-codex}" != codex ]; then
-          echo "::warning::The checker's refreshed ChatGPT login couldn't be saved. The review is done; the next run tries again."
+          if [ "${MERGELIGHT_VERIFY:-codex}" = codex ]; then
+            echo "::warning::The checker's refreshed ChatGPT login couldn't be saved. The review is done; the next run tries again."
+          else
+            echo "::warning::The refreshed ChatGPT login for Jobs couldn't be saved. The review is done; the next run tries again."
+          fi
           exit 0
         fi
         exit 1

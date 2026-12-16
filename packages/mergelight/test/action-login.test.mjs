@@ -128,7 +128,7 @@ test("the refresh and its save come before the review", () => {
   assert.doesNotMatch(action, /Reply with the single word OK/, "the job no longer spends plan quota on a model call");
 });
 
-function choose({ wanted = "", checker = "", model = "", verifyModel = "", effort = "", dashProvider = "", dashChecker = "", dashModel = "", dashVerifyModel = "", dashEffort = "", claude = "", codex = "", antigravity = "", run = "", event = "pull_request", headRepo = "acme/widgets", actor = "someone", visibility = "private", permission = null }) {
+function choose({ wanted = "", checker = "", model = "", verifyModel = "", effort = "", dashProvider = "", dashChecker = "", dashModel = "", dashVerifyModel = "", dashEffort = "", claude = "", codex = "", codexChatgpt = "", antigravity = "", jobsResult = "", run = "", event = "pull_request", headRepo = "acme/widgets", actor = "someone", visibility = "private", permission = null }) {
   const dir = mkdtempSync(join(tmpdir(), "mergelight-choose-"));
   const envFile = join(dir, "env");
   writeFileSync(envFile, "");
@@ -140,7 +140,7 @@ function choose({ wanted = "", checker = "", model = "", verifyModel = "", effor
   chmodSync(join(bin, "gh"), 0o755);
   const r = spawnSync("bash", ["-c", stepScript("Choose who reviews and who checks")], {
     encoding: "utf8",
-    env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_ENV: envFile, WANTED: wanted, WANTED_CHECKER: checker, WANTED_MODEL: model, WANTED_VERIFY_MODEL: verifyModel, WANTED_EFFORT: effort, DASHBOARD_PROVIDER: dashProvider, DASHBOARD_CHECKER: dashChecker, DASHBOARD_MODEL: dashModel, DASHBOARD_VERIFY_MODEL: dashVerifyModel, DASHBOARD_EFFORT: dashEffort, HAS_CLAUDE: claude, HAS_CODEX: codex, HAS_ANTIGRAVITY: antigravity, RUN: run, GITHUB_EVENT_NAME: event, GITHUB_REPOSITORY: "acme/widgets", GITHUB_ACTOR: actor, HEAD_REPO: headRepo, VISIBILITY: visibility, COMMENT_BY: event === "issue_comment" ? "reader" : "" },
+    env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_ENV: envFile, WANTED: wanted, WANTED_CHECKER: checker, WANTED_MODEL: model, WANTED_VERIFY_MODEL: verifyModel, WANTED_EFFORT: effort, DASHBOARD_PROVIDER: dashProvider, DASHBOARD_CHECKER: dashChecker, DASHBOARD_MODEL: dashModel, DASHBOARD_VERIFY_MODEL: dashVerifyModel, DASHBOARD_EFFORT: dashEffort, HAS_CLAUDE: claude, HAS_CODEX: codex, HAS_CODEX_CHATGPT: codexChatgpt, HAS_ANTIGRAVITY: antigravity, JOBS_RESULT: jobsResult, RUN: run, GITHUB_EVENT_NAME: event, GITHUB_REPOSITORY: "acme/widgets", GITHUB_ACTOR: actor, HEAD_REPO: headRepo, VISIBILITY: visibility, COMMENT_BY: event === "issue_comment" ? "reader" : "" },
   });
   const env = Object.fromEntries(readFileSync(envFile, "utf8").trim().split("\n").filter(Boolean).map((l) => l.split("=")));
   return { code: r.status, out: r.stdout, env };
@@ -606,7 +606,7 @@ test("dashboard AI settings steer who reviews, who checks, models and effort, wh
   assert.equal(implicitChecker.env.MERGELIGHT_VERIFY, "codex");
   assert.equal(implicitChecker.env.MERGELIGHT_VERIFY_MODEL, "gpt-5.4");
   assert.equal(implicitChecker.env.MERGELIGHT_VERIFY_MODEL_PROVIDER, "codex");
-  assert.match(implicitChecker.out, /Ignoring workflow verify-model "sonnet" \(for claude\) because dashboard settings selected codex/);
+  assert.match(implicitChecker.out, /Ignoring workflow verify-model "sonnet" \(for claude\) because codex was selected to check instead/);
   const implicitCheckerNoDashModel = choose({ verifyModel: "sonnet", dashChecker: "codex", claude: "1", codex: "1" });
   assert.equal(implicitCheckerNoDashModel.env.MERGELIGHT_VERIFY_MODEL, "");
   // When dashboard picks the same provider the workflow already auto-selected, the workflow model still wins.
@@ -626,4 +626,16 @@ test("dashboard AI settings steer who reviews, who checks, models and effort, wh
   // Jobs runs skip the dashboard Review AI lookup so picking Antigravity for reviews never disables Jobs.
   const readAi = action.slice(action.indexOf("- name: Read dashboard AI settings\n"), action.indexOf("- name: Choose who reviews and who checks\n"));
   assert.match(readAi, /inputs\.run != 'jobs'/);
+
+  // A review following Codex Jobs keeps Codex login and refresh active even if the dashboard moves both review roles away.
+  const afterJobs = choose({ dashProvider: "claude", dashChecker: "claude", claude: "1", codex: "1", codexChatgpt: "1", jobsResult: "/tmp/mergelight-jobs.json" });
+  assert.equal(afterJobs.env.MERGELIGHT_PROVIDER, "claude");
+  assert.equal(afterJobs.env.MERGELIGHT_VERIFY, "claude");
+  assert.equal(afterJobs.env.MERGELIGHT_USES_CODEX, "1");
+  // Without a ChatGPT login (API key only), without Jobs, or when workflow Jobs use Claude, Codex isn't set up.
+  assert.equal(choose({ dashProvider: "claude", dashChecker: "claude", claude: "1", codex: "1", jobsResult: "/tmp/mergelight-jobs.json" }).env.MERGELIGHT_USES_CODEX, "0");
+  assert.equal(choose({ dashProvider: "claude", dashChecker: "claude", claude: "1", codex: "1", codexChatgpt: "1" }).env.MERGELIGHT_USES_CODEX, "0");
+  assert.equal(choose({ wanted: "claude", dashProvider: "claude", dashChecker: "claude", claude: "1", codex: "1", codexChatgpt: "1", jobsResult: "/tmp/mergelight-jobs.json" }).env.MERGELIGHT_USES_CODEX, "0");
+  // An untrusted issue_comment still blocks Codex install and refresh even when Jobs is configured.
+  assert.equal(choose({ dashProvider: "claude", dashChecker: "claude", claude: "1", codex: "1", codexChatgpt: "1", jobsResult: "/tmp/mergelight-jobs.json", event: "issue_comment", permission: "read" }).env.MERGELIGHT_USES_CODEX, "0");
 });
