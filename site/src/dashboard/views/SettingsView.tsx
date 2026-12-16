@@ -11,8 +11,11 @@ import { ago, isOlderVersion, plural } from '../format';
 import { Code, Facts, GlassCard, ReadOnly, Tag, TextInput } from '../kit';
 import { LoadError } from './States';
 
+const DEFAULT_CLOUD_SERVER = 'https://cloud.mergelight.dev';
+
 function ConnectedReposCard({ org, overview, aiSettings, publicOnly }: { org: Org; overview: Overview; aiSettings: AiSettings | null; publicOnly: boolean }) {
   const host = SERVER.replace(/^https?:\/\//, '');
+  const hostedDefault = SERVER.replace(/\/+$/, '') === DEFAULT_CLOUD_SERVER;
   const repos = useMemo(() => {
     const byId = new Map<
       number,
@@ -54,7 +57,16 @@ function ConnectedReposCard({ org, overview, aiSettings, publicOnly }: { org: Or
   return (
     <GlassCard label="Connected repositories" icon={<GitBranchIcon className="size-4" />}>
       <p className="text-[14px] leading-relaxed text-ink-3">
-        Repositories where the Mergelight AI app is installed for {org.login}. Workflows on <Code>@v0</Code> report to <Code>{host}</Code> automatically.
+        Repositories where the Mergelight AI app is installed for {org.login}.{' '}
+        {hostedDefault ? (
+          <>
+            Workflows on <Code>@v0</Code> report to <Code>{host}</Code> automatically.
+          </>
+        ) : (
+          <>
+            Set <Code>{`server: ${SERVER}`}</Code> in each workflow to report to <Code>{host}</Code>.
+          </>
+        )}
       </p>
       {repos.length > 0 ? (
         <ul className="mt-4 divide-y divide-white/[0.06] rounded-[10px] bg-shell hairline">
@@ -159,7 +171,9 @@ export function SettingsView({
   onBillingChanged: () => void;
 }) {
   const pays = billing?.subscription?.working === true;
+  const dbGranted = billing?.db_granted === true;
   const host = SERVER.replace(/^https?:\/\//, '');
+  const hostedDefault = SERVER.replace(/\/+$/, '') === DEFAULT_CLOUD_SERVER;
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -210,10 +224,22 @@ export function SettingsView({
             </p>
             {pays ? (
               <p className="mt-3 text-[14px] leading-relaxed text-ink-3">What {org.login} pays for stays on file, so the plan keeps running: the dashboard stays on, empty, and the next reviews are stored again. To stop paying, cancel the plan under Billing.</p>
+            ) : dbGranted ? (
+              <p className="mt-3 text-[14px] leading-relaxed text-ink-3">
+                {org.login} has an active operator grant, so the dashboard stays on, empty, and future reviews will be stored again. To stop storing reviews, ask the server operator to remove the grant or set <Code>server: off</Code> in your workflows.
+              </p>
+            ) : billing?.free ? (
+              <p className="mt-3 text-[14px] leading-relaxed text-ink-3">
+                If {org.login} is covered by an active operator grant or server config, the dashboard stays on (or deletion is refused) until the operator removes it. Otherwise the dashboard turns off and nothing more is stored.
+              </p>
+            ) : billing === null ? (
+              <p className="mt-3 text-[14px] leading-relaxed text-ink-3">
+                If {org.login} has no active subscription or operator grant, the dashboard turns off and nothing more is stored. If a subscription or operator grant is active, the dashboard stays on, empty, and future reviews are stored again.
+              </p>
             ) : (
               <p className="mt-3 text-[14px] leading-relaxed text-ink-3">
                 The dashboard then turns off for {org.login}. Reviews keep working as before, and nothing more is stored.
-                {billing?.subscription ? " The record of the old plan stays on file: the plan, the number of developers and the payment company's ids, never a card." : ''}
+                {billing.subscription ? " The record of the old plan stays on file: the plan, the number of developers and the payment company's ids, never a card." : ''}
               </p>
             )}
             {canDelete ? (
@@ -259,9 +285,15 @@ export function SettingsView({
             <>
               Each repository still needs the selected AI&apos;s login saved as a GitHub Actions secret (<Code>CODEX_AUTH_JSON</Code>, <Code>CLAUDE_CODE_OAUTH_TOKEN</Code>, <Code>ANTIGRAVITY_AUTH_JSON</Code>, or an API key).
             </>,
-            <>
-              Workflows on <Code>@v0</Code> connect to <Code>{host}</Code> automatically when <Code>id-token: write</Code> is present. Set <Code>server: off</Code> in a workflow to opt out.
-            </>,
+            hostedDefault ? (
+              <>
+                Workflows on <Code>@v0</Code> connect to <Code>{host}</Code> automatically when <Code>id-token: write</Code> is present. Set <Code>server: off</Code> in a workflow to opt out.
+              </>
+            ) : (
+              <>
+                Set <Code>{`server: ${SERVER}`}</Code> in each workflow with <Code>id-token: write</Code> to connect to this server.
+              </>
+            ),
             <>
               Mergelight never stores your source code. Only review counts, settings, rules, skills, checks, and team decisions live on the server.
             </>,

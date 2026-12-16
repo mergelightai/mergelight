@@ -25,6 +25,8 @@ export interface Billing {
   jobs: boolean;
   /** On without paying: whoever runs the server gave it. */
   free: boolean;
+  /** True when an active DB operator grant (operator_grants) covers this org. */
+  db_granted?: boolean;
   subscription: { plan: PlanName; seats: number; status: string; working: boolean; current_period_end: string | null } | null;
   /** Null when the server sells nothing. */
   paddle: { env: 'sandbox' | 'live'; client_token: string; prices: Record<PlanName, string> } | null;
@@ -347,11 +349,11 @@ export function BillingCard({ session, billing, signedIn, onChanged }: { session
         </div>
       )}
       <p className="text-[14px] leading-relaxed text-ink-3">{state}</p>
-      {/* An org the operator gives everything already has nothing to buy. */}
+      {/* An org the operator gives everything already has nothing to buy (still keep the portal button if it had an older subscription). */}
       {billing.can_manage && billing.paddle && (sub || (billing.checkout && !(billing.free && billing.jobs))) && (
         <div className="mt-5 grid gap-5">
-          {billing.free && !sub?.working && billing.checkout && <p className="text-[13.5px] text-ink-3">Pro adds Jobs. Buying a plan keeps the dashboard as it is.</p>}
-          {!sub?.working && billing.checkout && <PlanPicker session={session} billing={billing} signedIn={signedIn} onOn={onChanged} />}
+          {billing.free && !billing.jobs && !sub?.working && billing.checkout && <p className="text-[13.5px] text-ink-3">Pro adds Jobs. Buying a plan keeps the dashboard as it is.</p>}
+          {!sub?.working && billing.checkout && !(billing.free && billing.jobs) && <PlanPicker session={session} billing={billing} signedIn={signedIn} onOn={onChanged} />}
           <div className="flex flex-wrap gap-2">
             {sub?.working && <ChangePlan session={session} billing={billing} signedIn={signedIn} onChanged={onChanged} />}
             {sub && <PortalButton session={session} orgId={org.id} signedIn={signedIn} />}

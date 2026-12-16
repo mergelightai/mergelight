@@ -34,7 +34,7 @@ export interface Session {
   expires_at: string | null;
   user: { id: number; login: string };
   orgs: Org[];
-  /** True when the signed-in GitHub login is listed in the server's ADMIN_LOGINS. */
+  /** True when the signed-in GitHub user ID is listed in the server's ADMIN_IDS. */
   is_admin?: boolean;
 }
 
@@ -206,7 +206,7 @@ export interface AiSettingsInput {
 
 export interface AdminOrg {
   id: number;
-  login: string;
+  login: string | null;
   connected: boolean;
   public_only: boolean;
   connected_at: string | null;

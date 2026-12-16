@@ -258,6 +258,8 @@ export interface CloudContext {
   jobs?: boolean;
   /** True when the org has rules on the server but its plan ended or is paused, so none were sent. */
   planEnded?: boolean;
+  /** True when the default hosted server was skipped because the workflow lacks "id-token: write". */
+  noOidcToken?: boolean;
 }
 
 const NOTHING: CloudContext = { connected: false, memories: [], rules: [], skills: [], checks: [], writtenSkills: [] };
@@ -387,7 +389,7 @@ export async function fetchContext(deps: CloudDeps = {}): Promise<CloudContext> 
   // rather than marking failed (which would post a rulesUnread warning on the PR summary).
   if ((!d.env.ACTIONS_ID_TOKEN_REQUEST_URL || !d.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) && audienceFor(server) === DEFAULT_SERVER) {
     d.log('The workflow has no "id-token: write" permission, so the Mergelight dashboard is skipped for this review.');
-    return NOTHING;
+    return { ...NOTHING, noOidcToken: true };
   }
   try {
     const res = await call(d, server, "/v1/context", { method: "GET" });

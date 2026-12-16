@@ -156,8 +156,8 @@ export interface ApiOptions {
   keptOn?: ReadonlySet<number>;
   /** CONNECT_ORGS entries with logins, shown in the operator Admin view. */
   envConnectOrgs?: readonly { id: number; login: string }[];
-  /** GitHub logins (lowercase) allowed to access operator admin routes (ADMIN_LOGINS). */
-  adminLogins?: ReadonlySet<string>;
+  /** Permanent numeric GitHub user IDs allowed to access operator admin routes (ADMIN_IDS). */
+  adminIds?: ReadonlySet<number>;
   /** Payments through Paddle, or null when this server sells nothing. */
   paddle?: PaddleConfig | null;
   /** Latest canary-cleared Mergelight release tag (what @v0 points to), for flagging outdated pinned repos. */
@@ -247,7 +247,7 @@ export function parseUsedMemories(value: unknown): number[] {
   });
 }
 
-export function createApi({ pool, publicUrl, extraPublicUrls = [], origins = ["https://mergelight.dev"], signInApp, jobsOrgs = new Set(), keptOn = new Set(), envConnectOrgs = [], adminLogins = new Set(), paddle = null, latestVersion, fetchImpl = fetch, now = () => Date.now() }: ApiOptions): (request: Request) => Promise<Response> {
+export function createApi({ pool, publicUrl, extraPublicUrls = [], origins = ["https://mergelight.dev"], signInApp, jobsOrgs = new Set(), keptOn = new Set(), envConnectOrgs = [], adminIds = new Set(), paddle = null, latestVersion, fetchImpl = fetch, now = () => Date.now() }: ApiOptions): (request: Request) => Promise<Response> {
   const audiences = [...new Set([...parsePublicUrls(publicUrl), ...extraPublicUrls.map(audienceOf)])];
   /** The dashboard's side: signed-in people. Runs and people never share a route or a kind of token. */
   /** What the operator gives for free, next to what an org pays for (plan.ts). */
@@ -257,7 +257,7 @@ export function createApi({ pool, publicUrl, extraPublicUrls = [], origins = ["h
     origins,
     signInApp,
     grants,
-    adminLogins,
+    adminIds,
     serverInfo: {
       publicUrls: audiences,
       paddleEnv: paddle?.env ?? null,

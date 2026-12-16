@@ -1415,6 +1415,21 @@ const done = async (t) => {
 }
 
 {
+  // An org with a DB Pro grant and an older canceled subscription warns accurately before deleting data and does not offer to buy Pro.
+  const canceled = { plan: 'light', seats: 2, status: 'canceled', working: false, current_period_end: null };
+  const t = await open('granted-pro-settings', {
+    billing: { 1001: billingOf(1001, 'acme', { dashboard: true, covers: 'all', jobs: true, free: true, db_granted: true, subscription: canceled }) },
+  });
+  await t.signIn();
+  await t.view('Settings');
+  await wait(300);
+  const page = await t.text();
+  expect(/Pro · Granted/.test(page) && !/Buy Pro/.test(page) && /Invoices, card and cancel/.test(page), 'granted Pro with canceled old sub hides checkout but keeps portal link');
+  expect(/active operator grant, so the dashboard stays on, empty, and future reviews will be stored again/.test(page), 'Delete all data accurately warns that an active operator grant resumes storage');
+  await done(t);
+}
+
+{
   const t = await open('server-down', { serverDown: true });
   await t.signIn();
   expect(/Sign-in didn't work/.test(await t.text()), 'a server that is down fails the sign-in, and says so');

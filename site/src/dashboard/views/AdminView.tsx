@@ -1,9 +1,10 @@
-// Operator Admin view: only reachable when the signed-in GitHub login is listed in ADMIN_LOGINS.
+// Operator Admin view: only reachable when the signed-in GitHub user ID is listed in ADMIN_IDS.
 // Lists organizations on this server, toggles DB-backed Light/Pro grants, and shows server config.
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { ServerIcon, ShieldIcon } from '@/lib/icons';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { loadAdminOverview, setAdminOrgGrant, SignedOut, type AdminOrg, type AdminOverview, type Session } from '../api';
 import { ViewHeader } from '../AppShell';
@@ -32,11 +33,11 @@ function Stat({ label, value, unit, className }: { label: string; value: number;
   );
 }
 
-function OrgAvatar({ login }: { login: string }) {
+function OrgAvatar({ login, id }: { login: string | null; id: number }) {
   return (
     <Avatar className="size-7 rounded-[7px]! after:rounded-[7px]!">
-      <AvatarImage src={`https://github.com/${encodeURIComponent(login)}.png?size=48`} alt="" className="rounded-[7px]!" />
-      <AvatarFallback className="rounded-[7px]! bg-strip text-xs font-semibold uppercase text-ink-3">{login.slice(0, 1)}</AvatarFallback>
+      {login && <AvatarImage src={`https://github.com/${encodeURIComponent(login)}.png?size=48`} alt="" className="rounded-[7px]!" />}
+      <AvatarFallback className="rounded-[7px]! bg-strip text-xs font-semibold uppercase text-ink-3">{login ? login.slice(0, 1) : String(id).slice(0, 1)}</AvatarFallback>
     </Avatar>
   );
 }
@@ -71,13 +72,14 @@ function statusPill(org: AdminOrg): { label: string; tone: 'plain' | 'human'; de
 
 function GrantToggle({ org, busy, onPick }: { org: AdminOrg; busy: boolean; onPick: (plan: GrantPlan) => void }) {
   const current: GrantPlan = org.grant?.plan ?? null;
+  const label = org.login ?? `org-${org.id}`;
   const options: { id: GrantPlan; label: string }[] = [
     { id: null, label: 'None' },
     { id: 'light', label: 'Light' },
     { id: 'pro', label: 'Pro' },
   ];
   return (
-    <div role="group" aria-label={`Operator grant for ${org.login}`} className="inline-flex items-center gap-0.5 rounded-[8px] bg-well p-0.5 hairline">
+    <div role="group" aria-label={`Operator grant for ${label}`} className="inline-flex items-center gap-0.5 rounded-[8px] bg-well p-0.5 hairline">
       {options.map((opt) => {
         const active = current === opt.id;
         return (
@@ -100,12 +102,22 @@ function GrantToggle({ org, busy, onPick }: { org: AdminOrg; busy: boolean; onPi
   );
 }
 
+interface GrantPrefill {
+  orgId: string;
+  plan: 'light' | 'pro';
+}
+
 function GrantOrgDialog({
+  open,
+  onOpenChange,
+  prefill,
   onGrant,
 }: {
+  open: boolean;
+  onOpenChange: (next: boolean) => void;
+  prefill: GrantPrefill | null;
   onGrant: (orgId: number, input: { login: string; plan: 'light' | 'pro'; note: string | null }) => Promise<void>;
 }) {
-  const [open, setOpen] = useState(false);
   const [orgId, setOrgId] = useState('');
   const [login, setLogin] = useState('');
   const [plan, setPlan] = useState<'light' | 'pro'>('pro');
@@ -113,16 +125,25 @@ function GrantOrgDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!open || !prefill) return;
+    setOrgId(prefill.orgId);
+    setPlan(prefill.plan);
+    setLogin('');
+    setNote('');
+    setError(null);
+  }, [open, prefill]);
+
   const parsedId = /^\d{1,18}$/.test(orgId.trim()) ? Number(orgId.trim()) : NaN;
   const validId = Number.isSafeInteger(parsedId) && parsedId > 0;
-  const validLogin = /^[\w.-]{1,100}$/.test(login.trim());
+  const validLogin = /^[\w.-]{1,100}$/.test(login.trim()) && login.trim().toLowerCase() !== `org-${parsedId}`;
   const ready = validId && validLogin;
 
   return (
     <FormDialog
       open={open}
       onOpenChange={(next) => {
-        setOpen(next);
+        onOpenChange(next);
         setError(null);
       }}
       icon={<ShieldIcon />}
@@ -140,7 +161,7 @@ function GrantOrgDialog({
         setError(null);
         onGrant(parsedId, { login: login.trim(), plan, note: note.trim() || null })
           .then(() => {
-            setOpen(false);
+            onOpenChange(false);
             setOrgId('');
             setLogin('');
             setNote('');
@@ -156,7 +177,7 @@ function GrantOrgDialog({
         <Field label="GitHub org ID" hint="Numeric ID from GitHub API (e.g. 228482161).">
           <TextInput aria-label="GitHub org ID" inputMode="numeric" value={orgId} onChange={(e) => setOrgId(e.target.value)} placeholder="228482161" className="font-mono text-[13px]" />
         </Field>
-        <Field label="GitHub login" hint="Org or user login (e.g. Coachway).">
+        <Field label="GitHub login" hint="Real org or user login (e.g. Coachway).">
           <TextInput aria-label="GitHub login" value={login} onChange={(e) => setLogin(e.target.value)} placeholder="Coachway" />
         </Field>
       </div>
@@ -194,6 +215,8 @@ export function AdminView({
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState<string | null>(null);
   const [busyOrg, setBusyOrg] = useState<number | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [prefill, setPrefill] = useState<GrantPrefill | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -215,12 +238,12 @@ export function AdminView({
     void load();
   }, [load, refreshKey]);
 
-  const applyGrant = async (orgId: number, input: { login: string; plan: GrantPlan; note?: string | null }) => {
+  const applyGrant = async (orgId: number, input: { login?: string; plan: GrantPlan; note?: string | null }, displayName: string) => {
     setBusyOrg(orgId);
     try {
       await signedIn(() => setAdminOrgGrant(session, orgId, input));
       const label = input.plan === 'pro' ? 'Pro' : input.plan === 'light' ? 'Light' : null;
-      toast.success(label ? `${label} granted to ${input.login}` : `Grant removed from ${input.login}`);
+      toast.success(label ? `${label} granted to ${displayName}` : `Grant removed from ${displayName}`);
       onGrantChanged(orgId, input.plan);
       await load();
     } catch (err) {
@@ -244,8 +267,27 @@ export function AdminView({
       <ViewHeader
         title="Operator admin"
         lead="Manage comped Light and Pro plans across organizations and inspect server configuration."
-        action={<GrantOrgDialog onGrant={(orgId, input) => applyGrant(orgId, input)} />}
+        action={
+          <GrantOrgDialog
+            open={dialogOpen}
+            onOpenChange={(next) => {
+              setDialogOpen(next);
+              if (!next) setPrefill(null);
+            }}
+            prefill={prefill}
+            onGrant={(orgId, input) => applyGrant(orgId, input, input.login)}
+          />
+        }
       />
+
+      {failed && (
+        <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[10px] bg-human/[0.1] px-4 py-3 text-[13.5px] text-human-ink shadow-[inset_0_0_0_1px_rgb(232_186_102/0.28)]">
+          <span>Could not refresh operator data ({failed}). Displayed grants may be out of date.</span>
+          <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => void load()}>
+            {loading ? 'Retrying' : 'Retry'}
+          </Button>
+        </div>
+      )}
 
       <section className="overflow-hidden rounded-[14px] bg-panel hairline">
         <div className="grid grid-cols-2 lg:grid-cols-4">
@@ -272,14 +314,15 @@ export function AdminView({
               {data.orgs.map((org) => {
                 const status = statusPill(org);
                 const aiSummary = org.ai ? [org.ai.provider ?? 'auto', org.ai.verify_with ? `chk:${org.ai.verify_with}` : null, org.ai.effort].filter(Boolean).join(' · ') : 'Automatic';
+                const displayName = org.login ?? `org-${org.id}`;
                 return (
                   <DataRow key={org.id}>
                     <DataCell className="whitespace-normal">
                       <div className="flex items-center gap-3">
-                        <OrgAvatar login={org.login} />
+                        <OrgAvatar login={org.login} id={org.id} />
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-medium text-ink">{org.login}</span>
+                            <span className={cn('font-medium', org.login ? 'text-ink' : 'text-ink-3 italic')}>{org.login ?? 'Unknown login'}</span>
                             <span className="font-mono text-[11.5px] text-ink-4">#{org.id}</span>
                           </div>
                           {org.grant?.note && <p className="mt-0.5 text-[12.5px] text-ink-3">{org.grant.note}</p>}
@@ -307,7 +350,12 @@ export function AdminView({
                           org={org}
                           busy={busyOrg === org.id}
                           onPick={(plan) => {
-                            void applyGrant(org.id, { login: org.login, plan, note: org.grant?.note ?? null }).catch(() => undefined);
+                            if (plan !== null && !org.login) {
+                              setPrefill({ orgId: String(org.id), plan });
+                              setDialogOpen(true);
+                              return;
+                            }
+                            void applyGrant(org.id, { ...(org.login ? { login: org.login } : {}), plan, note: org.grant?.note ?? null }, displayName).catch(() => undefined);
                           }}
                         />
                         {org.env_dashboard && !org.grant && <span className="text-[11.5px] text-ink-4">Also in CONNECT_ORGS</span>}

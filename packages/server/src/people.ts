@@ -115,8 +115,8 @@ export interface PeopleOptions {
    * deleting their data here would only last until the next start.
    */
   grants?: Grants;
-  /** GitHub logins (lowercase) allowed to access operator admin routes (ADMIN_LOGINS). */
-  adminLogins?: ReadonlySet<string>;
+  /** Permanent numeric GitHub user IDs allowed to access operator admin routes (ADMIN_IDS). */
+  adminIds?: ReadonlySet<number>;
   /** Server configuration metadata shown in the operator Admin view. */
   serverInfo?: ServerInfo;
   /** Payments through Paddle, or null when this server sells nothing. */
@@ -151,7 +151,7 @@ const keyOf = (token: string) => createHash("sha256").update(token).digest("hex"
 
 const DEFAULT_SERVER_INFO: ServerInfo = { publicUrls: [], paddleEnv: null, envConnectOrgs: [], envJobsOrgs: [] };
 
-export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP, grants = NO_GRANTS, adminLogins = new Set(), serverInfo = DEFAULT_SERVER_INFO, paddle = null, latestVersion, fetchImpl = fetch, now = () => Date.now() }: PeopleOptions) {
+export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP, grants = NO_GRANTS, adminIds = new Set(), serverInfo = DEFAULT_SERVER_INFO, paddle = null, latestVersion, fetchImpl = fetch, now = () => Date.now() }: PeopleOptions) {
   const sessions = new Map<string, Session>();
   const persons = new Map<number, PersonState>();
   /** GitHub tokens that signed in a moment ago, by hash, with when each may sign in again. */
@@ -232,7 +232,7 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
       orgs.push({ id: r.id, login: r.login, connected: plan.connected, ...(plan.ended ? { plan_ended: true } : {}), repos: r.repos.size });
     }
 
-    const isAdmin = adminLogins.has(person.login.toLowerCase());
+    const isAdmin = adminIds.has(person.id);
 
     // Nothing to show means nothing to hold a session for (unless the person is a server operator).
     // This keeps a token that another app got for someone with no Mergelight installs from ever holding one.
@@ -386,13 +386,17 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
     if (grants.dashboard.has(orgId)) {
       throw new HttpError(409, "kept_on", `This server turns the dashboard on for ${reach.login} each time it starts, so its data would come back. Write to hello@mergelight.dev, and we delete it.`);
     }
-    const { paid, dbGranted } = await withOrg(pool, orgId, (db) => planOf(db, orgId, grants));
+    const before = await withOrg(pool, orgId, async (db) => ({
+      plan: await planOf(db, orgId, grants),
+      grantOnly: (await db.query<{ grant_only: boolean }>("select grant_only from orgs where id = $1", [orgId])).rows[0]?.grant_only ?? false,
+    }));
     if (!(await deleteOrg(pool, orgId))) throw new HttpError(404, "not_connected", "This org hasn't turned the Mergelight dashboard on.");
     // An org that pays or holds an operator grant keeps its dashboard, empty: a paid plan runs until canceled at Paddle,
     // and an operator grant stays active until revoked. The time of the delete stays with it, so earlier decisions can't come back.
-    if (paid || dbGranted) {
+    if (before.plan.paid || before.plan.dbGranted) {
+      const keepGrantOnly = !before.plan.paid && before.grantOnly;
       await withOrg(pool, orgId, (db) =>
-        db.query("insert into orgs (id, login, public_only, data_deleted_at) values ($1, $2, true, now()) on conflict (id) do update set login = excluded.login, public_only = true, data_deleted_at = now()", [orgId, reach.login]),
+        db.query("insert into orgs (id, login, public_only, grant_only, data_deleted_at) values ($1, $2, true, $3, now()) on conflict (id) do update set login = excluded.login, public_only = true, grant_only = excluded.grant_only, data_deleted_at = now()", [orgId, reach.login, keepGrantOnly]),
       );
     }
     return { status: 204, body: null };
@@ -418,6 +422,7 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
         jobs: plan.jobs,
         // On for every repository without paying: whoever runs this server gave it.
         free: plan.covers === "all" && plan.paid === null,
+        ...(plan.dbGranted ? { db_granted: true } : {}),
         subscription: bill ? { plan: bill.plan, seats: bill.seats, status: bill.status, working: WORKING.has(bill.status), current_period_end: bill.current_period_end } : null,
         // What the page needs to open Paddle's checkout. The client token and the prices are public by Paddle's design.
         paddle: paddle ? { env: paddle.env, client_token: paddle.clientToken, prices: paddle.prices } : null,
@@ -440,7 +445,7 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
       const before = await planOf(db, orgId, grants, { lock: true });
       if (before.covers !== "none") return before.covers;
       // A new org, or one whose plan ended: its data stays, and now its public repositories use it again.
-      await db.query("insert into orgs (id, login, public_only) values ($1, $2, true) on conflict (id) do update set public_only = true", [orgId, reach.login]);
+      await db.query("insert into orgs (id, login, public_only, grant_only) values ($1, $2, true, false) on conflict (id) do update set public_only = true, grant_only = false", [orgId, reach.login]);
       await record(db, orgId, session.person, "free_for_public_on", {});
       return (await planOf(db, orgId, grants)).covers;
     });
@@ -1039,7 +1044,7 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
   async function adminOverview(session: Session): Promise<{ status: number; body: unknown }> {
     if (!session.isAdmin) throw new HttpError(403, "forbidden", "Operator access is required.");
     const data = await withAdmin(pool, async (db) => {
-      const orgRows = await db.query<{ id: string; login: string; public_only: boolean; connected_at: string }>("select id, login, public_only, connected_at from orgs");
+      const orgRows = await db.query<{ id: string; login: string; public_only: boolean; grant_only: boolean; connected_at: string }>("select id, login, public_only, grant_only, connected_at from orgs");
       const billRows = await db.query<{ org_id: string; plan: PlanName; seats: number; status: string; current_period_end: string | null }>("select org_id, plan, seats, status, current_period_end from billing");
       const grantRows = await db.query<{ org_id: string; org_login: string; plan: PlanName; note: string | null; granted_by: string; updated_at: string }>("select org_id, org_login, plan, note, granted_by, updated_at from operator_grants");
       const repoRows = await db.query<{ org_id: string; repos: number }>("select org_id, count(*)::int as repos from repos group by org_id");
@@ -1080,13 +1085,14 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
       const reviewRow = reviewById.get(id);
       const aiRow = aiById.get(id);
       const plan = computePlan({
-        org: orgRow ? { public_only: orgRow.public_only } : undefined,
+        org: orgRow ? { public_only: orgRow.public_only, grant_only: orgRow.grant_only } : undefined,
         bill: billRow ? { plan: billRow.plan, status: billRow.status } : undefined,
         dbGranted: grantRow?.plan ?? null,
         orgId: id,
         grants,
       });
-      const login = orgRow?.login ?? grantRow?.org_login ?? reach?.login ?? envConnectById.get(id) ?? `org-${id}`;
+      // Only return authoritative logins; never fabricate a placeholder like org-<id> as a real login.
+      const login = reach?.login ?? orgRow?.login ?? grantRow?.org_login ?? envConnectById.get(id) ?? null;
       return {
         id,
         login,
@@ -1117,7 +1123,7 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
       const aTime = a.last_review_at ? Date.parse(a.last_review_at) : 0;
       const bTime = b.last_review_at ? Date.parse(b.last_review_at) : 0;
       if (bTime !== aTime) return bTime - aTime;
-      return a.login.localeCompare(b.login);
+      return (a.login ?? `org-${a.id}`).localeCompare(b.login ?? `org-${b.id}`);
     });
 
     return {
@@ -1150,15 +1156,12 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
     if (rawPlan !== "light" && rawPlan !== "pro" && rawPlan !== null) {
       throw new HttpError(400, "bad_request", "Pick Light, Pro, or None.");
     }
-    let login: string | null = null;
+    let givenLogin: string | null = null;
     if (rawLogin !== undefined && rawLogin !== null) {
       if (typeof rawLogin !== "string" || !/^[\w.-]{1,100}$/.test(rawLogin.trim())) {
         throw new HttpError(400, "bad_request", "Enter a valid GitHub org or user login.");
       }
-      login = rawLogin.trim();
-    }
-    if (rawPlan !== null && !login) {
-      throw new HttpError(400, "bad_request", "Name the GitHub org login for this grant.");
+      givenLogin = rawLogin.trim();
     }
     let note: string | null = null;
     if (rawNote !== undefined && rawNote !== null) {
@@ -1176,6 +1179,22 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
         await db.query("delete from operator_grants where org_id = $1", [orgId]);
         return;
       }
+      // Preserve authoritative logins from GitHub sign-in reach or existing orgs rows instead of accepting mismatched or placeholder names.
+      const existingOrg = (await db.query<{ login: string }>("select login from orgs where id = $1", [orgId])).rows[0];
+      const reachLogin = session.reach.get(orgId)?.login ?? null;
+      const authoritative = reachLogin ?? existingOrg?.login ?? null;
+      let resolvedLogin: string;
+      if (authoritative) {
+        if (givenLogin && givenLogin.toLowerCase() !== authoritative.toLowerCase()) {
+          throw new HttpError(400, "bad_request", `Org ${orgId} is already known as ${authoritative}.`);
+        }
+        resolvedLogin = authoritative;
+      } else {
+        if (!givenLogin || givenLogin.toLowerCase() === `org-${orgId}`) {
+          throw new HttpError(400, "bad_request", "Name the GitHub org login for this grant.");
+        }
+        resolvedLogin = givenLogin;
+      }
       await db.query(
         `insert into operator_grants (org_id, org_login, plan, note, granted_by, updated_at)
          values ($1, $2, $3, $4, $5, now())
@@ -1185,14 +1204,14 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
            note = excluded.note,
            granted_by = excluded.granted_by,
            updated_at = now()`,
-        [orgId, login, rawPlan, note, session.person.login],
+        [orgId, resolvedLogin, rawPlan, note, session.person.login],
       );
       // Scope orgs write strictly to this orgId through the existing own_org RLS policy.
-      // Use public_only = true on new rows so revoking the grant later drops cleanly to public-only rather than staying unlimited.
+      // Brand-new rows get grant_only = true so revoking the grant later stops storage without enrolling public repos.
       await db.query("select set_config('mergelight.org_id', $1, true)", [String(orgId)]);
       await db.query(
-        "insert into orgs (id, login, public_only) values ($1, $2, true) on conflict (id) do update set login = excluded.login",
-        [orgId, login],
+        "insert into orgs (id, login, public_only, grant_only) values ($1, $2, true, true) on conflict (id) do update set login = excluded.login",
+        [orgId, resolvedLogin],
       );
     });
 
@@ -1211,9 +1230,9 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
     // What the org pays for: GET it, POST change to change the plan or seats, POST portal for a link to Paddle's portal,
     // POST free to turn on Light for the org's public repositories.
     const billing = /^\/v1\/orgs\/(\d{1,18})\/billing(?:\/(change|portal|free))?$/.exec(pathname);
-    // Operator admin endpoints (only active when ADMIN_LOGINS is configured).
-    const adminOverviewRoute = adminLogins.size > 0 && pathname === "/v1/admin/overview";
-    const adminGrantRoute = adminLogins.size > 0 ? /^\/v1\/admin\/orgs\/(\d{1,18})\/grant$/.exec(pathname) : null;
+    // Operator admin endpoints (only active when ADMIN_IDS is configured).
+    const adminOverviewRoute = adminIds.size > 0 && pathname === "/v1/admin/overview";
+    const adminGrantRoute = adminIds.size > 0 ? /^\/v1\/admin\/orgs\/(\d{1,18})\/grant$/.exec(pathname) : null;
     if (pathname !== "/v1/session" && !org && !whole && !billing && !adminOverviewRoute && !adminGrantRoute) return null;
     // Only one decision or one rule at a time has an address of its own.
     if (org && org[3] && org[2] === "overview") return null;

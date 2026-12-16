@@ -115,7 +115,7 @@ One place in the server, `src/plan.ts`, says what an org may use.
 - The data stays until an owner deletes it, so a plan bought again finds it. The dashboard still shows it, and its rules, skills and checks can be removed and the whole org deleted. Adding something new answers `403 plan_ended`.
 - Light is free for public repositories: an owner turns it on with "Turn on for free" (`orgs.public_only`), and a paid plan turns it on too. Reviews of public repositories then use the dashboard whatever the org pays, and private and internal ones need a working plan. Which repository is public comes from GitHub's signed `repository_visibility` claim.
 - Jobs: a working Pro plan.
-- The operator's free grants hold whatever an org pays: `CONNECT_ORGS` for the dashboard, `JOBS_ORGS` for Jobs, or DB-backed `operator_grants` toggled from the dashboard's operator Admin view when `ADMIN_LOGINS` is set.
+- The operator's free grants hold whatever an org pays: `CONNECT_ORGS` for the dashboard, `JOBS_ORGS` for Jobs, or DB-backed `operator_grants` toggled from the dashboard's operator Admin view when `ADMIN_IDS` is set.
 
 ## Payments
 
@@ -172,7 +172,7 @@ DATABASE_URL=postgres://... PUBLIC_URL=https://your-server.example npm start
 
 `npm start` runs the built files, so run `npm run build` first (`npm test` builds too). The database role must not be a superuser. Tables are created on start. `PUBLIC_URL` is the address workflows reach the server at, and it must match the Action's `server` input (you can pass additional accepted OIDC audiences via `EXTRA_PUBLIC_URLS`, comma-separated, during a domain migration).
 
-Set `ADMIN_LOGINS` (comma-separated GitHub logins) to enable the operator Admin view inside `/dashboard/`, where operators can inspect orgs and toggle comped Light or Pro grants directly in Postgres without redeploying. Leaving `ADMIN_LOGINS` unset disables the admin endpoints completely (`404`).
+Set `ADMIN_IDS` (comma-separated permanent numeric GitHub user IDs, from `gh api users/<login> --jq .id`) to enable the operator Admin view inside `/dashboard/`, where operators can inspect orgs and toggle comped Light or Pro grants directly in Postgres without redeploying. Leaving `ADMIN_IDS` unset disables the admin endpoints completely (`404`). Before running `node dist/admin.js delete <org-id>`, revoke any active DB grant in Operator Admin first (the delete command refuses while a grant is active).
 
 The operator can turn the dashboard on for an org for free. Either set `CONNECT_ORGS` on the server, as `<github-account-id>:<login>` with commas between orgs, and it is done at each start. Taking an org out of the list doesn't turn it off again: `node dist/admin.js delete` does, and it removes what was stored. Or run the admin command on the server's host:
 

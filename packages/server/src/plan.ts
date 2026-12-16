@@ -55,7 +55,7 @@ export const WORKING: ReadonlySet<string> = new Set(["active", "trialing", "past
 
 /** Pure plan calculation shared between per-org checks (planOf) and operator overview queries. */
 export function computePlan(input: {
-  org: { public_only: boolean } | undefined;
+  org: { public_only: boolean; grant_only?: boolean } | undefined;
   bill: { plan: PlanName; status: string } | undefined;
   dbGranted: PlanName | null;
   orgId: number;
@@ -63,12 +63,13 @@ export function computePlan(input: {
 }): OrgPlan {
   const { org, bill, dbGranted, orgId, grants } = input;
   const connected = org !== undefined;
+  const grantOnly = org?.grant_only === true;
   const paid = bill && WORKING.has(bill.status) ? bill.plan : null;
   const grantedDashboard = grants.dashboard.has(orgId) || dbGranted !== null;
   const grantedJobs = grants.jobs.has(orgId) || dbGranted === "pro";
   // The operator's orgs from before payments pay nothing and aren't marked public only: they stay on for every repository.
-  const all = connected && (grantedDashboard || paid !== null || (!bill && !org.public_only));
-  const covers = all ? "all" : connected && org.public_only ? "public" : "none";
+  const all = connected && (grantedDashboard || paid !== null || (!bill && !org.public_only && !grantOnly));
+  const covers = all ? "all" : connected && org.public_only && !grantOnly ? "public" : "none";
   const lapsed = connected && bill !== undefined && paid === null && !grantedDashboard;
   return { connected, covers, dashboard: covers !== "none", ended: connected && covers === "none", lapsed, jobs: grantedJobs || paid === "pro", paid, dbGranted };
 }
@@ -78,7 +79,7 @@ export function computePlan(input: {
  * transaction ends, so two people who add something at the same moment can't both slip past a limit.
  */
 export async function planOf(db: Db, orgId: number, grants: Grants, { lock = false } = {}): Promise<OrgPlan> {
-  const org = (await db.query<{ public_only: boolean }>(`select public_only from orgs where id = $1${lock ? " for update" : ""}`, [orgId])).rows[0];
+  const org = (await db.query<{ public_only: boolean; grant_only: boolean }>(`select public_only, grant_only from orgs where id = $1${lock ? " for update" : ""}`, [orgId])).rows[0];
   const { rows } = await db.query<{ plan: PlanName; status: string }>("select plan, status from billing where org_id = $1", [orgId]);
   const grantRows = (await db.query<{ plan: PlanName }>("select plan from operator_grants where org_id = $1", [orgId])).rows;
   return computePlan({ org, bill: rows[0], dbGranted: grantRows[0]?.plan ?? null, orgId, grants });

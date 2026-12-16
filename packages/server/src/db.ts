@@ -97,7 +97,7 @@ export async function withOrg<T>(pool: Pool, orgId: number, fn: (db: Db) => Prom
 
 /**
  * Runs fn in a transaction with operator admin visibility across orgs (mergelight.admin = 'on').
- * Only call after verifying the signed-in session belongs to an operator in ADMIN_LOGINS.
+ * Only call after verifying the signed-in session belongs to an operator in ADMIN_IDS.
  */
 export async function withAdmin<T>(pool: Pool, fn: (db: Db) => Promise<T>): Promise<T> {
   const client = await pool.connect();
@@ -116,21 +116,23 @@ export async function withAdmin<T>(pool: Pool, fn: (db: Db) => Promise<T>): Prom
 }
 
 /**
- * GitHub logins allowed to access operator admin routes (ADMIN_LOGINS), comma-separated and case-insensitive.
+ * Permanent numeric GitHub user IDs allowed to access operator admin routes (ADMIN_IDS), comma-separated.
+ * Uses numeric IDs rather than usernames so renaming or deleting an account can never transfer operator access.
  * Empty means admin endpoints are completely disabled.
  */
-export function parseAdminLogins(value: string | undefined): Set<string> {
-  const logins = (value ?? "")
+export function parseAdminIds(value: string | undefined): Set<number> {
+  const ids = (value ?? "")
     .split(",")
-    .map((entry) => entry.trim().toLowerCase())
+    .map((entry) => entry.trim())
     .filter(Boolean)
-    .map((login) => {
-      if (!/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/.test(login)) {
-        throw new Error(`ADMIN_LOGINS has an entry that isn't a GitHub login: ${login.slice(0, 60)}`);
+    .map((entry) => {
+      const id = /^\d{1,18}$/.test(entry) ? Number(entry) : NaN;
+      if (!isId(id)) {
+        throw new Error(`ADMIN_IDS has an entry that isn't a GitHub user id: ${entry.slice(0, 60)}`);
       }
-      return login;
+      return id;
     });
-  return new Set(logins);
+  return new Set(ids);
 }
 
 /**
@@ -156,7 +158,7 @@ export async function purgeExpiredMemories(pool: Pool): Promise<number> {
 /** Turns the dashboard on for an org. Until then the server stores nothing about it. */
 export async function connectOrg(pool: Pool, orgId: number, login: string): Promise<void> {
   // On for every repository: an org that had only the free plan for public ones gets them all.
-  await withOrg(pool, orgId, (db) => db.query("insert into orgs (id, login) values ($1, $2) on conflict (id) do update set login = excluded.login, public_only = false", [orgId, login]));
+  await withOrg(pool, orgId, (db) => db.query("insert into orgs (id, login) values ($1, $2) on conflict (id) do update set login = excluded.login, public_only = false, grant_only = false", [orgId, login]));
 }
 
 /**

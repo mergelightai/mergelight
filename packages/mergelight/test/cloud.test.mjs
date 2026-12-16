@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { audienceFor, cloudConnected, declinesOf, DEFAULT_SERVER, endpoint, fetchContext, isServerOptOut, readAiSettings, readMemories, readRules, reportReview, reviewNumbers, serverUrl } from "../dist/cloud.js";
+import { jobsGate } from "../dist/jobs-command.js";
 import { readCloudSettings, writeOutputs } from "../scripts/cloud-settings.mjs";
 import { versionTag } from "../dist/update.js";
 import { agentEnv } from "../dist/providers/codex.js";
@@ -546,8 +547,10 @@ test("default server without id-token: write skips quietly instead of marking fa
   const ctx = await fetchContext({ ...s.deps, env: { MERGELIGHT_SERVER: DEFAULT_SERVER } });
   assert.equal(ctx.connected, false);
   assert.equal(ctx.failed, undefined);
+  assert.equal(ctx.noOidcToken, true);
   assert.equal(s.calls.length, 0);
   assert.match(s.lines[0], /id-token: write/);
+  assert.match(jobsGate(ctx), /id-token: write/);
   const rep = await reportReview(review, { ...s.deps, env: { MERGELIGHT_SERVER: DEFAULT_SERVER } });
   assert.deepEqual(rep, { stored: false, remembered: null });
 

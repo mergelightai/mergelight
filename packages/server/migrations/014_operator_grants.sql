@@ -3,6 +3,10 @@
 -- An org's own transaction can read its own row; only an operator transaction (mergelight.admin = 'on')
 -- can list or modify grants across orgs, and read high-level org/billing/review summaries.
 
+-- Distinguishes an org row created solely by an operator grant (never opted into public-only or paid billing)
+-- so revoking the grant stops collecting reviews cleanly without deleting stored data.
+alter table orgs add column grant_only boolean not null default false;
+
 create table operator_grants (
   org_id bigint primary key,
   org_login text not null,

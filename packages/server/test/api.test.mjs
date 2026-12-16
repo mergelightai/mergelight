@@ -6,7 +6,7 @@ import { after, before, beforeEach, test } from "node:test";
 import pg from "pg";
 import { handle as tokenServer, resetJwksCache } from "../../token-server/dist/token.js";
 import { audienceOf, createApi, MAX_BODY, parseDeclines, parsePublicUrls, parseReview, parseUsedMemories, RATE_MAX } from "../dist/api.js";
-import { assertRowRulesHold, connectOrg, createPool, deleteOrg, migrate, parseAdminLogins, parseConnectOrgs, parseJobsOrgs, purgeExpiredMemories, withAdmin, withOrg } from "../dist/db.js";
+import { assertRowRulesHold, connectOrg, createPool, deleteOrg, migrate, parseAdminIds, parseConnectOrgs, parseJobsOrgs, purgeExpiredMemories, withAdmin, withOrg } from "../dist/db.js";
 import { createDataServer } from "../dist/server.js";
 import { startPostgres } from "./postgres.mjs";
 
@@ -882,9 +882,10 @@ test("multi-audience PUBLIC_URL and EXTRA_PUBLIC_URLS accept tokens for both hos
 });
 
 test("operator_grants enforces RLS and enables private-repo dashboard + Jobs per plan", async () => {
-  assert.deepEqual([...parseAdminLogins("Steelzeh, alice-1")], ["steelzeh", "alice-1"]);
-  assert.equal(parseAdminLogins(undefined).size, 0);
-  assert.throws(() => parseAdminLogins("bad login!"), /ADMIN_LOGINS/);
+  assert.deepEqual([...parseAdminIds("7465835, 11")], [7465835, 11]);
+  assert.equal(parseAdminIds(undefined).size, 0);
+  assert.throws(() => parseAdminIds("steelzeh"), /ADMIN_IDS/);
+  assert.throws(() => parseAdminIds("0"), /ADMIN_IDS/);
 
   // Create ACME as public_only with a canceled subscription (private repos blocked).
   await withOrg(pool, ACME.id, async (db) => {
@@ -909,6 +910,14 @@ test("operator_grants enforces RLS and enables private-repo dashboard + Jobs per
   assert.equal(lightCtx.connected, true);
   assert.equal(lightCtx.jobs, false);
 
+  // The CLI admin delete command refuses deletion while an operator grant is active, leaving orgs intact.
+  const adminCli = fileURLToPath(new URL("../dist/admin.js", import.meta.url));
+  const { CONNECT_ORGS: _, ...cleanEnv } = process.env;
+  const blocked = spawnSync(process.execPath, [adminCli, "delete", String(ACME.id)], { env: { ...cleanEnv, DATABASE_URL: postgres.url }, encoding: "utf8" });
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /active operator grant \(light\)/);
+  assert.equal((await rowsOf(ACME.id, "select id from orgs")).length, 1);
+
   // Other org cannot see ACME's operator_grants row.
   assert.deepEqual(await rowsOf(OTHER.id, "select * from operator_grants"), []);
   // ACME can only read its own grant row, never modify it.
@@ -920,4 +929,10 @@ test("operator_grants enforces RLS and enables private-repo dashboard + Jobs per
   const proCtx = await (await get(makeToken({ repository_visibility: "private" }))).json();
   assert.equal(proCtx.connected, true);
   assert.equal(proCtx.jobs, true);
+
+  // Once the grant is revoked, CLI admin delete succeeds cleanly.
+  await withAdmin(pool, (db) => db.query("delete from operator_grants where org_id = $1", [ACME.id]));
+  const deleted = spawnSync(process.execPath, [adminCli, "delete", String(ACME.id)], { env: { ...cleanEnv, DATABASE_URL: postgres.url }, encoding: "utf8" });
+  assert.equal(deleted.status, 0, deleted.stderr);
+  assert.match(deleted.stdout, /Removed everything stored for 1001/);
 });
