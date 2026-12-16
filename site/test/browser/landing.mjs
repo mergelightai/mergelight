@@ -130,6 +130,8 @@ try {
   const checkBlocked = () => checkTrial('Blocked', 'Today', '$29.00', 'See the fix');
   const checkFixed = () => checkTrial('Safe to merge', 'Day 15', '$0.00', 'Show original');
   const action = '#how button:not([aria-pressed])';
+  // Bring #how cleanly below the fixed header after #bills scrolled the page above it.
+  await page.$eval('#how', el => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
   await checkBlocked();
   await page.focus(action);
   await page.keyboard.press('Enter');
