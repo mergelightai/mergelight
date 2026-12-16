@@ -108,7 +108,7 @@ beforeEach(async () => {
 test("migrations apply once, and a second run changes nothing", async () => {
   await migrate(pool);
   const { rows } = await pool.query("select name from schema_migrations");
-  assert.deepEqual(rows.map((r) => r.name).sort(), ["001_base.sql", "002_memories.sql", "003_rules.sql", "004_skills.sql", "005_checks.sql", "006_written_skills.sql", "007_billing.sql", "008_billing_events.sql", "009_data_deleted.sql", "010_public_free.sql", "011_antigravity.sql", "012_action_version.sql"]);
+  assert.deepEqual(rows.map((r) => r.name).sort(), ["001_base.sql", "002_memories.sql", "003_rules.sql", "004_skills.sql", "005_checks.sql", "006_written_skills.sql", "007_billing.sql", "008_billing_events.sql", "009_data_deleted.sql", "010_public_free.sql", "011_antigravity.sql", "012_action_version.sql", "013_ai_settings.sql"]);
 });
 
 test("the server's own role can't bypass the row rules, and a superuser is refused", async () => {
@@ -809,6 +809,30 @@ test("the admin command won't delete an org the server turns back on at its next
     assert.equal(quiet.status, 0, quiet.stderr);
     assert.match(quiet.stdout, /Nothing was stored for 1002[\s\S]*Check that the server's own CONNECT_ORGS/);
   }
+});
+
+test("GET /v1/context returns merged org default and repo AI settings without mixing models across providers", async () => {
+  await connectOrg(pool, ACME.id, ACME.login);
+  await connectOrg(pool, OTHER.id, OTHER.login);
+  await withOrg(pool, ACME.id, async (db) => {
+    await db.query("insert into repos (org_id, id, name) values ($1, 501, 'acme/widgets'), ($1, 502, 'acme/api')", [ACME.id]);
+    await db.query(
+      "insert into ai_settings (org_id, repo_id, provider, model, verify_with, verify_model, effort, updated_by, updated_by_id) values ($1, null, 'claude', 'opus', 'codex', 'gpt-5.4', 'high', 'ada', 11)",
+      [ACME.id],
+    );
+    // Repo 501 overrides only reviewer provider to codex (no model) and effort to medium: must NOT inherit org's 'opus'.
+    await db.query(
+      "insert into ai_settings (org_id, repo_id, provider, model, verify_with, verify_model, effort, updated_by, updated_by_id) values ($1, 501, 'codex', null, null, null, 'medium', 'ada', 11)",
+      [ACME.id],
+    );
+  });
+  const widgets = await (await get(makeToken({ repository_id: "501", repository: "acme/widgets" }))).json();
+  assert.deepEqual(widgets.ai, { provider: "codex", verify_with: "codex", verify_model: "gpt-5.4", effort: "medium" });
+  const apiRepo = await (await get(makeToken({ repository_id: "502", repository: "acme/api" }))).json();
+  assert.deepEqual(apiRepo.ai, { provider: "claude", model: "opus", verify_with: "codex", verify_model: "gpt-5.4", effort: "high" });
+  // Another org never sees ACME's AI settings.
+  const other = await (await get(makeToken({ repository_owner_id: String(OTHER.id), repository_id: "701", repository: "other/app" }))).json();
+  assert.equal(other.ai, undefined);
 });
 
 test("unknown paths and wrong methods get no further", async () => {

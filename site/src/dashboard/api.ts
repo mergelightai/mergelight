@@ -167,6 +167,41 @@ export interface NewCheck {
   paths: string[];
 }
 
+export type AiProvider = 'codex' | 'claude' | 'antigravity';
+export type AiEffort = 'low' | 'medium' | 'high';
+
+export interface OrgAiConfig {
+  provider: AiProvider | null;
+  model: string | null;
+  verify_with: AiProvider | null;
+  verify_model: string | null;
+  effort: AiEffort | null;
+  by: string;
+  updated_at: string;
+}
+
+export interface RepoAiOverride extends OrgAiConfig {
+  repo_id: number;
+  repo: string;
+  can_edit: boolean;
+}
+
+export interface AiSettings {
+  can_set_org: boolean;
+  org: OrgAiConfig | null;
+  repos: { id: number; name: string; can_set: boolean }[];
+  overrides: RepoAiOverride[];
+}
+
+export interface AiSettingsInput {
+  repo_id: number | null;
+  provider: AiProvider | null;
+  model: string | null;
+  verify_with: AiProvider | null;
+  verify_model: string | null;
+  effort: AiEffort | null;
+}
+
 /** Thrown when the session ran out or the server restarted. The page then asks for a new sign-in. */
 export class SignedOut extends Error {}
 /** Thrown when the org hasn't turned the dashboard on. */
@@ -385,6 +420,25 @@ export async function addCheck(session: Session, orgId: number, check: NewCheck)
 
 export async function removeCheck(session: Session, orgId: number, id: number): Promise<void> {
   const res = await call(session, `/v1/orgs/${orgId}/checks/${id}`, { method: 'DELETE' });
+  // Already gone counts as done.
+  if (!res.ok && res.status !== 404) throw new Error(`The Mergelight server answered ${res.status}.`);
+}
+
+export async function loadAiSettings(session: Session, orgId: number): Promise<AiSettings> {
+  const res = await call(session, `/v1/orgs/${orgId}/ai-settings`);
+  if (res.status === 404 && ((await res.json().catch(() => ({}))) as { error?: string }).error === 'not_connected') throw new NotConnected();
+  if (!res.ok) throw new Error(`The Mergelight server answered ${res.status}.`);
+  return (await res.json()) as AiSettings;
+}
+
+/** Saves or clears the org default or a repository override for who reviews and who checks findings. */
+export async function saveAiSettings(session: Session, orgId: number, input: AiSettingsInput): Promise<void> {
+  const res = await call(session, `/v1/orgs/${orgId}/ai-settings`, { method: 'POST', body: JSON.stringify(input) });
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message ?? `The Mergelight server answered ${res.status}.`);
+}
+
+export async function removeAiOverride(session: Session, orgId: number, repoId: number): Promise<void> {
+  const res = await call(session, `/v1/orgs/${orgId}/ai-settings/${repoId}`, { method: 'DELETE' });
   // Already gone counts as done.
   if (!res.ok && res.status !== 404) throw new Error(`The Mergelight server answered ${res.status}.`);
 }

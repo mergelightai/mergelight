@@ -1,8 +1,9 @@
-// The org's settings: its plan, and deleting everything Mergelight stores for it.
+// The org's settings: review AI defaults, its plan, and deleting everything Mergelight stores for it.
 import { useState } from 'react';
 import { TrashIcon } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
-import type { Org, Session } from '../api';
+import { AiSettingsCard } from '../AiSettings';
+import type { AiSettings, AiSettingsInput, Org, Session } from '../api';
 import { ViewHeader } from '../AppShell';
 import { BillingCard, type Billing } from '../Billing';
 import { Code, GlassCard, ReadOnly, TextInput } from '../kit';
@@ -17,6 +18,10 @@ export function SettingsView({
   onDelete,
   session,
   billing,
+  aiSettings,
+  planEnded,
+  onSaveAiSettings,
+  onRemoveAiOverride,
   signedIn,
   onBillingChanged,
 }: {
@@ -26,6 +31,10 @@ export function SettingsView({
   session: Session;
   /** Null when the server couldn't say, or sells nothing and the org pays nothing. */
   billing: Billing | null;
+  aiSettings: AiSettings | null;
+  planEnded: boolean;
+  onSaveAiSettings: (input: AiSettingsInput) => Promise<void>;
+  onRemoveAiOverride: (repoId: number) => Promise<void>;
   signedIn: (change: () => Promise<void>) => Promise<void>;
   onBillingChanged: () => void;
 }) {
@@ -39,6 +48,7 @@ export function SettingsView({
     <>
       <ViewHeader title="Settings" />
       <div className="grid max-w-2xl gap-6">
+        {aiSettings && <AiSettingsCard org={org} settings={aiSettings} planEnded={planEnded} onSave={onSaveAiSettings} onRemoveOverride={onRemoveAiOverride} />}
         {billing && (billing.paddle || billing.subscription) && <BillingCard session={session} billing={billing} signedIn={signedIn} onChanged={onBillingChanged} />}
         <GlassCard label="Delete all data" icon={<TrashIcon className="size-4" />}>
           <p className="text-[14px] leading-relaxed text-ink-3">

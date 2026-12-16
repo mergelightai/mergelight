@@ -128,7 +128,7 @@ test("the refresh and its save come before the review", () => {
   assert.doesNotMatch(action, /Reply with the single word OK/, "the job no longer spends plan quota on a model call");
 });
 
-function choose({ wanted = "", checker = "", claude = "", codex = "", antigravity = "", run = "", event = "pull_request", headRepo = "acme/widgets", actor = "someone", visibility = "private", permission = null }) {
+function choose({ wanted = "", checker = "", model = "", verifyModel = "", effort = "", dashProvider = "", dashChecker = "", dashModel = "", dashVerifyModel = "", dashEffort = "", claude = "", codex = "", antigravity = "", run = "", event = "pull_request", headRepo = "acme/widgets", actor = "someone", visibility = "private", permission = null }) {
   const dir = mkdtempSync(join(tmpdir(), "mergelight-choose-"));
   const envFile = join(dir, "env");
   writeFileSync(envFile, "");
@@ -140,7 +140,7 @@ function choose({ wanted = "", checker = "", claude = "", codex = "", antigravit
   chmodSync(join(bin, "gh"), 0o755);
   const r = spawnSync("bash", ["-c", stepScript("Choose who reviews and who checks")], {
     encoding: "utf8",
-    env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_ENV: envFile, WANTED: wanted, WANTED_CHECKER: checker, HAS_CLAUDE: claude, HAS_CODEX: codex, HAS_ANTIGRAVITY: antigravity, RUN: run, GITHUB_EVENT_NAME: event, GITHUB_REPOSITORY: "acme/widgets", GITHUB_ACTOR: actor, HEAD_REPO: headRepo, VISIBILITY: visibility, COMMENT_BY: event === "issue_comment" ? "reader" : "" },
+    env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_ENV: envFile, WANTED: wanted, WANTED_CHECKER: checker, WANTED_MODEL: model, WANTED_VERIFY_MODEL: verifyModel, WANTED_EFFORT: effort, DASHBOARD_PROVIDER: dashProvider, DASHBOARD_CHECKER: dashChecker, DASHBOARD_MODEL: dashModel, DASHBOARD_VERIFY_MODEL: dashVerifyModel, DASHBOARD_EFFORT: dashEffort, HAS_CLAUDE: claude, HAS_CODEX: codex, HAS_ANTIGRAVITY: antigravity, RUN: run, GITHUB_EVENT_NAME: event, GITHUB_REPOSITORY: "acme/widgets", GITHUB_ACTOR: actor, HEAD_REPO: headRepo, VISIBILITY: visibility, COMMENT_BY: event === "issue_comment" ? "reader" : "" },
   });
   const env = Object.fromEntries(readFileSync(envFile, "utf8").trim().split("\n").filter(Boolean).map((l) => l.split("=")));
   return { code: r.status, out: r.stdout, env };
@@ -281,7 +281,7 @@ test("Codex that only checks, with no login, holds nothing up", () => {
 });
 
 /** Runs the review step with stand-ins for node, which prints what it was asked, and codex. */
-function reviewArgs({ provider, verify, follows = "0", claudeToken = "", codexLoggedIn = false, lost = "0", usesCodex = "1", usesClaude = "1", notInstalled = "0", note = "", allFiles = "false" }) {
+function reviewArgs({ provider, verify, follows = "0", claudeToken = "", codexLoggedIn = false, lost = "0", usesCodex = "1", usesClaude = "1", notInstalled = "0", note = "", allFiles = "false", model = "", modelProvider = "", verifyModel = "", verifyModelProvider = "", effort = "" }) {
   const dir = mkdtempSync(join(tmpdir(), "mergelight-review-step-"));
   const bin = join(dir, "bin");
   mkdirSync(bin);
@@ -291,7 +291,7 @@ function reviewArgs({ provider, verify, follows = "0", claudeToken = "", codexLo
   chmodSync(join(bin, "codex"), 0o755);
   const r = spawnSync("bash", ["-c", stepScript("Review")], {
     encoding: "utf8",
-    env: { PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: dir, GITHUB_ACTION_PATH: dir, GITHUB_REPOSITORY: "acme/widgets", PR: "7", MODEL: "", EFFORT: "", YELLOW_BLOCKS: "false", REVIEW_ALL_FILES: allFiles, AUTO_APPROVE: "true", CLAUDE_CODE_OAUTH_TOKEN: claudeToken, ANTHROPIC_API_KEY: "", MERGELIGHT_PROVIDER: provider, MERGELIGHT_VERIFY: verify, MERGELIGHT_VERIFY_FOLLOWS: follows, MERGELIGHT_LOGIN_LOST: lost, MERGELIGHT_USES_CODEX: usesCodex, MERGELIGHT_USES_CLAUDE: usesClaude, MERGELIGHT_CHECKER_NOT_INSTALLED: notInstalled, MERGELIGHT_LOGIN_NOTE: note, COMMIT: "", JOBS_RESULT: "", JOBS_COMMIT: "", JOBS_WHY: "" },
+    env: { PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: dir, GITHUB_ACTION_PATH: dir, GITHUB_REPOSITORY: "acme/widgets", PR: "7", MODEL: model, VERIFY_MODEL: verifyModel, EFFORT: effort, MERGELIGHT_MODEL_PROVIDER: modelProvider, MERGELIGHT_VERIFY_MODEL_PROVIDER: verifyModelProvider, YELLOW_BLOCKS: "false", REVIEW_ALL_FILES: allFiles, AUTO_APPROVE: "true", CLAUDE_CODE_OAUTH_TOKEN: claudeToken, ANTHROPIC_API_KEY: "", MERGELIGHT_PROVIDER: provider, MERGELIGHT_VERIFY: verify, MERGELIGHT_VERIFY_FOLLOWS: follows, MERGELIGHT_LOGIN_LOST: lost, MERGELIGHT_USES_CODEX: usesCodex, MERGELIGHT_USES_CLAUDE: usesClaude, MERGELIGHT_CHECKER_NOT_INSTALLED: notInstalled, MERGELIGHT_LOGIN_NOTE: note, COMMIT: "", JOBS_RESULT: "", JOBS_COMMIT: "", JOBS_WHY: "" },
   });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout;
@@ -563,4 +563,42 @@ test("a comment from someone who can't push starts nothing: no install, no login
 test("review-all-files makes every round review the whole pull request, and is off by default", () => {
   assert.doesNotMatch(reviewArgs({ provider: "codex", verify: "codex" }), /--full/);
   assert.match(reviewArgs({ provider: "codex", verify: "codex", allFiles: "true" }), /--full/);
+});
+
+test("dashboard AI settings steer who reviews, who checks, models and effort, while explicit workflow inputs win", () => {
+  // Dashboard chooses Claude + opus reviewing, Codex + gpt-5.4 checking, medium effort.
+  const dash = choose({ dashProvider: "claude", dashModel: "opus", dashChecker: "codex", dashVerifyModel: "gpt-5.4", dashEffort: "medium", claude: "1", codex: "1" });
+  assert.equal(dash.code, 0);
+  assert.equal(dash.env.MERGELIGHT_PROVIDER, "claude");
+  assert.equal(dash.env.MERGELIGHT_VERIFY, "codex");
+  assert.equal(dash.env.MERGELIGHT_MODEL, "opus");
+  assert.equal(dash.env.MERGELIGHT_MODEL_PROVIDER, "claude");
+  assert.equal(dash.env.MERGELIGHT_VERIFY_MODEL, "gpt-5.4");
+  assert.equal(dash.env.MERGELIGHT_VERIFY_MODEL_PROVIDER, "codex");
+  assert.equal(dash.env.MERGELIGHT_EFFORT, "medium");
+  assert.equal(dash.env.MERGELIGHT_USES_CLAUDE, "1");
+  assert.equal(dash.env.MERGELIGHT_USES_CODEX, "1");
+
+  // Explicit workflow provider overrides dashboard provider and drops the incompatible dashboard model.
+  const override = choose({ wanted: "codex", dashProvider: "claude", dashModel: "opus", dashChecker: "claude", dashVerifyModel: "sonnet", dashEffort: "low", claude: "1", codex: "1" });
+  assert.equal(override.env.MERGELIGHT_PROVIDER, "codex");
+  assert.equal(override.env.MERGELIGHT_MODEL, "");
+  assert.equal(override.env.MERGELIGHT_VERIFY, "claude");
+  assert.equal(override.env.MERGELIGHT_VERIFY_MODEL, "sonnet");
+  assert.equal(override.env.MERGELIGHT_EFFORT, "low");
+
+  // Same provider in workflow keeps dashboard model; workflow model wins when set.
+  assert.equal(choose({ wanted: "claude", dashProvider: "claude", dashModel: "opus", claude: "1" }).env.MERGELIGHT_MODEL, "opus");
+  assert.equal(choose({ wanted: "claude", model: "sonnet", dashProvider: "claude", dashModel: "opus", claude: "1" }).env.MERGELIGHT_MODEL, "sonnet");
+
+  // Review passes --model, --verify-model, --effort, and drops a model if its provider switched or checker fell back.
+  assert.match(
+    reviewArgs({ provider: "claude", verify: "codex", claudeToken: "t", codexLoggedIn: true, model: "opus", modelProvider: "claude", verifyModel: "gpt-5.4", verifyModelProvider: "codex", effort: "medium" }),
+    /--model opus --verify-model gpt-5\.4 --effort medium/,
+  );
+  const fellBack = reviewArgs({ provider: "claude", verify: "codex", claudeToken: "t", codexLoggedIn: false, model: "opus", modelProvider: "claude", verifyModel: "gpt-5.4", verifyModelProvider: "codex" });
+  assert.match(fellBack, /--model opus/);
+  assert.doesNotMatch(fellBack, /--verify-model/);
+  const switched = reviewArgs({ provider: "claude", verify: "claude", claudeToken: "t", model: "gpt-5.4", modelProvider: "codex" });
+  assert.doesNotMatch(switched, /--model/);
 });

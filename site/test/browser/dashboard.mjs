@@ -75,6 +75,20 @@ const WRITTEN = {
   },
   4004: { repos: [{ id: 801, name: 'fresh/app', can_write_skills: false }], skills: [] },
 };
+const AI_SETTINGS = {
+  1001: {
+    can_set_org: true,
+    org: null,
+    repos: [{ id: 501, name: 'acme/widgets', can_set: true }, { id: 502, name: 'acme/api', can_set: false }],
+    overrides: [],
+  },
+  4004: {
+    can_set_org: false,
+    org: null,
+    repos: [{ id: 801, name: 'fresh/app', can_set: false }],
+    overrides: [],
+  },
+};
 const OVERVIEWS = {
   1001: {
     org: { id: 1001, login: 'acme' },
@@ -97,10 +111,11 @@ const turnOn = (id, login) => {
   SKILLS[id] ??= { repos: repos.map((r) => ({ ...r, can_pick_skills: true })), skills: [] };
   CHECKS[id] ??= { repos: repos.map((r) => ({ ...r, can_set_checks: true })), checks: [] };
   WRITTEN[id] ??= { repos: repos.map((r) => ({ ...r, can_write_skills: true })), skills: [] };
+  AI_SETTINGS[id] ??= { can_set_org: true, org: null, repos: repos.map((r) => ({ ...r, can_set: true })), overrides: [] };
 };
 /** Takes an org that a test turned on off again, so the next test finds it as it was. */
 const turnOff = (id) => {
-  for (const lists of [OVERVIEWS, RULES, SKILLS, CHECKS, WRITTEN]) delete lists[id];
+  for (const lists of [OVERVIEWS, RULES, SKILLS, CHECKS, WRITTEN, AI_SETTINGS]) delete lists[id];
 };
 /** Paddle.js as the tests fake it: it keeps what the page asked for, and the payment goes through at once. */
 const FAKE_PADDLE = `window.__paddle = {};
@@ -138,6 +153,10 @@ async function open(name, { signedOutAfter = Infinity, serverDown = false, forge
   /** Checks the page asked the server to add and to remove. */
   const checksAdded = [];
   const checksRemoved = [];
+  /** Review AI settings state for this test run. */
+  const aiState = Object.fromEntries(Object.entries(AI_SETTINGS).map(([k, v]) => [k, structuredClone(v)]));
+  const aiSaves = [];
+  const aiRemovals = [];
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 2 });
   const errors = [];
@@ -285,6 +304,36 @@ async function open(name, { signedOutAfter = Infinity, serverDown = false, forge
         const fresh = checksAdded.map((c, i) => ({ id: 301 + i, ...c, repo: 'acme/widgets', by: 'ada', created_at: new Date().toISOString(), can_remove: true }));
         return json(req, { ...own, checks: [...own.checks, ...(checks[1] === '1001' ? fresh : [])].filter((c) => !checksRemoved.includes(c.id)) });
       }
+      const ai = /^\/v1\/orgs\/(\d+)\/ai-settings(?:\/(\d+))?$/.exec(u.pathname);
+      if (ai) {
+        if (!aiState[ai[1]] && AI_SETTINGS[ai[1]]) aiState[ai[1]] = structuredClone(AI_SETTINGS[ai[1]]);
+        if (!aiState[ai[1]]) return json(req, { error: 'not_connected' }, 404);
+      }
+      if (ai && m === 'POST') {
+        const body = JSON.parse(req.postData());
+        aiSaves.push(body);
+        const state = aiState[ai[1]];
+        const empty = !body.provider && !body.verify_with && !body.effort;
+        const entry = { provider: body.provider ?? null, model: body.model ?? null, verify_with: body.verify_with ?? null, verify_model: body.verify_model ?? null, effort: body.effort ?? null, by: 'ada', updated_at: new Date().toISOString() };
+        if (body.repo_id === null) {
+          state.org = empty ? null : entry;
+        } else {
+          state.overrides = state.overrides.filter((o) => o.repo_id !== body.repo_id);
+          if (!empty) {
+            const repo = state.repos.find((r) => r.id === body.repo_id);
+            state.overrides.push({ ...entry, repo_id: body.repo_id, repo: repo?.name ?? 'acme/widgets', can_edit: true });
+          }
+        }
+        return json(req, { ok: true, cleared: empty });
+      }
+      if (ai && m === 'DELETE') {
+        const repoId = Number(ai[2]);
+        aiRemovals.push(repoId);
+        const state = aiState[ai[1]];
+        state.overrides = state.overrides.filter((o) => o.repo_id !== repoId);
+        return req.respond({ status: 204, headers: cors });
+      }
+      if (ai) return json(req, aiState[ai[1]]);
       const memories = /^\/v1\/orgs\/(\d+)\/memories(?:\/(\d+))?$/.exec(u.pathname);
       if (memories && m === 'DELETE') {
         if (forgetFails) return json(req, { error: 'server_error' }, 500);
@@ -388,7 +437,7 @@ async function open(name, { signedOutAfter = Infinity, serverDown = false, forge
     return { href, state };
   };
   console.log(`\n== ${name}`);
-  return { page, plans, calls, deletes, exchanges, renewals, forgotten, added, removed, skillsAdded, skillsRemoved, written, writtenRemoved, checksAdded, checksRemoved, errors, text, click, toggleMenu, menu, view, options, choose, dialog, signIn, comeBackFromGitHub, shot: (file) => page.screenshot({ path: `${out}${file}.png`, fullPage: true }).catch(() => {}) };
+  return { page, plans, calls, deletes, exchanges, renewals, forgotten, added, removed, skillsAdded, skillsRemoved, written, writtenRemoved, checksAdded, checksRemoved, aiSaves, aiRemovals, errors, text, click, toggleMenu, menu, view, options, choose, dialog, signIn, comeBackFromGitHub, shot: (file) => page.screenshot({ path: `${out}${file}.png`, fullPage: true }).catch(() => {}) };
 }
 const done = async (t) => {
   if (t.errors.length) { console.log('  page errors', t.errors.slice(0, 3)); failures++; }
@@ -1013,6 +1062,67 @@ const done = async (t) => {
   expect(setupHref === '/setup/', `banner links to /setup/ (${setupHref})`);
   delete OVERVIEWS[1001].latest_version;
   OVERVIEWS[1001].repos = savedRepos;
+  await done(t);
+}
+
+{
+  const t = await open('review-ai-settings');
+  await t.signIn();
+  await wait(400);
+  await t.view('Settings');
+  await wait(300);
+  expect(/Review AI/.test(await t.text()), 'Settings shows the Review AI card');
+
+  // Org owner picks Claude (opus) reviewing, Codex checking, and medium effort, then saves.
+  await t.page.click('[aria-label="Who reviews"]');
+  await wait(300);
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Claude'))?.click());
+  await wait(250);
+  await t.page.type('[aria-label="Reviewer model"]', 'opus');
+  await t.page.click('[aria-label="Who checks findings"]');
+  await wait(300);
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Codex'))?.click());
+  await wait(250);
+  await t.page.click('[aria-label="Reasoning effort"]');
+  await wait(300);
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Medium'))?.click());
+  await wait(250);
+  await t.click('main button', 'Save');
+  await wait(600);
+  expect(
+    t.aiSaves.length === 1 && t.aiSaves[0].repo_id === null && t.aiSaves[0].provider === 'claude' && t.aiSaves[0].model === 'opus' && t.aiSaves[0].verify_with === 'codex' && t.aiSaves[0].effort === 'medium',
+    `saves org Review AI settings (${JSON.stringify(t.aiSaves[0])})`,
+  );
+  expect(/Reset to automatic/.test(await t.text()) && /Updated by ada/.test(await t.text()), 'shows reset control and audit attribution after saving');
+
+  // Repo admin adds a per-repository override for acme/widgets, sees it listed, then removes it.
+  await t.click('main button', 'Add override');
+  await wait(400);
+  await t.page.click('[role=dialog] [aria-label="Who reviews"]');
+  await wait(300);
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Codex'))?.click());
+  await wait(250);
+  await t.page.type('[role=dialog] [aria-label="Reviewer model"]', 'gpt-5.4');
+  await t.click('[role=dialog] button', 'Save override');
+  await wait(600);
+  const withOverride = await t.text();
+  expect(/acme\/widgets/.test(withOverride) && /Reviews with Codex \(gpt-5\.4\)/.test(withOverride), 'lists the saved repository override');
+  await t.page.click('[aria-label="Remove AI override for acme/widgets"]');
+  await wait(300);
+  await t.click('[data-slot=popover-content] button', 'Remove');
+  await wait(600);
+  expect(t.aiRemovals.length === 1 && t.aiRemovals[0] === 501, 'removes the repository override via DELETE');
+  expect(/No repository overrides/.test(await t.text()), 'returns to empty overrides state');
+
+  // Org owner resets the org default back to automatic.
+  await t.click('main button', 'Reset to automatic');
+  await wait(600);
+  expect(t.aiSaves.length === 3 && t.aiSaves[2].provider === null && t.aiSaves[2].verify_with === null && t.aiSaves[2].effort === null, 'resets org default to automatic');
+
+  // Non-owner org shows read-only notice.
+  await t.menu('Switch org', 'fresh');
+  await wait(400);
+  expect(/Only an owner of fresh can change the org default/.test(await t.text()), 'non-owner sees read-only notice on org default');
   await done(t);
 }
 

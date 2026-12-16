@@ -127,7 +127,7 @@ With `server` set, Mergelight's program talks to it before the AI starts and aft
 
 - **Numbers for each review:** the repository's name and id, the pull request number, the commit, the result, how many findings of each kind, which AI and model ran, which Mergelight version ran and whether it is pinned, how long it took and the size of the change.
 - **Declined findings:** the title, file and lines, the reason, who declined it, when, and in which pull request. This is the only text about your code it holds. A decision nobody needed for 90 days is deleted.
-- **Your team's rules, checks and written skills,** with who set them. For a skill folder picked from your repository, only its path.
+- **Your team's rules, checks, written skills and review AI settings,** with who set them. For a skill folder picked from your repository, only its path.
 - **A log of changes** that can't be edited: who changed what, and when.
 
 Never stored: code, diffs, findings nobody declined, pull request titles, AI logins.
@@ -138,7 +138,7 @@ Never stored: code, diffs, findings nobody declined, pull request titles, AI log
 - **A pass works for one server.** It is made for that server's own address. Another server refuses it, and so does the token server, so a pass sent to the dashboard server can never become a GitHub token.
 - **The database keeps organizations apart by itself.** Every table has row-level security: a database rule that shows each request only the rows of its own organization. It holds for the table's owner too, and the server refuses to start as a database role that could skip it.
 - **The server holds no GitHub key.**
-- **A review run can only read your rules, checks and skills.** Setting one takes an admin of the repository, or an owner of the organization for a rule that covers every repository.
+- **A review run can only read your rules, checks, skills and review AI settings.** Setting one takes an admin of the repository, or an owner of the organization for a setting that covers every repository.
 - **A server that is down or slow can't stop a review.** Each question to it gets 10 seconds. The review then runs without your team's rules, checks and skills, and says so.
 
 ### Signing in and deleting

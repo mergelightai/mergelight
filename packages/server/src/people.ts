@@ -14,7 +14,7 @@ import { checkoutData, paddleCall, readSubscription, type PaddleConfig } from ".
 import { connectOrg, deleteOrg, isId, MEMORY_DAYS, withOrg, type Db, type Pool } from "./db.js";
 import { DEFAULT_SIGN_IN_APP, lookUp, looksLikePersonToken, type Person, type Reach } from "./github.js";
 import { NO_GRANTS, planOf, WORKING, type Grants, type PlanName } from "./plan.js";
-import { hiddenCharacter, isCheckName, isLineOfText, isPathPattern, isSkillPath, isSkillText, plainEmoji, SKILL_TEXT_MAX } from "./validate.js";
+import { hiddenCharacter, isCheckName, isLineOfText, isModelName, isPathPattern, isSkillPath, isSkillText, plainEmoji, SKILL_TEXT_MAX } from "./validate.js";
 
 /**
  * How long what GitHub said at sign-in is trusted. Someone who loses access on GitHub stops seeing
@@ -59,6 +59,27 @@ const MAX_WRITTEN_SKILLS = 10;
 const MAX_SKILL_BODY = 48_000;
 /** The most developers one plan is for. Paddle's prices take this as their largest quantity. */
 const MAX_SEATS = 1000;
+const AI_PROVIDERS = new Set(["codex", "claude", "antigravity"]);
+const AI_EFFORTS = new Set(["low", "medium", "high"]);
+
+/** Checks one optional field against a fixed list; empty string and null both mean "leave default". */
+function optionalChoice<T extends string>(value: unknown, allowed: ReadonlySet<string>, label: string): T | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string" || !allowed.has(value)) throw new HttpError(400, "bad_request", `${label} isn't valid.`);
+  return value as T;
+}
+
+/** Checks one optional model name; empty string and null both mean "use the AI's default". */
+function optionalModel(value: unknown, label: string): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") throw new HttpError(400, "bad_request", `${label} isn't valid.`);
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  refuseHidden({ [label]: trimmed });
+  if (!isModelName(trimmed)) throw new HttpError(400, "bad_request", `${label} isn't valid. Use letters, digits and . : / @ [ ] _ - only.`);
+  return trimmed;
+}
+
 /** Checks one repository can have. Each one that applies is one more AI run in every review, on the team's own plan. */
 const MAX_CHECKS = 5;
 
@@ -844,12 +865,165 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
     return { status: 204, body: null };
   }
 
+  /** Which AI reviews and which checks findings: org default and per-repository overrides visible to this person. */
+  async function aiSettings(session: Session, orgId: number): Promise<{ status: number; body: unknown }> {
+    const reach = session.reach.get(orgId);
+    if (!reach) throw new HttpError(404, "not_found", "No such org.");
+    const rows = await withOrg(pool, orgId, async (db) => {
+      if (!(await planOf(db, orgId, grants)).connected) return null;
+      return (
+        await db.query(
+          "select repo_id, provider, model, verify_with, verify_model, effort, updated_by, updated_at from ai_settings where repo_id is null or repo_id = any($1::bigint[]) order by repo_id nulls first",
+          [[...reach.repos.keys()]],
+        )
+      ).rows;
+    });
+    if (!rows) throw new HttpError(404, "not_connected", "This org hasn't turned the Mergelight dashboard on.");
+    const orgRow = rows.find((r) => r.repo_id === null) ?? null;
+    const overrides = rows
+      .filter((r) => r.repo_id !== null)
+      .map((r) => {
+        const repoId = Number(r.repo_id);
+        const repo = reach.repos.get(repoId);
+        return {
+          repo_id: repoId,
+          repo: repo?.name ?? "",
+          provider: r.provider,
+          model: r.model,
+          verify_with: r.verify_with,
+          verify_model: r.verify_model,
+          effort: r.effort,
+          by: r.updated_by,
+          updated_at: r.updated_at,
+          can_edit: repo?.admin === true,
+        };
+      });
+    return {
+      status: 200,
+      body: {
+        can_set_org: reach.admin,
+        org: orgRow
+          ? {
+              provider: orgRow.provider,
+              model: orgRow.model,
+              verify_with: orgRow.verify_with,
+              verify_model: orgRow.verify_model,
+              effort: orgRow.effort,
+              by: orgRow.updated_by,
+              updated_at: orgRow.updated_at,
+            }
+          : null,
+        repos: [...reach.repos].map(([id, r]) => ({ id, name: r.name, can_set: r.admin })),
+        overrides,
+      },
+    };
+  }
+
+  /** Saves or clears the org default or a repository override for who reviews and who checks findings. */
+  async function saveAiSettings(session: Session, orgId: number, request: Request): Promise<{ status: number; body: unknown }> {
+    const reach = session.reach.get(orgId);
+    if (!reach) throw new HttpError(404, "not_found", "No such org.");
+    const raw = await request.text();
+    if (Buffer.byteLength(raw) > MAX_RULE_BODY) throw new HttpError(413, "too_large", "That is too large.");
+    let body: unknown;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      throw new HttpError(400, "bad_request", "That isn't JSON.");
+    }
+    if (typeof body !== "object" || body === null || Array.isArray(body)) throw new HttpError(400, "bad_request", "That isn't a valid AI setting.");
+    const { repo_id = null, provider: rawProvider, model: rawModel, verify_with: rawVerify, verify_model: rawVerifyModel, effort: rawEffort } = body as Record<string, unknown>;
+    if (repo_id !== null && !isId(repo_id)) throw new HttpError(400, "bad_request", "The repository isn't valid.");
+    const repo = repo_id === null ? null : reach.repos.get(repo_id);
+    if (repo_id !== null && !repo) throw new HttpError(404, "not_found", "No such repository.");
+    if (repo_id === null ? !reach.admin : !repo!.admin) {
+      throw new HttpError(403, "read_only", repo_id === null ? "Only an owner of the org can change the org default." : "Only an admin of this repository can change its AI settings.");
+    }
+    const provider = optionalChoice<"codex" | "claude" | "antigravity">(rawProvider, AI_PROVIDERS, "The reviewer AI");
+    const model = optionalModel(rawModel, "The reviewer model");
+    const verify_with = optionalChoice<"codex" | "claude" | "antigravity">(rawVerify, AI_PROVIDERS, "The checker AI");
+    const verify_model = optionalModel(rawVerifyModel, "The checker model");
+    const effort = optionalChoice<"low" | "medium" | "high">(rawEffort, AI_EFFORTS, "The reasoning effort");
+    if (model && !provider) throw new HttpError(400, "bad_request", "Pick which AI reviews before naming a specific reviewer model.");
+    if (verify_model && !verify_with) throw new HttpError(400, "bad_request", "Pick which AI checks findings before naming a specific checker model.");
+
+    const empty = !provider && !verify_with && !effort;
+    const outcome = await withOrg(pool, orgId, async (db) => {
+      const plan = await planOf(db, orgId, grants, { lock: true });
+      if (!plan.connected) return null;
+      if (empty) {
+        const deleted = repo_id === null
+          ? await db.query("delete from ai_settings where repo_id is null returning id")
+          : await db.query("delete from ai_settings where repo_id = $1 returning id", [repo_id]);
+        if ((deleted.rowCount ?? 0) > 0) await record(db, orgId, session.person, "ai_settings_cleared", { repo_id });
+        return "cleared";
+      }
+      if (!plan.dashboard) return "ended";
+      if (repo_id !== null) {
+        await db.query("insert into repos (org_id, id, name) values ($1, $2, $3) on conflict (org_id, id) do nothing", [orgId, repo_id, repo!.name]);
+        await db.query(
+          `insert into ai_settings (org_id, repo_id, provider, model, verify_with, verify_model, effort, updated_by, updated_by_id, updated_at)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+           on conflict (org_id, repo_id) where repo_id is not null do update set
+             provider = excluded.provider,
+             model = excluded.model,
+             verify_with = excluded.verify_with,
+             verify_model = excluded.verify_model,
+             effort = excluded.effort,
+             updated_by = excluded.updated_by,
+             updated_by_id = excluded.updated_by_id,
+             updated_at = now()`,
+          [orgId, repo_id, provider, model, verify_with, verify_model, effort, session.person.login, session.person.id],
+        );
+      } else {
+        await db.query(
+          `insert into ai_settings (org_id, repo_id, provider, model, verify_with, verify_model, effort, updated_by, updated_by_id, updated_at)
+           values ($1, null, $2, $3, $4, $5, $6, $7, $8, now())
+           on conflict (org_id) where repo_id is null do update set
+             provider = excluded.provider,
+             model = excluded.model,
+             verify_with = excluded.verify_with,
+             verify_model = excluded.verify_model,
+             effort = excluded.effort,
+             updated_by = excluded.updated_by,
+             updated_by_id = excluded.updated_by_id,
+             updated_at = now()`,
+          [orgId, provider, model, verify_with, verify_model, effort, session.person.login, session.person.id],
+        );
+      }
+      await record(db, orgId, session.person, "ai_settings_updated", { repo_id, provider, model, verify_with, verify_model, effort });
+      return "saved";
+    });
+    if (outcome === null) throw new HttpError(404, "not_connected", "This org hasn't turned the Mergelight dashboard on.");
+    if (outcome === "ended") throw planEnded();
+    return { status: 200, body: { ok: true, cleared: outcome === "cleared" } };
+  }
+
+  /** Removes a repository's AI override so it falls back to the org default. */
+  async function removeAiOverride(session: Session, orgId: number, repoId: number): Promise<{ status: number; body: unknown }> {
+    const reach = session.reach.get(orgId);
+    if (!reach) throw new HttpError(404, "not_found", "No such org.");
+    const repo = reach.repos.get(repoId);
+    if (!repo) throw new HttpError(404, "not_found", "No such repository.");
+    if (!repo.admin) throw new HttpError(403, "read_only", "Only an admin of this repository can change its AI settings.");
+    const outcome = await withOrg(pool, orgId, async (db) => {
+      if (!(await planOf(db, orgId, grants)).connected) return "not_connected";
+      const deleted = await db.query("delete from ai_settings where repo_id = $1 returning id", [repoId]);
+      if ((deleted.rowCount ?? 0) === 0) return "missing";
+      await record(db, orgId, session.person, "ai_settings_cleared", { repo_id: repoId });
+      return "gone";
+    });
+    if (outcome === "not_connected") throw new HttpError(404, "not_connected", "This org hasn't turned the Mergelight dashboard on.");
+    if (outcome === "missing") throw new HttpError(404, "not_found", "No AI override for this repository.");
+    return { status: 204, body: null };
+  }
+
   /**
    * Answers a dashboard request, or returns null when the path isn't the dashboard's.
    * pathname has the server's mount path already taken off.
    */
   return async function handle(request: Request, pathname: string): Promise<Response | null> {
-    const org = /^\/v1\/orgs\/(\d{1,18})\/(overview|memories|rules|skills|checks|written-skills)(?:\/(\d{1,18}))?$/.exec(pathname);
+    const org = /^\/v1\/orgs\/(\d{1,18})\/(overview|memories|rules|skills|checks|written-skills|ai-settings)(?:\/(\d{1,18}))?$/.exec(pathname);
     // The org itself: deleting it deletes everything stored for it.
     const whole = /^\/v1\/orgs\/(\d{1,18})$/.exec(pathname);
     // What the org pays for: GET it, POST change to change the plan or seats, POST portal for a link to Paddle's portal,
@@ -863,7 +1037,7 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
     const origin = request.headers.get("origin");
     if (origin && !origins.includes(origin)) return json(403, { error: "origin_not_allowed" }, {});
     const cors: Record<string, string> = origin ? { "access-control-allow-origin": origin, vary: "Origin" } : {};
-    const writable = org ? ["rules", "skills", "checks", "written-skills"].includes(org[2]!) : false;
+    const writable = org ? ["rules", "skills", "checks", "written-skills", "ai-settings"].includes(org[2]!) : false;
     const methods = billing ? (billing[2] ? "POST" : "GET") : whole ? "DELETE" : !org ? "POST, DELETE" : org[3] ? "DELETE" : writable ? "GET, POST" : "GET";
     if (request.method === "OPTIONS") {
       return json(204, null, { ...cors, "access-control-allow-methods": methods, "access-control-allow-headers": "authorization, content-type", "access-control-max-age": "600" });
@@ -891,11 +1065,12 @@ export function createPeopleApi({ pool, origins, signInApp = DEFAULT_SIGN_IN_APP
         if (!allowed.includes(request.method)) return json(405, { error: "method_not_allowed" }, cors);
         if (!isId(orgId) || (itemId !== null && !isId(itemId))) throw new HttpError(404, "not_found", "No such org.");
         const { session } = sessionOf(request, at);
-        if (itemId !== null) result = what === "rules" ? await removeRule(session, orgId, itemId) : what === "skills" ? await removeSkill(session, orgId, itemId) : what === "checks" ? await removeCheck(session, orgId, itemId) : what === "written-skills" ? await removeWrittenSkill(session, orgId, itemId) : await forget(session, orgId, itemId);
+        if (itemId !== null) result = what === "rules" ? await removeRule(session, orgId, itemId) : what === "skills" ? await removeSkill(session, orgId, itemId) : what === "checks" ? await removeCheck(session, orgId, itemId) : what === "written-skills" ? await removeWrittenSkill(session, orgId, itemId) : what === "ai-settings" ? await removeAiOverride(session, orgId, itemId) : await forget(session, orgId, itemId);
         else if (what === "rules") result = request.method === "POST" ? await addRule(session, orgId, request) : await rules(session, orgId);
         else if (what === "skills") result = request.method === "POST" ? await addSkill(session, orgId, request) : await skills(session, orgId);
         else if (what === "checks") result = request.method === "POST" ? await addCheck(session, orgId, request) : await checks(session, orgId);
         else if (what === "written-skills") result = request.method === "POST" ? await addWrittenSkill(session, orgId, request) : await writtenSkills(session, orgId);
+        else if (what === "ai-settings") result = request.method === "POST" ? await saveAiSettings(session, orgId, request) : await aiSettings(session, orgId);
         else result = what === "memories" ? await memories(session, orgId) : await overview(session, orgId);
       } else if (request.method === "POST") {
         result = await signIn(request, at);

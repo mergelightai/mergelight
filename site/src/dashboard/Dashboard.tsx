@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { addCheck, addRule, addSkill, deleteOrgData, finishSignIn, forgetDecision, loadChecks, loadDecisions, loadOverview, loadRules, loadSkills, mayRenew, NotConnected, rememberedSession, removeCheck, removeRule, removeSkill, SignedOut, signInUrl, signOut, tidyAddress, type Checks, type Decision, type Overview, type Rules, type Session, type Skills } from './api';
+import { addCheck, addRule, addSkill, deleteOrgData, finishSignIn, forgetDecision, loadAiSettings, loadChecks, loadDecisions, loadOverview, loadRules, loadSkills, mayRenew, NotConnected, rememberedSession, removeAiOverride, removeCheck, removeRule, removeSkill, saveAiSettings, SignedOut, signInUrl, signOut, tidyAddress, type AiSettings, type Checks, type Decision, type Overview, type Rules, type Session, type Skills } from './api';
 import { AppShell, VIEWS, type ViewId } from './AppShell';
 import { loadBilling, PlanPicker, PortalButton, type Billing } from './Billing';
 import { claimTab, forgetTab, keepOrg, keptOrg, keepView, keptView, takeResume } from './kit';
@@ -24,7 +24,7 @@ function fromHash(): ViewId {
   return kept && ALL_VIEWS.includes(kept) ? kept : 'reviews';
 }
 
-type View = { kind: 'loading' } | { kind: 'ready'; at: number; overview: Overview; decisions: Decision[]; total: number; rules: Rules | null; skills: Skills | null; checks: Checks | null; billing: Billing | null } | { kind: 'off'; billing: Billing | null } | { kind: 'error' };
+type View = { kind: 'loading' } | { kind: 'ready'; at: number; overview: Overview; decisions: Decision[]; total: number; rules: Rules | null; skills: Skills | null; checks: Checks | null; billing: Billing | null; aiSettings: AiSettings | null } | { kind: 'off'; billing: Billing | null } | { kind: 'error' };
 
 export default function Dashboard() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -105,8 +105,12 @@ export default function Dashboard() {
     });
     // What the org pays for. Without it the page still shows everything else, with no plan to pick.
     const billing = loadBilling(session, org.id).catch(() => null);
-    Promise.all([loadOverview(session, org.id), decisions, rules, skills, checks, billing])
-      .then(([overview, { decisions, total }, rules, skills, checks, billing]) => !gone && setView({ kind: 'ready', at: Date.now(), overview, decisions, total, rules, skills, checks, billing }))
+    const aiSettings = loadAiSettings(session, org.id).catch((err) => {
+      if (err instanceof SignedOut || err instanceof NotConnected) throw err;
+      return null;
+    });
+    Promise.all([loadOverview(session, org.id), decisions, rules, skills, checks, billing, aiSettings])
+      .then(([overview, { decisions, total }, rules, skills, checks, billing, aiSettings]) => !gone && setView({ kind: 'ready', at: Date.now(), overview, decisions, total, rules, skills, checks, billing, aiSettings }))
       .catch((err) => {
         if (gone) return;
         if (err instanceof SignedOut) {
@@ -324,6 +328,21 @@ export default function Dashboard() {
           canDelete={ready.overview.can_delete === true}
           session={session}
           billing={ready.billing}
+          aiSettings={ready.aiSettings}
+          planEnded={ready.overview.plan_ended === true}
+          onSaveAiSettings={async (input) => {
+            await signedIn(() => saveAiSettings(session, org.id, input));
+            const aiSettings = await loadAiSettings(session, org.id).catch(() => null);
+            if (aiSettings) setView((v) => (v.kind === 'ready' ? { ...v, aiSettings } : v));
+          }}
+          onRemoveAiOverride={async (repoId) => {
+            await signedIn(() => removeAiOverride(session, org.id, repoId));
+            setView((v) =>
+              v.kind === 'ready' && v.aiSettings
+                ? { ...v, aiSettings: { ...v.aiSettings, overrides: v.aiSettings.overrides.filter((o) => o.repo_id !== repoId) } }
+                : v,
+            );
+          }}
           signedIn={signedIn}
           onBillingChanged={reload}
           onDelete={async (confirm) => {
