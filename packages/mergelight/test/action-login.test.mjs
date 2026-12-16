@@ -622,4 +622,8 @@ test("dashboard AI settings steer who reviews, who checks, models and effort, wh
   assert.doesNotMatch(fellBack, /--verify-model/);
   const switched = reviewArgs({ provider: "claude", verify: "claude", claudeToken: "t", model: "gpt-5.4", modelProvider: "codex" });
   assert.doesNotMatch(switched, /--model/);
+
+  // Jobs runs skip the dashboard Review AI lookup so picking Antigravity for reviews never disables Jobs.
+  const readAi = action.slice(action.indexOf("- name: Read dashboard AI settings\n"), action.indexOf("- name: Choose who reviews and who checks\n"));
+  assert.match(readAi, /inputs\.run != 'jobs'/);
 });

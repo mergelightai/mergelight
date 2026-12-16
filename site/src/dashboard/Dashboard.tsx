@@ -354,6 +354,7 @@ export default function Dashboard() {
           aiSettings={ready.aiSettings}
           aiStale={ready.aiStale}
           planEnded={ready.overview.plan_ended === true}
+          resume={resume}
           onSaveAiSettings={async (input) => {
             await signedIn(() => saveAiSettings(session, org.id, input));
             return refreshAiSettings();

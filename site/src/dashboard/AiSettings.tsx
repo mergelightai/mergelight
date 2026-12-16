@@ -1,13 +1,13 @@
 // Org-wide and per-repository AI settings: who reviews pull requests, who checks findings,
 // optional specific models, and reasoning effort. Takes effect on the next review without editing workflows.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { BrainIcon, PencilIcon, PlusIcon } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { SignedOut, type AiEffort, type AiProvider, type AiSettings, type AiSettingsInput, type Org, type OrgAiConfig, type RepoAiOverride } from './api';
 import { ago } from './format';
-import { Choose, Code, Confirm, Field, GlassCard, ReadOnly, TextInput, type Choice } from './kit';
+import { Choose, Code, Confirm, Field, GlassCard, markResume, ReadOnly, TextInput, type Choice } from './kit';
 
 const AUTO = 'auto';
 
@@ -52,6 +52,11 @@ interface Draft {
   effort: string;
 }
 
+interface RepoDraft extends Draft {
+  repoId: string;
+  editing: boolean;
+}
+
 const fromConfig = (c: OrgAiConfig | null | undefined): Draft => ({
   provider: c?.provider ?? AUTO,
   model: c?.model ?? '',
@@ -59,6 +64,9 @@ const fromConfig = (c: OrgAiConfig | null | undefined): Draft => ({
   verify_model: c?.verify_model ?? '',
   effort: c?.effort ?? AUTO,
 });
+
+const configKey = (c: OrgAiConfig | null | undefined): string =>
+  `${c?.provider ?? ''}|${c?.model ?? ''}|${c?.verify_with ?? ''}|${c?.verify_model ?? ''}|${c?.effort ?? ''}`;
 
 const toPayload = (repoId: number | null, d: Draft): AiSettingsInput => {
   const provider = d.provider === AUTO ? null : (d.provider as AiProvider);
@@ -84,6 +92,25 @@ function sameConfig(a: AiSettingsInput, b: OrgAiConfig | null): boolean {
   );
 }
 
+/** Reads a tab-scoped draft from sessionStorage (cleared automatically by forgetTab via the draft prefix). */
+function readDraft<T>(key: string): T | null {
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(key: string, value: unknown | null): void {
+  try {
+    if (value === null) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* Without storage a draft lives only as long as the page. */
+  }
+}
+
 /** One-line summary of an org default or repo override for read-only display and override rows. */
 function describeConfig(c: Pick<OrgAiConfig, 'provider' | 'model' | 'verify_with' | 'verify_model' | 'effort'>, isOverride: boolean): string {
   const parts: string[] = [];
@@ -99,6 +126,18 @@ function AiFields({ draft, onChange, disabled, scope }: { draft: Draft; onChange
   const revChoices = scope === 'repo' ? [{ value: AUTO, label: 'Org default', note: 'Inherits the org default or workflow' }, ...REVIEWER_CHOICES.slice(1)] : REVIEWER_CHOICES;
   const chkChoices = scope === 'repo' ? [{ value: AUTO, label: 'Org default', note: 'Inherits the org default or workflow' }, ...CHECKER_CHOICES.slice(1)] : CHECKER_CHOICES;
   const effChoices = scope === 'repo' ? [{ value: AUTO, label: 'Org default' }, ...EFFORT_CHOICES.slice(1)] : EFFORT_CHOICES;
+
+  // When the same non-Claude AI reviews and checks, review.ts reuses the reviewer model if checker model is blank.
+  const sameNonClaude = Boolean(chkProvider && chkProvider !== 'claude' && revProvider === chkProvider);
+  const customRevModel = draft.model.trim();
+  const checkerPlaceholder = !chkProvider ? 'Default' : sameNonClaude && customRevModel ? customRevModel : MODEL_PLACEHOLDER[chkProvider];
+  const checkerHint = !chkProvider
+    ? 'Pick a checker AI first to set a model.'
+    : sameNonClaude && customRevModel
+      ? 'Leave blank to reuse the reviewer model above.'
+      : sameNonClaude
+        ? 'Leave blank for this AI\u2019s default (or the reviewer model if one is set).'
+        : 'Leave blank for this AI\u2019s default model.';
 
   return (
     <div className="grid gap-4">
@@ -134,14 +173,14 @@ function AiFields({ draft, onChange, disabled, scope }: { draft: Draft; onChange
             placeholder="Pick an AI"
           />
         </Field>
-        <Field label="Checker model (optional)" hint={chkProvider ? 'Leave blank for this AI\u2019s default model.' : 'Pick a checker AI first to set a model.'}>
+        <Field label="Checker model (optional)" hint={checkerHint}>
           <TextInput
             aria-label="Checker model"
             value={draft.verify_model}
             maxLength={100}
             disabled={disabled || !chkProvider}
             onChange={(e) => onChange({ ...draft, verify_model: e.target.value })}
-            placeholder={chkProvider ? MODEL_PLACEHOLDER[chkProvider] : 'Default'}
+            placeholder={checkerPlaceholder}
             className="font-mono text-[13px]"
           />
         </Field>
@@ -156,41 +195,70 @@ function AiFields({ draft, onChange, disabled, scope }: { draft: Draft; onChange
 }
 
 function OverrideDialog({
+  orgId,
   open,
   onOpenChange,
   repos,
   overrides,
   editing,
+  restored,
+  onClearRestored,
   onSave,
 }: {
+  orgId: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   repos: { id: number; name: string }[];
   overrides: RepoAiOverride[];
   editing: RepoAiOverride | null;
+  restored: RepoDraft | null;
+  onClearRestored: () => void;
   onSave: (input: AiSettingsInput) => Promise<boolean>;
 }) {
+  const draftKey = `mergelight.dashboard.draft.${orgId}.ai-repo`;
   const [repoId, setRepoId] = useState<string>(() => (editing ? String(editing.repo_id) : repos[0] ? String(repos[0].id) : ''));
   const [draft, setDraft] = useState<Draft>(() => fromConfig(editing));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const wasOpen = useRef(false);
 
+  // Initialize only when opening (or when switching which override is being edited/restored), never on unrelated re-renders.
   useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !wasOpen.current;
+    wasOpen.current = open;
+    if (!justOpened) return;
+    if (restored && repos.some((r) => String(r.id) === restored.repoId)) {
+      setRepoId(restored.repoId);
+      setDraft({ provider: restored.provider, model: restored.model, verify_with: restored.verify_with, verify_model: restored.verify_model, effort: restored.effort });
+      setError(null);
+      return;
+    }
     const id = editing ? String(editing.repo_id) : repos.find((r) => !overrides.some((o) => o.repo_id === r.id))?.id ?? repos[0]?.id;
     const picked = id ? String(id) : '';
     setRepoId(picked);
     const existing = overrides.find((o) => String(o.repo_id) === picked);
     setDraft(fromConfig(editing ?? existing));
     setError(null);
-  }, [open, editing, repos, overrides]);
+  }, [open, editing, restored, repos, overrides]);
+
+  // Persist the open override form draft so an expired 15-minute session can restore it after re-sign-in.
+  useEffect(() => {
+    if (!open || !repoId) return;
+    writeDraft(draftKey, { repoId, editing: Boolean(editing), ...draft } satisfies RepoDraft);
+  }, [open, draftKey, repoId, editing, draft]);
 
   const payload = repoId ? toPayload(Number(repoId), draft) : null;
   const hasValue = Boolean(payload && (payload.provider || payload.verify_with || payload.effort));
   const repoChoices: Choice[] = repos.map((r) => ({ value: String(r.id), label: r.name }));
 
+  const close = () => {
+    writeDraft(draftKey, null);
+    onClearRestored();
+    onOpenChange(false);
+  };
+
   return (
-    <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
+    <Dialog open={open} onOpenChange={(next) => !busy && (next ? onOpenChange(true) : close())}>
       <DialogContent className="gap-0 rounded-[14px]! bg-transparent! p-0! ring-0! shadow-none! sm:max-w-lg" showCloseButton={false}>
         <div className="rounded-[14px] shadow-[0_24px_60px_-18px_rgb(0_0_0/0.75)]">
           <form
@@ -202,13 +270,13 @@ function OverrideDialog({
               setError(null);
               onSave(payload)
                 .then((refreshed) => {
-                  onOpenChange(false);
+                  close();
                   if (refreshed) toast.success('Repository AI settings saved');
                   else toast.warning('Saved, but the displayed settings could not refresh. Use Retry to reload them.');
                 })
                 .catch((err: unknown) => {
-                  if (err instanceof SignedOut) return;
-                  setError(err instanceof Error ? err.message : 'That did not work.');
+                  if (err instanceof SignedOut) markResume('settings#ai-repo');
+                  setError(err instanceof SignedOut ? 'Your session ran out. Signing you in again: your choices are kept.' : err instanceof Error ? err.message : 'That did not work.');
                 })
                 .finally(() => setBusy(false));
             }}
@@ -241,7 +309,7 @@ function OverrideDialog({
             </div>
             {error && <p className="mx-5 mb-4 rounded-[8px] bg-blocked/[0.1] px-3.5 py-2.5 text-[13px] text-blocked-ink shadow-[inset_0_0_0_1px_rgb(211_134_125/0.25)]">{error}</p>}
             <div className="flex items-center justify-end gap-2 border-t border-white/[0.06] bg-shell/60 px-5 py-3">
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
+              <Button type="button" variant="outline" onClick={close} disabled={busy}>
                 Cancel
               </Button>
               <Button type="submit" disabled={!hasValue || busy}>
@@ -260,6 +328,7 @@ export function AiSettingsCard({
   settings,
   planEnded,
   stale,
+  resume,
   onRetryRefresh,
   onSave,
   onRemoveOverride,
@@ -268,38 +337,70 @@ export function AiSettingsCard({
   settings: AiSettings;
   planEnded: boolean;
   stale: boolean;
+  resume: string | null;
   onRetryRefresh: () => Promise<boolean>;
   onSave: (input: AiSettingsInput) => Promise<boolean>;
   onRemoveOverride: (repoId: number) => Promise<void>;
 }) {
-  const [draft, setDraft] = useState<Draft>(() => fromConfig(settings.org));
+  const orgDraftKey = `mergelight.dashboard.draft.${org.id}.ai-org`;
+  const repoDraftKey = `mergelight.dashboard.draft.${org.id}.ai-repo`;
+  const savedOrgKey = configKey(settings.org);
+  const prevOrgKey = useRef(savedOrgKey);
+
+  const [draft, setDraft] = useState<Draft>(() => readDraft<Draft>(orgDraftKey) ?? fromConfig(settings.org));
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<RepoAiOverride | null>(null);
+  const [restoredRepo, setRestoredRepo] = useState<RepoDraft | null>(null);
 
+  // Sync the org form only when the saved org values actually change (never when saving a repo override refreshes the object).
   useEffect(() => {
+    if (prevOrgKey.current === savedOrgKey) return;
+    prevOrgKey.current = savedOrgKey;
+    writeDraft(orgDraftKey, null);
     setDraft(fromConfig(settings.org));
     setError(null);
-  }, [settings.org]);
+  }, [savedOrgKey, orgDraftKey, settings.org]);
 
   const payload = toPayload(null, draft);
   const dirty = !sameConfig(payload, settings.org);
   const isClearing = !payload.provider && !payload.verify_with && !payload.effort;
-  const adminRepos = settings.repos.filter((r) => r.can_set);
+  const adminRepos = useMemo(() => settings.repos.filter((r) => r.can_set), [settings.repos]);
+
+  // Persist unsaved org edits so an expired 15-minute session restores them after re-sign-in; clear once clean.
+  useEffect(() => {
+    if (!settings.can_set_org) return;
+    writeDraft(orgDraftKey, dirty ? draft : null);
+  }, [orgDraftKey, settings.can_set_org, dirty, draft]);
+
+  // Restore the repository override dialog after a sign-in renewal interrupted its save.
+  useEffect(() => {
+    if (resume !== 'settings#ai-repo') return;
+    const saved = readDraft<RepoDraft>(repoDraftKey);
+    if (!saved || !adminRepos.some((r) => String(r.id) === saved.repoId)) return;
+    setEditing(saved.editing ? (settings.overrides.find((o) => String(o.repo_id) === saved.repoId) ?? null) : null);
+    setRestoredRepo(saved);
+    setDialogOpen(true);
+  }, [resume, repoDraftKey, adminRepos, settings.overrides]);
 
   const submitOrg = (input: AiSettingsInput, message: string) => {
     setBusy(true);
     setError(null);
     onSave(input)
       .then((refreshed) => {
+        writeDraft(orgDraftKey, null);
         if (refreshed) toast.success(message);
         else toast.warning('Saved, but the displayed settings could not refresh. Use Retry to reload them.');
       })
       .catch((err: unknown) => {
-        if (err instanceof SignedOut) return;
-        setError(err instanceof Error ? err.message : 'That did not work.');
+        if (err instanceof SignedOut) {
+          // Keep the attempted values in storage even when Reset to automatic hit an expired session.
+          writeDraft(orgDraftKey, fromConfig({ ...input, by: '', updated_at: '' }));
+          markResume('settings#ai-org');
+        }
+        setError(err instanceof SignedOut ? 'Your session ran out. Signing you in again: your choices are kept.' : err instanceof Error ? err.message : 'That did not work.');
       })
       .finally(() => setBusy(false));
   };
@@ -309,6 +410,13 @@ export function AiSettingsCard({
       <p className="text-[14px] leading-relaxed text-ink-3">
         Choose which AI reviews pull requests and which AI checks the findings across {org.login}, without opening workflow pull requests. Each repository still needs the chosen AI&apos;s login saved as a GitHub Actions secret, and explicit <Code>provider:</Code> or <Code>verify-with:</Code> inputs in <Code>.github/workflows/mergelight.yml</Code> still take precedence.
       </p>
+      {planEnded && (
+        <div className="mt-4">
+          <ReadOnly>
+            The plan for {org.login} ended or is paused, so saved AI settings are inactive and reviews use workflow settings and automatic selection. Existing overrides can still be cleared.
+          </ReadOnly>
+        </div>
+      )}
       {stale && (
         <div role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] bg-human/[0.1] px-3.5 py-2.5 text-[13px] text-human-ink shadow-[inset_0_0_0_1px_rgb(232_186_102/0.28)]">
           <span>Your changes were saved, but the displayed settings could not be refreshed and may be out of date.</span>
@@ -338,9 +446,6 @@ export function AiSettingsCard({
             }}
           >
             <AiFields draft={draft} onChange={setDraft} disabled={busy || planEnded} scope="org" />
-            {planEnded && (
-              <ReadOnly>The plan for {org.login} ended or is paused, so new AI settings can&apos;t be saved. Existing overrides can still be cleared.</ReadOnly>
-            )}
             {error && <p role="alert" className="text-[13px] text-blocked-ink">{error}</p>}
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <Button type="submit" disabled={!dirty || busy || (planEnded && !isClearing)}>
@@ -391,6 +496,7 @@ export function AiSettingsCard({
               size="sm"
               className="gap-1.5"
               onClick={() => {
+                setRestoredRepo(null);
                 setEditing(null);
                 setDialogOpen(true);
               }}
@@ -424,6 +530,7 @@ export function AiSettingsCard({
                         className="gap-1.5"
                         aria-label={`Edit AI override for ${o.repo}`}
                         onClick={() => {
+                          setRestoredRepo(null);
                           setEditing(o);
                           setDialogOpen(true);
                         }}
@@ -461,11 +568,14 @@ export function AiSettingsCard({
 
       {adminRepos.length > 0 && (
         <OverrideDialog
+          orgId={org.id}
           open={dialogOpen}
           onOpenChange={setDialogOpen}
           repos={adminRepos}
           overrides={settings.overrides}
           editing={editing}
+          restored={restoredRepo}
+          onClearRestored={() => setRestoredRepo(null)}
           onSave={onSave}
         />
       )}

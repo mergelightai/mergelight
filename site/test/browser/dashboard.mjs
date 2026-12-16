@@ -131,7 +131,7 @@ const PRO_PRICE = PADDLE.prices.pro;
 let failures = 0;
 const expect = (ok, what) => { console.log(`  ${ok ? 'ok ' : 'FAIL'} ${what}`); if (!ok) failures++; };
 
-async function open(name, { signedOutAfter = Infinity, serverDown = false, forgetFails = false, signedOutOnAdd = false, signedOutOnWrite = false, noOrgs = false, skillsFail = false, aiRefreshFailsOnce = false, aiInitialFailsOnce = false, keptOn = false, billing = null } = {}) {
+async function open(name, { signedOutAfter = Infinity, serverDown = false, forgetFails = false, signedOutOnAdd = false, signedOutOnWrite = false, signedOutOnAiSave = false, noOrgs = false, skillsFail = false, aiRefreshFailsOnce = false, aiInitialFailsOnce = false, keptOn = false, billing = null } = {}) {
   /** For the tests that sell plans: each org's billing page, the orgs that paid since, and the plan changes asked for. */
   const plans = { billing: billing ?? {}, paid: new Set(), free: new Set(), changes: [], portals: 0 };
   /** Orgs the page asked the server to delete everything of, with what was typed. A deleted one is off from then on. */
@@ -312,6 +312,10 @@ async function open(name, { signedOutAfter = Infinity, serverDown = false, forge
         if (!aiState[ai[1]]) return json(req, { error: 'not_connected' }, 404);
       }
       if (ai && m === 'POST') {
+        if (signedOutOnAiSave && !addSignedOut) {
+          addSignedOut = true;
+          return json(req, { error: 'signed_out' }, 401);
+        }
         const body = JSON.parse(req.postData());
         aiSaves.push(body);
         const state = aiState[ai[1]];
@@ -1105,6 +1109,15 @@ const done = async (t) => {
   );
   expect(/Reset to automatic/.test(await t.text()) && /Updated by ada/.test(await t.text()), 'shows reset control and audit attribution after saving');
 
+  // Unsaved org edits survive saving a repository override.
+  await t.page.click('[aria-label="Who reviews"]');
+  await wait(300);
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Codex'))?.click());
+  await wait(250);
+  await t.page.type('[aria-label="Reviewer model"]', 'gpt-5.4');
+  // Same non-Claude reviewer + checker with a custom reviewer model explains that blank checker model reuses it.
+  expect(/Leave blank to reuse the reviewer model above\./.test(await t.text()), 'checker model hint reflects inheriting reviewer model on same non-Claude AI');
+
   // Repo admin adds a per-repository override for acme/widgets, sees it listed, then removes it.
   await t.click('main button', 'Add override');
   await wait(400);
@@ -1117,6 +1130,8 @@ const done = async (t) => {
   await wait(600);
   const withOverride = await t.text();
   expect(/acme\/widgets/.test(withOverride) && /Reviews with Codex \(gpt-5\.4\)/.test(withOverride), 'lists the saved repository override');
+  const keptModel = await t.page.evaluate(() => document.querySelector('[aria-label="Reviewer model"]')?.value);
+  expect(keptModel === 'gpt-5.4', `saving a repo override preserves unsaved org edits (${keptModel})`);
   await t.page.click('[aria-label="Remove AI override for acme/widgets"]');
   await wait(300);
   await t.click('[data-slot=popover-content] button', 'Remove');
@@ -1133,6 +1148,31 @@ const done = async (t) => {
   await t.menu('Switch org', 'fresh');
   await wait(400);
   expect(/Only an owner of fresh can change the org default/.test(await t.text()), 'non-owner sees read-only notice on org default');
+  await done(t);
+}
+
+{
+  // Saving a repository override after session expiry renews sign-in and restores the dialog and draft.
+  const t = await open('review-ai-session-ran-out', { signedOutOnAiSave: true });
+  await t.signIn();
+  await wait(400);
+  await t.view('Settings');
+  await wait(300);
+  await t.click('main button', 'Add override');
+  await wait(400);
+  await t.page.click('[role=dialog] [aria-label="Who reviews"]');
+  await wait(300);
+  await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Claude'))?.click());
+  await wait(250);
+  await t.page.type('[role=dialog] [aria-label="Reviewer model"]', 'sonnet');
+  await t.click('[role=dialog] button', 'Save override');
+  await wait(1600);
+  expect(t.renewals.length === 1 && t.aiSaves.length === 0, 'expired session on AI save renews sign-in without saving');
+  const restoredModel = await t.page.evaluate(() => document.querySelector('[role=dialog] [aria-label="Reviewer model"]')?.value);
+  expect(restoredModel === 'sonnet', `after re-sign-in, the override dialog re-opens with the draft intact (${restoredModel})`);
+  await t.click('[role=dialog] button', 'Save override');
+  await wait(600);
+  expect(t.aiSaves.length === 1 && t.aiSaves[0].repo_id === 501 && t.aiSaves[0].provider === 'claude' && t.aiSaves[0].model === 'sonnet', 'one more click saves the restored override');
   await done(t);
 }
 

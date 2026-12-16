@@ -22,6 +22,7 @@ export function SettingsView({
   aiSettings,
   aiStale,
   planEnded,
+  resume,
   onSaveAiSettings,
   onRemoveAiOverride,
   onRetryAiSettings,
@@ -37,6 +38,7 @@ export function SettingsView({
   aiSettings: AiSettings | null;
   aiStale: boolean;
   planEnded: boolean;
+  resume: string | null;
   onSaveAiSettings: (input: AiSettingsInput) => Promise<boolean>;
   onRemoveAiOverride: (repoId: number) => Promise<void>;
   onRetryAiSettings: () => Promise<boolean>;
@@ -54,7 +56,7 @@ export function SettingsView({
       <ViewHeader title="Settings" />
       <div className="grid max-w-2xl gap-6">
         {aiSettings ? (
-          <AiSettingsCard org={org} settings={aiSettings} planEnded={planEnded} stale={aiStale} onRetryRefresh={onRetryAiSettings} onSave={onSaveAiSettings} onRemoveOverride={onRemoveAiOverride} />
+          <AiSettingsCard org={org} settings={aiSettings} planEnded={planEnded} stale={aiStale} resume={resume} onRetryRefresh={onRetryAiSettings} onSave={onSaveAiSettings} onRemoveOverride={onRemoveAiOverride} />
         ) : (
           <LoadError onRetry={() => void onRetryAiSettings()} what="review AI settings" />
         )}
