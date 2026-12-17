@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { headline } from "../dist/publish/markdown.js";
-import { approveCheck } from "../dist/publish/publish.js";
+import { approveCheck, standingApprover } from "../dist/publish/publish.js";
 
 /** A pull request with a yellow Mergelight check, and who may push to the repository. */
 function fakeApi({ canPush = ["ada"], check = { id: 9, conclusion: "neutral", output: { title: "🟡 Needs a human: Changes a file that always needs a human", summary: "..." } } } = {}) {
@@ -69,6 +69,63 @@ test("an approval of a blocked review says it doesn't clear it, though both end 
   const api = fakeApi({ check: { id: 9, conclusion: "neutral", output: { title: "🔴 Blocked: 1 bug to fix", summary: "..." } } });
   assert.match(await approveCheck(api, 7, "ada"), /blocked\. An approval doesn't clear it/);
   assert.deepEqual(api.writes, []);
+});
+
+test("standingApprover honors a still-valid push-access approval of the head commit and ignores stale, superseded, or bot approvals", async () => {
+  const head = "a".repeat(40);
+  const older = "b".repeat(40);
+  const makeApi = (reviews, canPush = ["ada", "bo"]) => ({
+    list: async (path) => {
+      assert.equal(path, "pulls/7/reviews");
+      return reviews;
+    },
+    get: async (path) => {
+      const login = /^collaborators\/([^/]+)\/permission$/.exec(path)?.[1];
+      if (login) return { permission: canPush.includes(decodeURIComponent(login)) ? "write" : "read" };
+      throw new Error(`unexpected GET ${path}`);
+    },
+  });
+
+  // Standing approval on headSha from someone who can push wins over a newer approval from someone who can't.
+  assert.equal(
+    await standingApprover(
+      makeApi([
+        { id: 1, state: "APPROVED", commit_id: head, submitted_at: "2026-12-17T10:00:00Z", body: "", user: { login: "ada", type: "User" } },
+        { id: 2, state: "APPROVED", commit_id: head, submitted_at: "2026-12-17T10:01:00Z", body: "", user: { login: "passer-by", type: "User" } },
+        { id: 3, state: "COMMENTED", commit_id: head, submitted_at: "2026-12-17T10:02:00Z", body: "nit", user: { login: "ada", type: "User" } },
+      ]),
+      7,
+      head,
+    ),
+    "ada",
+  );
+
+  // A later CHANGES_REQUESTED (even from a draft review with a smaller id) revokes the reviewer's earlier APPROVED.
+  assert.equal(
+    await standingApprover(
+      makeApi([
+        { id: 10, state: "APPROVED", commit_id: head, submitted_at: "2026-12-17T10:00:00Z", body: "", user: { login: "ada", type: "User" } },
+        { id: 8, state: "CHANGES_REQUESTED", commit_id: head, submitted_at: "2026-12-17T10:01:00Z", body: "", user: { login: "ada", type: "User" } },
+      ]),
+      7,
+      head,
+    ),
+    null,
+  );
+
+  // Dismissed, older-commit, and bot approvals do not count.
+  assert.equal(
+    await standingApprover(
+      makeApi([
+        { id: 1, state: "DISMISSED", commit_id: head, submitted_at: "2026-12-17T10:00:00Z", body: "", user: { login: "ada", type: "User" } },
+        { id: 2, state: "APPROVED", commit_id: older, submitted_at: "2026-12-17T10:01:00Z", body: "", user: { login: "bo", type: "User" } },
+        { id: 3, state: "APPROVED", commit_id: head, submitted_at: "2026-12-17T10:02:00Z", body: "", user: { login: "mergelight-ai[bot]", type: "Bot" } },
+      ]),
+      7,
+      head,
+    ),
+    null,
+  );
 });
 
 test("the Reviewing comment gets the models' names, and a comment with a result is left alone", async () => {

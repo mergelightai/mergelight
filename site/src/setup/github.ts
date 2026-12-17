@@ -323,6 +323,7 @@ const WORKFLOW_PATH = `${WORKFLOWS}/mergelight.yml`;
 export const REFRESH_FILE = 'mergelight-refresh.yml';
 export const APPROVE_FILE = 'mergelight-approve.yml';
 const REFRESH_PATH = `${WORKFLOWS}/${REFRESH_FILE}`;
+const APPROVE_PATH = `${WORKFLOWS}/${APPROVE_FILE}`;
 /** The secrets that can run a review. Only a ChatGPT login has to be refreshed: Antigravity's is never saved back. */
 const NO_REFRESH_SECRETS = ['OPENAI_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTIGRAVITY_AUTH_JSON', 'GEMINI_API_KEY'];
 const LOGIN_SECRETS = ['CODEX_AUTH_JSON', ...NO_REFRESH_SECRETS];
@@ -594,19 +595,21 @@ export function realClient(token: string): GitHubClient {
   /** Whether a pull request changes a Mergelight workflow, looking through all its files a page at a time. */
   /** Which Mergelight workflows a pull request changes, looking through all its files a page at a time. */
   const workflowsChanged = async (repo: Repo, number: number) => {
-    const changed = { review: false, refresh: false };
+    const changed = { review: false, refresh: false, other: false };
     for (let page = 1; ; page++) {
       // A list that can't be read stops whoever asked: an unread PR may change the workflow already.
       const files = await get<{ filename: string }[]>(`/repos/${repo.fullName}/pulls/${number}/files?per_page=100&page=${page}`);
       for (const f of files) {
         if (f.filename === WORKFLOW_PATH) changed.review = true;
-        if (f.filename === REFRESH_PATH) changed.refresh = true;
+        else if (f.filename === REFRESH_PATH) changed.refresh = true;
+        else if (f.filename === APPROVE_PATH) continue;
+        else changed.other = true;
       }
       if (files.length < 100) return changed;
     }
   };
   /** Which workflows each pull request changes, by its number and commits. */
-  const changedAt = new Map<string, { review: boolean; refresh: boolean }>();
+  const changedAt = new Map<string, { review: boolean; refresh: boolean; other: boolean }>();
   const PR_FILES_CONCURRENCY = 5;
   /**
    * Every open pull request, a page at a time, so one far down the list is still found. Each one's files cost a request,
@@ -640,7 +643,7 @@ export function realClient(token: string): GitHubClient {
         for (const { pull, changed } of results) {
           // One that changes only the refresh job is told apart by its files, whatever it's called.
           // `reviewOnly` is for finding the PR that installs the review: one with only the refresh job doesn't.
-          if (changed.review || (!reviewOnly && changed.refresh)) return { ...pull, refreshOnly: changed.refresh && !changed.review };
+          if (changed.review || (!reviewOnly && changed.refresh)) return { ...pull, refreshOnly: changed.refresh && !changed.review, hasOtherFiles: changed.other };
         }
         if (i < candidates.length && checked >= PULLS_CHECKED) throw new ScanLimitError();
       }
@@ -878,8 +881,17 @@ export function realClient(token: string): GitHubClient {
       // One that's open already gets brought up to date, however old the version it was opened with.
       const open = await openSetupPull(repo, branch);
       if (open) {
-        // A change of AI is a pull request of its own, and an update never goes into one: each says only what it changes.
-        if (change.kind === 'roles' || change.kind === 'refresh' || (change.kind === 'update' && (open.refreshOnly || open.title === ROLES_TITLE || open.title === REFRESH_TITLE))) throw new OpenPrError({ number: open.number, url: open.html_url, headSha: open.head.sha });
+        // Never push setup/update commits onto an unrelated PR (another branch or non-Mergelight files),
+        // nor into a roles or refresh PR: each pull request says only what it changes.
+        const foreignPr = !open.head.ref.startsWith('mergelight-setup-') || open.hasOtherFiles;
+        if (
+          foreignPr ||
+          change.kind === 'roles' ||
+          change.kind === 'refresh' ||
+          (change.kind === 'update' && (open.refreshOnly || open.title === ROLES_TITLE || open.title === REFRESH_TITLE))
+        ) {
+          throw new OpenPrError({ number: open.number, url: open.html_url, headSha: open.head.sha });
+        }
         const planned = await plan(open.head.ref);
         const commit = await write(open.head.ref, commitFor(change), planned);
         if (update) {

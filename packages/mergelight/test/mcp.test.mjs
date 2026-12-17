@@ -88,7 +88,14 @@ if (x > -1) {
   const method = args[x + 1];
   const path = args[x + 2].replace("repos/o/r/", "");
   const body = JSON.parse(readFileSync(0, "utf8"));
-  log({ method, path, body: body.body, ...(body.message ? { message: body.message } : {}) });
+  log({
+    method,
+    path,
+    body: body.body,
+    ...(body.message ? { message: body.message } : {}),
+    ...(body.conclusion ? { conclusion: body.conclusion } : {}),
+    ...(body.output ? { output: body.output } : {}),
+  });
   if (s.failReplies && path.endsWith("/replies")) fail("HTTP 404");
   // Mergelight's app posts: what it posts names it, as GitHub's answer does.
   out({ id: 900, html_url: "https://github.com/o/r/pull/7#posted", user: { login: "mergelight-ai[bot]", type: "Bot" }, ...body });
@@ -676,6 +683,26 @@ test("a green review approves the pull request, unless the team turned approvals
   const person = useScenario({ issueComments: [summaryComment(stateOf([]))], prReviews: [{ ...prReviews[0], user: { login: "teammate" } }], head: PUSHED });
   await withFakeGh(person.env, () => publishReview(review, { approve: false }));
   assert.deepEqual(approvals(person.writes), []);
+});
+
+test("publishReview honors an existing push-access approval on yellow checks, but never on blocked checks", async () => {
+  const prReviews = [{ id: 88, state: "APPROVED", commit_id: PUSHED, submitted_at: "2026-12-17T10:00:00Z", body: "", user: { login: "ada", type: "User" } }];
+  const yellowReview = { pr: { owner: "o", repo: "r", number: 7, head_sha: PUSHED }, provider: { name: "codex", model: null }, light: "yellow", summary: "Needs review", findings: [], stats: { duration_ms: 1 } };
+  const yellow = useScenario({ issueComments: [summaryComment(stateOf([]))], prReviews, permissions: { ada: "write" }, head: PUSHED });
+  const yellowResult = await withFakeGh(yellow.env, () => publishReview(yellowReview, { yellowBlocks: true }));
+  assert.equal(yellowResult.light, "yellow");
+  const yellowCheck = yellow.writes().find((w) => w.path === "check-runs");
+  assert.equal(yellowCheck.conclusion, "success");
+  assert.equal(yellowCheck.output.title, "🟢 Approved by ada");
+  assert.match(yellowCheck.output.summary, /^Approved by ada on this commit\./);
+
+  // Blocked reviews stay blocked even when someone already approved the commit.
+  const redReview = { ...yellowReview, light: "red" };
+  const red = useScenario({ issueComments: [summaryComment(stateOf([]))], prReviews, permissions: { ada: "write" }, head: PUSHED });
+  await withFakeGh(red.env, () => publishReview(redReview, { yellowBlocks: true }));
+  const redCheck = red.writes().find((w) => w.path === "check-runs");
+  assert.equal(redCheck.conclusion, "failure");
+  assert.match(redCheck.output.title, /^🔴 Blocked/);
 });
 
 test("review status and next step cover the cases an agent has to act on", () => {

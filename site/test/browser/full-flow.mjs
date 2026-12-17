@@ -24,7 +24,7 @@ const expect = (ok, what) => { console.log(`  ${ok ? 'ok ' : 'FAIL'} ${what}`); 
 // ONLY=name,name runs just those, to try one while changing it.
 const only = process.env.ONLY?.split(',');
 
-async function run(name, { login = false, apiKey = false, claude = false, orgSecrets = [], refuse = null, onBase = null, prFile = null, prTitle = 'Add Mergelight code review', prFiles = ['.github/workflows/mergelight.yml'], prRefresh = null, baseRefresh = null, noRelease = false, reviewDone = false, manyOpen = 0, headFails = 0, checkTitle = null, scope = 'new', pick = null, button = 'Add to api', baseApprove = null } = {}, check = () => {}) {
+async function run(name, { login = false, apiKey = false, claude = false, orgSecrets = [], refuse = null, onBase = null, prFile = null, prTitle = 'Add Mergelight code review', prBranch = 'mergelight-setup-old', prFiles = ['.github/workflows/mergelight.yml'], prRefresh = null, baseRefresh = null, noRelease = false, reviewDone = false, manyOpen = 0, headFails = 0, checkTitle = null, scope = 'new', pick = null, button = 'Add to api', baseApprove = null } = {}, check = () => {}) {
   if (only && !only.includes(name)) return {};
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 860, deviceScaleFactor: 2 });
@@ -76,7 +76,7 @@ async function run(name, { login = false, apiKey = false, claude = false, orgSec
         const from = (Number(u.searchParams.get('page') ?? 1) - 1) * 100;
         return json(req, Array.from({ length: Math.max(0, Math.min(100, manyOpen - from)) }, (_, i) => ({ number: 300 + from + i, html_url: `https://github.com/acme/api/pull/${300 + from + i}`, title: 'Some feature', base: { ref: 'staging' }, head: { sha: `othersha${from + i}`, ref: `feat/${from + i}`, repo: { full_name: 'acme/api' } } })));
       }
-      if (p === '/pulls') return json(req, prFile ? [{ number: 5, html_url: 'https://github.com/acme/api/pull/5', title: prTitle, base: { ref: 'staging' }, head: { sha: 'oldsha', ref: 'mergelight-setup-old', repo: { full_name: 'acme/api' } } }] : []);
+      if (p === '/pulls') return json(req, prFile ? [{ number: 5, html_url: 'https://github.com/acme/api/pull/5', title: prTitle, base: { ref: 'staging' }, head: { sha: 'oldsha', ref: prBranch, repo: { full_name: 'acme/api' } } }] : []);
       if (p === '/pulls/5/files') return json(req, prFiles.map((filename) => ({ filename })));
       if (/^\/pulls\/\d{3,}\/files$/.test(p) && Number(p.split('/')[2]) >= 300) {
         fileReads++;
@@ -270,6 +270,14 @@ await run('update-waits-for-a-refresh-pr', { onBase: customized(`${OLD_SHA} # v0
 await run('update-waits-for-a-renamed-refresh-pr', { onBase: customized(`${OLD_SHA} # v0.1.0`), prFile: customized(`${OLD_SHA} # v0.1.0`), prTitle: 'chore: keep the login fresh', prFiles: ['.github/workflows/mergelight-refresh.yml'], login: true, button: 'Update to v0.2.0' }, ({ writes, after }) => {
   expect(writes.length === 0, 'a PR that changes only the refresh job is told apart by its files, whatever its title');
   expect(/PR #5 changes your Mergelight workflow already\. Merge or close it first, then update\./.test(after), 'and says to merge or close it first');
+});
+await run('update-waits-for-an-unrelated-pr', { onBase: customized(`${OLD_SHA} # v0.1.0`), prFile: customized(`${OLD_SHA} # v0.1.0`), prTitle: 'Let a team delete its projects', prBranch: 'canary/v0.1.31', prFiles: ['.github/workflows/mergelight.yml', 'src/routes/projects.ts'], login: true, button: 'Update to v0.2.0' }, ({ writes, after }) => {
+  expect(writes.length === 0, 'an update never pushes commits onto an unrelated feature or canary PR');
+  expect(/PR #5 changes your Mergelight workflow already\. Merge or close it first, then update\./.test(after), 'and tells the user to merge or close it first');
+});
+await run('update-waits-for-setup-pr-with-other-files', { onBase: customized(`${OLD_SHA} # v0.1.0`), prFile: customized(`${OLD_SHA} # v0.1.0`), prFiles: ['.github/workflows/mergelight.yml', 'src/app.ts'], login: true, button: 'Update to v0.2.0' }, ({ writes, after }) => {
+  expect(writes.length === 0, 'an update never pushes onto a setup branch that also edits non-Mergelight files');
+  expect(/PR #5 changes your Mergelight workflow already\. Merge or close it first, then update\./.test(after), 'and tells the user to merge or close it first');
 });
 await run('setup-keeps-the-prs-refresh-job', { baseRefresh: customized(`${OLD_SHA} # v0.1.0`), prFile: customized(`${OLD_SHA} # v0.1.0`), prRefresh: ourRefresh(`${OLD_SHA} # v0.1.0`) }, ({ puts }) => {
   const job = puts.find((w) => w.p.endsWith('/mergelight-refresh.yml'));

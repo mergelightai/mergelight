@@ -508,14 +508,25 @@ export async function publishReview(
     summaryUrl = created?.html_url ?? null;
   }
 
+  const baseSummary = summaryBody(summaryInput, false).replace(SUMMARY_MARKER, "").slice(0, 65_000);
+  // A teammate may have approved this exact commit while Mergelight was still reviewing; honor a
+  // still-valid approval from someone who can push when publishing a yellow check. Blocked reviews
+  // are never cleared by an approval.
+  const approvedBy =
+    review.light === "yellow"
+      ? await standingApprover(api, n, review.pr.head_sha).catch((err) => {
+          log(`Couldn't check existing approvals: ${err instanceof Error ? err.message : String(err)}`);
+          return null;
+        })
+      : null;
   const check = {
     status: "completed",
-    conclusion: checkConclusion(review.light, opts.yellowBlocks),
+    conclusion: approvedBy ? "success" : checkConclusion(review.light, opts.yellowBlocks),
     completed_at: new Date().toISOString(),
     ...(summaryUrl ? { details_url: summaryUrl } : {}),
     output: {
-      title: checkTitle(review, handled.size, update),
-      summary: summaryBody(summaryInput, false).replace(SUMMARY_MARKER, "").slice(0, 65_000),
+      title: approvedBy ? `🟢 Approved by ${approvedBy}` : checkTitle(review, handled.size, update),
+      summary: approvedBy ? `Approved by ${approvedBy} on this commit.\n\n${baseSummary}`.slice(0, 65_000) : baseSummary,
     },
   };
   await writeCheck(api, opts.checkRunId, review.pr.head_sha, check, log);
@@ -569,9 +580,46 @@ const isOwnApproval = (r: PrReview) => r.user?.login === APP_REVIEWER || (OWN_RE
 interface PrReview {
   id: number;
   state: string;
-  commit_id: string;
+  commit_id: string | null;
+  submitted_at?: string | null;
   body: string | null;
-  user: { login: string } | null;
+  user: { login: string; type?: string } | null;
+}
+
+const reviewOrder = (a: PrReview, b: PrReview): number => {
+  const ta = a.submitted_at ? Date.parse(a.submitted_at) : NaN;
+  const tb = b.submitted_at ? Date.parse(b.submitted_at) : NaN;
+  if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return ta - tb;
+  return a.id - b.id;
+};
+
+/**
+ * A person who can push and still has a valid approval of this exact commit on GitHub, or null.
+ * Covers the race where a teammate approves while Mergelight is still reviewing: the approval job
+ * ran while the check was still in progress and did nothing, so publishing a yellow check honors it here.
+ */
+export async function standingApprover(api: Pick<GitHub, "get" | "list">, number: number, headSha: string): Promise<string | null> {
+  const reviews = await api.list<PrReview>(`pulls/${number}/reviews`);
+  // Walk in submission order so a later CHANGES_REQUESTED or DISMISSED from the same person supersedes an
+  // earlier APPROVED. Plain comments (COMMENTED) and drafts (PENDING) don't change a reviewer's decision.
+  const latestByUser = new Map<string, PrReview>();
+  for (const r of [...reviews].sort(reviewOrder)) {
+    const login = r.user?.login;
+    if (!login || isOwnApproval(r) || r.user?.type === "Bot" || login.endsWith("[bot]")) continue;
+    if (r.state === "APPROVED" || r.state === "CHANGES_REQUESTED" || r.state === "DISMISSED") {
+      latestByUser.set(login.toLowerCase(), r);
+    }
+  }
+  const candidates = [...latestByUser.values()]
+    .filter((r) => r.state === "APPROVED" && r.commit_id === headSha && r.user?.login)
+    .sort((a, b) => reviewOrder(b, a));
+  if (!candidates.length) return null;
+  const canPush = writeAccess(api as GitHub);
+  for (const r of candidates) {
+    const login = r.user!.login;
+    if (await canPush(login)) return login;
+  }
+  return null;
 }
 
 /**
