@@ -36,6 +36,7 @@ export function jobsGate(ctx: CloudContext, ownRepository = true): string | null
   // repository don't run on it.
   if (!ownRepository) return "Jobs run only from the repository's own workflow, so no job ran.";
   if (ctx.failed) return "The Mergelight server couldn't be asked whether your plan includes Jobs, so no job ran. The next push asks again.";
+  if (ctx.noOidcToken) return `Jobs needs the workflow's "id-token: write" permission to check your plan on Mergelight's server. No job ran. ${JOBS_PLAN_URL}`;
   if (ctx.jobs === true) return null;
   if (!ctx.answered && !ctx.connected) return `Jobs is part of a paid plan, and needs your org's Mergelight server: set server in the workflow. No job ran. ${JOBS_PLAN_URL}`;
   return `Your org's plan doesn't include Jobs, or the org isn't set up on Mergelight's server yet, so no job ran. ${JOBS_PLAN_URL}`;

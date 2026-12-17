@@ -8,7 +8,7 @@
 const CLIENT_ID = 'Iv23liM8BL5MwWeDmXHV';
 const TOKEN_SERVER = 'https://api.mergelight.dev';
 /** Where the numbers live. A build for a server you host yourself sets VITE_MERGELIGHT_SERVER. */
-export const SERVER: string = (import.meta.env.VITE_MERGELIGHT_SERVER as string | undefined) ?? 'https://mergelight-server.onrender.com';
+export const SERVER: string = (import.meta.env.VITE_MERGELIGHT_SERVER as string | undefined) ?? 'https://cloud.mergelight.dev';
 
 /** Where a person adds an org or a repository to what the dashboard can show them. */
 export const ADD_REPOS_URL = 'https://github.com/apps/mergelight-ai/installations/new';
@@ -34,6 +34,8 @@ export interface Session {
   expires_at: string | null;
   user: { id: number; login: string };
   orgs: Org[];
+  /** True when the signed-in GitHub user ID is listed in the server's ADMIN_IDS. */
+  is_admin?: boolean;
 }
 
 export type Light = 'green' | 'yellow' | 'red';
@@ -200,6 +202,49 @@ export interface AiSettingsInput {
   verify_with: AiProvider | null;
   verify_model: string | null;
   effort: AiEffort | null;
+}
+
+export interface AdminOrg {
+  id: number;
+  login: string | null;
+  connected: boolean;
+  public_only: boolean;
+  connected_at: string | null;
+  covers: 'all' | 'public' | 'none';
+  jobs: boolean;
+  paid_plan: 'light' | 'pro' | null;
+  billing: {
+    plan: 'light' | 'pro';
+    seats: number;
+    status: string;
+    current_period_end: string | null;
+  } | null;
+  grant: {
+    plan: 'light' | 'pro';
+    note: string | null;
+    granted_by: string;
+    updated_at: string;
+  } | null;
+  env_dashboard: boolean;
+  env_jobs: boolean;
+  repos: number;
+  reviews: number;
+  last_review_at: string | null;
+  ai: {
+    provider: AiProvider | null;
+    verify_with: AiProvider | null;
+    effort: AiEffort | null;
+  } | null;
+}
+
+export interface AdminOverview {
+  server: {
+    public_urls: string[];
+    paddle_env: string | null;
+    env_connect_orgs: { id: number; login: string }[];
+    env_jobs_orgs: number[];
+  };
+  orgs: AdminOrg[];
 }
 
 /** Thrown when the session ran out or the server restarted. The page then asks for a new sign-in. */
@@ -441,6 +486,17 @@ export async function removeAiOverride(session: Session, orgId: number, repoId: 
   const res = await call(session, `/v1/orgs/${orgId}/ai-settings/${repoId}`, { method: 'DELETE' });
   // Already gone counts as done.
   if (!res.ok && res.status !== 404) throw new Error(`The Mergelight server answered ${res.status}.`);
+}
+
+export async function loadAdminOverview(session: Session): Promise<AdminOverview> {
+  const res = await call(session, '/v1/admin/overview');
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message ?? `The Mergelight server answered ${res.status}.`);
+  return (await res.json()) as AdminOverview;
+}
+
+export async function setAdminOrgGrant(session: Session, orgId: number, input: { login?: string; plan: 'light' | 'pro' | null; note?: string | null }): Promise<void> {
+  const res = await call(session, `/v1/admin/orgs/${orgId}/grant`, { method: 'POST', body: JSON.stringify(input) });
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message ?? `The Mergelight server answered ${res.status}.`);
 }
 
 export async function signOut(session: Session): Promise<void> {

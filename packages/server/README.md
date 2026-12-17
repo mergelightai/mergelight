@@ -2,7 +2,7 @@
 
 Stores what the Mergelight dashboard shows and what a review reads before it starts: numbers about each review, the findings a team declined, its rules, its own checks, and the skill folders it picked.
 
-It is off unless a workflow sets the Action's `server` input, and it stores nothing for an org that hasn't turned the dashboard on.
+The Action defaults `server` to `https://cloud.mergelight.dev` (set `server: off` to disable it), and the server stores nothing for an org that hasn't turned the dashboard on.
 
 A run that has the input set does tell the server who it is, even before the server says whether the org is on. It sends GitHub's signed token, which names the repository, the branch, the workflow, the run and who started it. The server reads the ids it needs from it and keeps none of it for an org that isn't on. So only point the input at a server you trust with those names.
 
@@ -115,7 +115,7 @@ One place in the server, `src/plan.ts`, says what an org may use.
 - The data stays until an owner deletes it, so a plan bought again finds it. The dashboard still shows it, and its rules, skills and checks can be removed and the whole org deleted. Adding something new answers `403 plan_ended`.
 - Light is free for public repositories: an owner turns it on with "Turn on for free" (`orgs.public_only`), and a paid plan turns it on too. Reviews of public repositories then use the dashboard whatever the org pays, and private and internal ones need a working plan. Which repository is public comes from GitHub's signed `repository_visibility` claim.
 - Jobs: a working Pro plan.
-- The operator's free grants hold whatever an org pays: `CONNECT_ORGS` for the dashboard, `JOBS_ORGS` for Jobs.
+- The operator's free grants hold whatever an org pays: `CONNECT_ORGS` for the dashboard, `JOBS_ORGS` for Jobs, or DB-backed `operator_grants` toggled from the dashboard's operator Admin view when `ADMIN_IDS` is set.
 
 ## Payments
 
@@ -170,7 +170,9 @@ npm test                      # starts a throwaway Postgres in Docker, or uses T
 DATABASE_URL=postgres://... PUBLIC_URL=https://your-server.example npm start
 ```
 
-`npm start` runs the built files, so run `npm run build` first (`npm test` builds too). The database role must not be a superuser. Tables are created on start. `PUBLIC_URL` is the address workflows reach the server at, and it must match the Action's `server` input.
+`npm start` runs the built files, so run `npm run build` first (`npm test` builds too). The database role must not be a superuser. Tables are created on start. `PUBLIC_URL` is the address workflows reach the server at, and it must match the Action's `server` input (you can pass additional accepted OIDC audiences via `EXTRA_PUBLIC_URLS`, comma-separated, during a domain migration).
+
+Set `ADMIN_IDS` (comma-separated permanent numeric GitHub user IDs, from `gh api users/<login> --jq .id`) to enable the operator Admin view inside `/dashboard/`, where operators can inspect orgs and toggle comped Light or Pro grants directly in Postgres without redeploying. Leaving `ADMIN_IDS` unset disables the admin endpoints completely (`404`). Before running `node dist/admin.js delete <org-id>`, revoke any active DB grant in Operator Admin first (the delete command refuses while a grant is active).
 
 The operator can turn the dashboard on for an org for free. Either set `CONNECT_ORGS` on the server, as `<github-account-id>:<login>` with commas between orgs, and it is done at each start. Taking an org out of the list doesn't turn it off again: `node dist/admin.js delete` does, and it removes what was stored. Or run the admin command on the server's host:
 

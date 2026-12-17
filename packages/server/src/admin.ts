@@ -12,7 +12,7 @@
 //
 // The id is GitHub's number for the account: gh api users/<login> --jq .id
 
-import { assertRowRulesHold, connectOrg, createPool, deleteOrg, isId, migrate, parseConnectOrgs } from "./db.js";
+import { assertRowRulesHold, connectOrg, createPool, deleteOrg, isId, migrate, parseConnectOrgs, withOrg } from "./db.js";
 
 function usage(): never {
   console.error("Usage: node dist/admin.js connect <github-account-id> <login> | delete <github-account-id>");
@@ -52,10 +52,16 @@ try {
     await connectOrg(pool, id, login!);
     console.log(`The dashboard is on for ${login} (${id}).`);
   } else {
-    console.log((await deleteOrg(pool, id)) ? `Removed everything stored for ${id}.` : `Nothing was stored for ${id}.`);
-    // This shell may not have the server's settings, so say it even when CONNECT_ORGS is empty here.
-    // This shell's CONNECT_ORGS can be empty or older than the server's, so always say it.
-    console.log("Check that the server's own CONNECT_ORGS doesn't list this org, or it comes back at the next start.");
+    const grant = await withOrg(pool, id, async (db) => (await db.query<{ plan: string }>("select plan from operator_grants where org_id = $1", [id])).rows[0]);
+    if (grant) {
+      console.error(`${id} has an active operator grant (${grant.plan}) in operator_grants. Revoke it in the dashboard's Operator Admin view (or remove its operator_grants row) first before deleting this org.`);
+      process.exitCode = 1;
+    } else {
+      console.log((await deleteOrg(pool, id)) ? `Removed everything stored for ${id}.` : `Nothing was stored for ${id}.`);
+      // This shell may not have the server's settings, so say it even when CONNECT_ORGS is empty here.
+      // This shell's CONNECT_ORGS can be empty or older than the server's, so always say it.
+      console.log("Check that the server's own CONNECT_ORGS doesn't list this org, or it comes back at the next start.");
+    }
   }
 } catch (err) {
   console.error((err as Error).message);

@@ -33,6 +33,20 @@ export function audienceOf(publicUrl: string): string {
 }
 
 /**
+ * Parses one or more comma-separated public addresses (PUBLIC_URL plus optional EXTRA_PUBLIC_URLS).
+ * Allowing more than one lets a server accept tokens for both an old host and a new custom domain during a cutover.
+ */
+export function parsePublicUrls(primary: string, extra?: string): string[] {
+  const raw = [primary, extra ?? ""]
+    .join(",")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (!raw.length) throw new Error("PUBLIC_URL must hold at least one https:// address.");
+  return [...new Set(raw.map(audienceOf))];
+}
+
+/**
  * Only runs that review a pull request talk to this server. issue_comment: a comment that mentions
  * Mergelight reviews the pull request again. Like pull_request_target, it is signed for the base branch.
  */
@@ -125,8 +139,10 @@ interface Caller {
 
 export interface ApiOptions {
   pool: Pool;
-  /** The address workflows reach this server at. Tokens must be made for exactly this. */
+  /** The address(es) workflows reach this server at (comma-separated allowed). Tokens must be made for one of these. */
   publicUrl: string;
+  /** Additional public addresses accepted as OIDC audiences (EXTRA_PUBLIC_URLS), e.g. during a domain migration. */
+  extraPublicUrls?: string[];
   /** Sites whose pages may use the dashboard's side of the API from a browser. */
   origins?: string[];
   /** The GitHub App people sign in to the dashboard with. */
@@ -138,6 +154,10 @@ export interface ApiOptions {
    * their data on the dashboard: the next start would turn them on again, and store their runs again.
    */
   keptOn?: ReadonlySet<number>;
+  /** CONNECT_ORGS entries with logins, shown in the operator Admin view. */
+  envConnectOrgs?: readonly { id: number; login: string }[];
+  /** Permanent numeric GitHub user IDs allowed to access operator admin routes (ADMIN_IDS). */
+  adminIds?: ReadonlySet<number>;
   /** Payments through Paddle, or null when this server sells nothing. */
   paddle?: PaddleConfig | null;
   /** Latest canary-cleared Mergelight release tag (what @v0 points to), for flagging outdated pinned repos. */
@@ -227,16 +247,32 @@ export function parseUsedMemories(value: unknown): number[] {
   });
 }
 
-export function createApi({ pool, publicUrl, origins = ["https://mergelight.dev"], signInApp, jobsOrgs = new Set(), keptOn = new Set(), paddle = null, latestVersion, fetchImpl = fetch, now = () => Date.now() }: ApiOptions): (request: Request) => Promise<Response> {
-  const audience = audienceOf(publicUrl);
+export function createApi({ pool, publicUrl, extraPublicUrls = [], origins = ["https://mergelight.dev"], signInApp, jobsOrgs = new Set(), keptOn = new Set(), envConnectOrgs = [], adminIds = new Set(), paddle = null, latestVersion, fetchImpl = fetch, now = () => Date.now() }: ApiOptions): (request: Request) => Promise<Response> {
+  const audiences = [...new Set([...parsePublicUrls(publicUrl), ...extraPublicUrls.map(audienceOf)])];
   /** The dashboard's side: signed-in people. Runs and people never share a route or a kind of token. */
   /** What the operator gives for free, next to what an org pays for (plan.ts). */
   const grants: Grants = { dashboard: keptOn, jobs: jobsOrgs };
-  const people = createPeopleApi({ pool, origins, signInApp, grants, paddle, latestVersion, fetchImpl, now });
+  const people = createPeopleApi({
+    pool,
+    origins,
+    signInApp,
+    grants,
+    adminIds,
+    serverInfo: {
+      publicUrls: audiences,
+      paddleEnv: paddle?.env ?? null,
+      envConnectOrgs,
+      envJobsOrgs: [...jobsOrgs],
+    },
+    paddle,
+    latestVersion,
+    fetchImpl,
+    now,
+  });
   /** Paddle's messages about what orgs pay for. Signed by Paddle, so they need no sign-in. */
   const billing = createPaddleWebhook({ pool, config: paddle, now });
-  /** The path the server is mounted under, if any. A proxy may strip it or pass it on, so both forms are routed. */
-  const mount = new URL(audience).pathname.replace(/\/+$/, "");
+  /** Any mount paths configured on the public URLs. A proxy may strip them or pass them on, so both forms are routed. */
+  const mounts = [...new Set(audiences.map((a) => new URL(a).pathname.replace(/\/+$/, "")).filter(Boolean))].sort((a, b) => b.length - a.length);
   /** Token ids already used, with when each expires. A token works once, so a copied one is worth nothing. */
   const seen = new Map<string, number>();
   /** Requests per org in the current minute. */
@@ -272,7 +308,7 @@ export function createApi({ pool, publicUrl, origins = ["https://mergelight.dev"
     const auth = request.headers.get("authorization") ?? "";
     if (!auth.startsWith("Bearer ")) throw new HttpError(401, "invalid_token", "Send GitHub's OIDC token as a Bearer token.");
     const at = now();
-    const claims = await verifyOidcToken(auth.slice("Bearer ".length), fetchImpl, at, audience);
+    const claims = await verifyOidcToken(auth.slice("Bearer ".length), fetchImpl, at, audiences);
     if (typeof claims.event_name !== "string" || !EVENTS.has(claims.event_name)) {
       throw new HttpError(403, "event_not_allowed", "Only runs that review a pull request use the server.");
     }
@@ -450,7 +486,8 @@ export function createApi({ pool, publicUrl, origins = ["https://mergelight.dev"
 
   return async function handle(request: Request): Promise<Response> {
     const full = new URL(request.url).pathname;
-    const pathname = mount && (full === mount || full.startsWith(`${mount}/`)) ? full.slice(mount.length) || "/" : full;
+    const matchedMount = mounts.find((m) => full === m || full.startsWith(`${m}/`));
+    const pathname = matchedMount ? full.slice(matchedMount.length) || "/" : full;
     if (request.method === "GET" && pathname === "/") return respond(200, { service: "mergelight-server" });
     if (pathname === "/v1/billing/paddle") {
       if (request.method !== "POST") return respond(405, { error: "method_not_allowed" });

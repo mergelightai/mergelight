@@ -3,7 +3,7 @@ import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
 import { resetJwksCache } from "../../token-server/dist/token.js";
 import { createApi } from "../dist/api.js";
-import { connectOrg, createPool, deleteOrg, migrate, withOrg } from "../dist/db.js";
+import { connectOrg, createPool, deleteOrg, migrate, withAdmin, withOrg } from "../dist/db.js";
 import { createLatestVersionFetcher } from "../dist/github.js";
 import { parseOrigins } from "../dist/people.js";
 import { parsePaddleConfig } from "../dist/billing.js";
@@ -132,6 +132,7 @@ beforeEach(async () => {
     // What an org pays for outlives a delete of its data, so the tests clear it themselves.
     await withOrg(pool, org.id, (db) => db.query("delete from billing"));
   }
+  await withAdmin(pool, (db) => db.query("delete from operator_grants"));
   await connectOrg(pool, ACME.id, ACME.login);
   await connectOrg(pool, OTHER.id, OTHER.login);
   // Three repositories with reviews: two in acme (one of them Ada can't see), one in other.
@@ -1306,4 +1307,167 @@ test("ai-settings: org owners set org defaults, repo admins set repo overrides, 
   // Audit log recorded all 4 actions.
   const audit = await withOrg(pool, ACME.id, async (db) => (await db.query("select action from audit_log order by id")).rows.map((r) => r.action));
   assert.deepEqual(audit, ["ai_settings_updated", "ai_settings_updated", "ai_settings_cleared", "ai_settings_cleared"]);
+});
+
+test("admin API: disabled without ADMIN_IDS, gated by permanent numeric user ID, and manages DB grants cleanly", async () => {
+  // Without adminIds configured, admin routes return 404.
+  const plain = await signIn(ADA);
+  assert.equal(plain.is_admin, undefined);
+  assert.equal((await call("/v1/admin/overview", { token: plain.token })).status, 404);
+  assert.equal((await call(`/v1/admin/orgs/${QUIET.id}/grant`, { method: "POST", token: plain.token, body: JSON.stringify({ login: "quiet", plan: "pro" }) })).status, 404);
+
+  // Configure Ada (id 11) and Dee (id 44, zero GitHub installs) as operators, plus an unknown JOBS_ORGS id (8888).
+  api = createApi({
+    pool,
+    publicUrl: "https://cloud.mergelight.dev",
+    extraPublicUrls: ["https://mergelight-server.onrender.com"],
+    origins: [SITE],
+    keptOn: new Set([ACME.id]),
+    envConnectOrgs: [ACME],
+    jobsOrgs: new Set([ACME.id, 8888]),
+    adminIds: new Set([11, 44]),
+    fetchImpl,
+    now: () => clock,
+  });
+
+  // Advance clock past SAME_TOKEN_EVERY_MS so Ada can sign in again.
+  clock += 30_000;
+  const admin = await signIn(ADA);
+  assert.equal(admin.is_admin, true);
+  assert.ok(admin.token);
+
+  // Even a configured operator ID with zero approved-app installations gets no session,
+  // so a token from an unrelated GitHub App can never gain operator access.
+  const deeAdmin = await signIn(DEE);
+  assert.equal(deeAdmin.token, null);
+  assert.equal(deeAdmin.is_admin, undefined);
+
+  // Non-admin (Bo, id 22) gets no is_admin flag and 403 on admin endpoints.
+  const nonAdmin = await signIn(BO);
+  assert.equal(nonAdmin.is_admin, undefined);
+  assert.equal((await call("/v1/admin/overview", { token: nonAdmin.token })).status, 403);
+  assert.equal((await call(`/v1/admin/orgs/${QUIET.id}/grant`, { method: "POST", token: nonAdmin.token, body: JSON.stringify({ login: "quiet", plan: "pro" }) })).status, 403);
+
+  // Preflight works for admin routes.
+  const preflightOverview = await call("/v1/admin/overview", { method: "OPTIONS" });
+  assert.equal(preflightOverview.status, 204);
+  assert.equal(preflightOverview.headers.get("access-control-allow-methods"), "GET");
+  const preflightGrant = await call(`/v1/admin/orgs/${QUIET.id}/grant`, { method: "OPTIONS" });
+  assert.equal(preflightGrant.status, 204);
+  assert.equal(preflightGrant.headers.get("access-control-allow-methods"), "POST");
+
+  // Overview lists server config and all orgs; an org known only from JOBS_ORGS (8888) has login: null (never a placeholder).
+  const initial = await (await call("/v1/admin/overview", { token: admin.token })).json();
+  assert.deepEqual(initial.server.public_urls, ["https://cloud.mergelight.dev", "https://mergelight-server.onrender.com"]);
+  assert.deepEqual(initial.server.env_connect_orgs, [ACME]);
+  assert.deepEqual(initial.server.env_jobs_orgs, [ACME.id, 8888]);
+  const quietBefore = initial.orgs.find((o) => o.id === QUIET.id);
+  assert.equal(quietBefore.connected, false);
+  assert.equal(quietBefore.covers, "none");
+  const unknownOrg = initial.orgs.find((o) => o.id === 8888);
+  assert.equal(unknownOrg.login, null);
+
+  // Validation rejects invalid plan, missing login for unknown org, placeholder login, mismatched authoritative login, and hidden characters in note.
+  const postGrant = (orgId, body) => call(`/v1/admin/orgs/${orgId}/grant`, { method: "POST", token: admin.token, body: JSON.stringify(body) });
+  assert.equal((await postGrant(QUIET.id, { login: "quiet", plan: "enterprise" })).status, 400);
+  assert.equal((await postGrant(QUIET.id, { login: "wrong-name", plan: "pro" })).status, 400);
+  assert.equal((await postGrant(8888, { plan: "pro" })).status, 400);
+  assert.equal((await postGrant(8888, { login: "org-8888", plan: "pro" })).status, 400);
+  assert.equal((await postGrant(QUIET.id, { login: "quiet", plan: "pro", note: "friend\u200b" })).status, 400);
+
+  // Grant QUIET Pro: connects brand-new org with grant_only = true, enables private repos + Jobs.
+  const granted = await postGrant(QUIET.id, { login: "quiet", plan: "pro", note: "Founder org" });
+  assert.equal(granted.status, 200);
+  assert.deepEqual(await granted.json(), { ok: true, org_id: QUIET.id, plan: "pro" });
+
+  const afterGrant = await (await call("/v1/admin/overview", { token: admin.token })).json();
+  const quietPro = afterGrant.orgs.find((o) => o.id === QUIET.id);
+  assert.equal(quietPro.connected, true);
+  assert.equal(quietPro.covers, "all");
+  assert.equal(quietPro.jobs, true);
+  assert.equal(quietPro.grant.plan, "pro");
+  assert.equal(quietPro.grant.note, "Founder org");
+  assert.equal(quietPro.grant.granted_by, "ada");
+
+  // Billing endpoint reflects the free Pro grant cleanly, with db_granted: true.
+  const quietBill = await (await call(`/v1/orgs/${QUIET.id}/billing`, { token: admin.token })).json();
+  assert.equal(quietBill.covers, "all");
+  assert.equal(quietBill.jobs, true);
+  assert.equal(quietBill.free, true);
+  assert.equal(quietBill.db_granted, true);
+
+  // Deleting QUIET as non-owner Ada is refused.
+  const delRes = await call(`/v1/orgs/${QUIET.id}`, { method: "DELETE", token: admin.token, body: JSON.stringify({ confirm: "quiet" }) });
+  assert.equal(delRes.status, 403);
+
+  // Revoking QUIET's grant (connected solely by a grant -> grant_only = true) stops collection cleanly (covers: "none", NOT public!).
+  const revoked = await postGrant(QUIET.id, { plan: null });
+  assert.equal(revoked.status, 200);
+  const afterRevoke = await (await call("/v1/admin/overview", { token: admin.token })).json();
+  const quietRevoked = afterRevoke.orgs.find((o) => o.id === QUIET.id);
+  assert.equal(quietRevoked.grant, null);
+  assert.equal(quietRevoked.covers, "none");
+  assert.equal(quietRevoked.jobs, false);
+
+  // Conversely, an org that opted into free-for-public (public_only = true, grant_only = false) returns to covers: "public" when revoked.
+  await withOrg(pool, 7777, (db) => db.query("insert into orgs (id, login, public_only, grant_only) values (7777, 'public-org', true, false)"));
+  assert.equal((await postGrant(7777, { login: "wrong-login", plan: "light" })).status, 400);
+  assert.equal((await postGrant(7777, { login: "public-org", plan: "light" })).status, 200);
+  assert.equal((await postGrant(7777, { plan: null })).status, 200);
+  const pubRevoked = (await (await call("/v1/admin/overview", { token: admin.token })).json()).orgs.find((o) => o.id === 7777);
+  assert.equal(pubRevoked.covers, "public");
+  await deleteOrg(pool, 7777);
+
+  // Grant a brand-new org (id 9999) not in reach or DB yet.
+  await postGrant(9999, { login: "partner-org", plan: "light", note: "Design partner" });
+  const withPartner = await (await call("/v1/admin/overview", { token: admin.token })).json();
+  const partner = withPartner.orgs.find((o) => o.id === 9999);
+  assert.equal(partner.login, "partner-org");
+  assert.equal(partner.covers, "all");
+  assert.equal(partner.jobs, false);
+  await withAdmin(pool, (db) => db.query("delete from operator_grants where org_id = 9999"));
+  await deleteOrg(pool, 9999);
+});
+
+test("deleting data for an org with a DB operator grant keeps its dashboard connected and preserves public opt-in choice", async () => {
+  // 1. Grant-only org (public_only = true, grant_only = true) stays grant_only = true.
+  await withOrg(pool, ACME.id, (db) => db.query("update orgs set public_only = true, grant_only = true where id = $1", [ACME.id]));
+  await withAdmin(pool, (db) =>
+    db.query("insert into operator_grants (org_id, org_login, plan, granted_by) values ($1, 'acme', 'pro', 'ada')", [ACME.id]),
+  );
+  const ada = (await signIn(ADA)).token;
+  assert.equal((await call(`/v1/orgs/${ACME.id}`, { method: "DELETE", token: ada, body: JSON.stringify({ confirm: "acme" }) })).status, 204);
+  const ov = await (await call(`/v1/orgs/${ACME.id}/overview`, { token: ada })).json();
+  assert.deepEqual(ov.repos, []);
+  assert.deepEqual(ov.reviews, []);
+  let row = (await withOrgRows(ACME.id, "select public_only, grant_only, data_deleted_at from orgs"))[0];
+  assert.equal(row.public_only, true);
+  assert.equal(row.grant_only, true);
+  assert.ok(row.data_deleted_at);
+
+  // 2. Legacy operator-connected org (public_only = false, grant_only = false) that also received a grant
+  // must NOT silently turn on free public coverage when deleted and later revoked.
+  await withOrg(pool, ACME.id, (db) => db.query("update orgs set public_only = false, grant_only = false where id = $1", [ACME.id]));
+  assert.equal((await call(`/v1/orgs/${ACME.id}`, { method: "DELETE", token: ada, body: JSON.stringify({ confirm: "acme" }) })).status, 204);
+  row = (await withOrgRows(ACME.id, "select public_only, grant_only, data_deleted_at from orgs"))[0];
+  assert.equal(row.public_only, true);
+  assert.equal(row.grant_only, true);
+  await withAdmin(pool, (db) => db.query("delete from operator_grants where org_id = $1", [ACME.id]));
+  const legacyAfterRevoke = await (await call(`/v1/orgs/${ACME.id}/billing`, { token: ada })).json();
+  assert.equal(legacyAfterRevoke.covers, "none");
+  assert.equal(legacyAfterRevoke.ended, true);
+
+  // 3. Public-opted-in org (public_only = true, grant_only = false) with a grant preserves its public opt-in after delete + revoke.
+  await withOrg(pool, ACME.id, (db) => db.query("update orgs set public_only = true, grant_only = false where id = $1", [ACME.id]));
+  await withAdmin(pool, (db) =>
+    db.query("insert into operator_grants (org_id, org_login, plan, granted_by) values ($1, 'acme', 'light', 'ada')", [ACME.id]),
+  );
+  assert.equal((await call(`/v1/orgs/${ACME.id}`, { method: "DELETE", token: ada, body: JSON.stringify({ confirm: "acme" }) })).status, 204);
+  row = (await withOrgRows(ACME.id, "select public_only, grant_only from orgs"))[0];
+  assert.equal(row.public_only, true);
+  assert.equal(row.grant_only, false);
+  await withAdmin(pool, (db) => db.query("delete from operator_grants where org_id = $1", [ACME.id]));
+  const publicAfterRevoke = await (await call(`/v1/orgs/${ACME.id}/billing`, { token: ada })).json();
+  assert.equal(publicAfterRevoke.covers, "public");
+  assert.equal(publicAfterRevoke.ended, false);
 });

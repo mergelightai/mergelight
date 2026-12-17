@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { ADD_REPOS_URL, SERVER, signInUrl, type Org, type Overview } from '../api';
 import { ViewHeader } from '../AppShell';
 import { outdatedRepos } from '../format';
-import { GlassCard } from '../kit';
+import { Code, GlassCard } from '../kit';
 
 function GitHubMark({ className = 'size-4' }: { className?: string }) {
   return (
@@ -177,11 +177,38 @@ export function LoadError({ onRetry, what, busy = false, note }: { onRetry: () =
 /** How to send the first review's numbers. Shown when the dashboard is on and has nothing yet. */
 export function NothingYet({ org, publicOnly = false }: { org: Org; publicOnly?: boolean }) {
   const which = publicOnly ? 'a public repository' : 'a repository';
+  const hostedDefault = SERVER.replace(/\/+$/, '') === 'https://cloud.mergelight.dev';
   return (
     <>
-      <ViewHeader eyebrow="Overview" title="Reviews" lead={`The dashboard is on for ${org.login}. Add one line to the Mergelight step in ${which}'s workflow, and its next review shows up here.`} />
+      <ViewHeader
+        eyebrow="Overview"
+        title="Reviews"
+        lead={
+          hostedDefault
+            ? `The dashboard is on for ${org.login}. Repositories on @v0 with id-token: write report here automatically; on an older or pinned version, add one line to ${which}'s workflow.`
+            : `The dashboard is on for ${org.login}. Add id-token: write and one line to the Mergelight step in ${which}'s workflow, and its next review shows up here.`
+        }
+      />
       <div className="grid max-w-3xl gap-5">
         <GlassCard label="No reviews to show yet">
+          <p className="mb-2 text-[12.5px] text-ink-3">
+            In the workflow&apos;s <Code>permissions:</Code> block (keep any other permissions your workflow already uses):
+          </p>
+          <pre className="overflow-x-auto rounded-2xl bg-shell px-5 py-4 font-mono text-[13px] leading-6 text-muted-foreground">
+            {`permissions:\n  contents: read\n  pull-requests: write\n  checks: write\n  `}
+            <span className="text-safe-ink">{`id-token: write`}</span>
+          </pre>
+          <p className="mb-2 mt-4 text-[12.5px] text-ink-3">
+            {hostedDefault ? (
+              <>
+                In your job&apos;s <Code>steps:</Code> (optional on <Code>@v0</Code>; required on older or pinned versions):
+              </>
+            ) : (
+              <>
+                In your job&apos;s <Code>steps:</Code>:
+              </>
+            )}
+          </p>
           <pre className="overflow-x-auto rounded-2xl bg-shell px-5 py-4 font-mono text-[13px] leading-6 text-muted-foreground">
             {`- uses: mergelightai/mergelight@v0\n  with:\n    `}
             <span className="text-safe-ink">{`server: ${SERVER}`}</span>
@@ -189,11 +216,11 @@ export function NothingYet({ org, publicOnly = false }: { org: Org; publicOnly?:
           <p className="mt-4 text-[13px] leading-relaxed text-muted-foreground">A review then sends its numbers: the light, how many findings, which AI ran it and how long it took. It also sends the findings your team declined, with who declined each one and why. It never sends code.</p>
         </GlassCard>
         <p className="text-sm leading-relaxed text-muted-foreground">
-          No Mergelight review in a repository yet?{' '}
+          No Mergelight review in a repository yet, or pinned to an older version?{' '}
           <a href="/setup/" target="_blank" rel="noreferrer" className={LINK}>
-            Add it on the setup page, in a new tab
+            Add or update it on the setup page, in a new tab
           </a>
-          , then add the line above.
+          .
         </p>
         <p className="text-sm leading-relaxed text-muted-foreground">
           Already sending reviews?{publicOnly ? ' Only reviews of public repositories are kept. Otherwise' : ' Then'} they are in repositories this sign-in can't see.{' '}

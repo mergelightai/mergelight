@@ -8,7 +8,7 @@ import { CreditCardIcon, ExternalLinkIcon, LoaderCircleIcon, PencilIcon } from '
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { call, SignedOut, type Session } from './api';
-import { Choose, Field, FormDialog, GlassCard, ReadOnly, TextInput, wantedPlan } from './kit';
+import { Choose, Field, FormDialog, GlassCard, ReadOnly, Tag, TextInput, wantedPlan } from './kit';
 import { openCheckout } from './paddle';
 
 export type PlanName = 'light' | 'pro';
@@ -25,6 +25,8 @@ export interface Billing {
   jobs: boolean;
   /** On without paying: whoever runs the server gave it. */
   free: boolean;
+  /** True when an active DB operator grant (operator_grants) covers this org. */
+  db_granted?: boolean;
   subscription: { plan: PlanName; seats: number; status: string; working: boolean; current_period_end: string | null } | null;
   /** Null when the server sells nothing. */
   paddle: { env: 'sandbox' | 'live'; client_token: string; prices: Record<PlanName, string> } | null;
@@ -332,14 +334,26 @@ export function BillingCard({ session, billing, signedIn, onChanged }: { session
     state = `${PLANS[sub.plan].name} for ${developers(sub.seats)}, ${perMonth(sub.plan, sub.seats)} plus tax where it applies.${next}${late}`;
   } else if (sub) state = `The ${PLANS[sub.plan].name} plan for ${org.login} ${sub.status === 'paused' ? 'is paused' : 'ended'}. Reviews run without the rules, skills, checks and saved decisions on the dashboard, and nothing new can be added there. What is stored stays until an owner deletes it.`;
   else state = `${org.login} has no plan.`;
+  let badge: { text: string; tone: 'plain' | 'human' } | null = null;
+  if (billing.free) badge = { text: billing.jobs ? 'Pro · Granted' : 'Light · Granted', tone: 'plain' };
+  else if (sub?.working) badge = { text: `${PLANS[sub.plan].name} · ${sub.status === 'past_due' ? 'Past due' : 'Active'}`, tone: sub.status === 'past_due' ? 'human' : 'plain' };
+  else if (billing.covers === 'public') badge = { text: 'Free · Public repos only', tone: 'human' };
+  else if (sub) badge = { text: `${PLANS[sub.plan].name} · ${sub.status === 'paused' ? 'Paused' : 'Ended'}`, tone: 'human' };
+
   return (
     <GlassCard label="Billing" icon={<CreditCardIcon className="size-4" />}>
+      {badge && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <Tag tone={badge.tone}>{badge.text}</Tag>
+          {billing.jobs && <Tag>Jobs included</Tag>}
+        </div>
+      )}
       <p className="text-[14px] leading-relaxed text-ink-3">{state}</p>
-      {/* An org the operator gives everything already has nothing to buy. */}
+      {/* An org the operator gives everything already has nothing to buy (still keep the portal button if it had an older subscription). */}
       {billing.can_manage && billing.paddle && (sub || (billing.checkout && !(billing.free && billing.jobs))) && (
         <div className="mt-5 grid gap-5">
-          {billing.free && !sub?.working && billing.checkout && <p className="text-[13.5px] text-ink-3">Pro adds Jobs. Buying a plan keeps the dashboard as it is.</p>}
-          {!sub?.working && billing.checkout && <PlanPicker session={session} billing={billing} signedIn={signedIn} onOn={onChanged} />}
+          {billing.free && !billing.jobs && !sub?.working && billing.checkout && <p className="text-[13.5px] text-ink-3">Pro adds Jobs. Buying a plan keeps the dashboard as it is.</p>}
+          {!sub?.working && billing.checkout && !(billing.free && billing.jobs) && <PlanPicker session={session} billing={billing} signedIn={signedIn} onOn={onChanged} />}
           <div className="flex flex-wrap gap-2">
             {sub?.working && <ChangePlan session={session} billing={billing} signedIn={signedIn} onChanged={onChanged} />}
             {sub && <PortalButton session={session} orgId={org.id} signedIn={signedIn} />}

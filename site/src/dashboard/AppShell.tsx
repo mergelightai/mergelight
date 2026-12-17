@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { RotateCwIcon, ExternalLinkIcon, EllipsisIcon, PuzzleIcon, BrainIcon, LifeBuoyIcon, SendIcon, ChevronDownIcon, ChevronsUpDownIcon, CheckIcon, GitPullRequestIcon, ListChecksIcon, ScrollTextIcon, LogOutIcon, SettingsIcon } from '@/lib/icons';
+import { RotateCwIcon, ExternalLinkIcon, EllipsisIcon, PuzzleIcon, BrainIcon, LifeBuoyIcon, SendIcon, ChevronDownIcon, ChevronsUpDownIcon, CheckIcon, GitPullRequestIcon, ListChecksIcon, ScrollTextIcon, LogOutIcon, SettingsIcon, ShieldIcon } from '@/lib/icons';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Toaster } from '@/components/ui/sonner';
@@ -11,7 +11,7 @@ import { ADD_REPOS_URL, signInUrl, type Org, type Session } from './api';
 import { ago } from './format';
 import { EMAIL, GITHUB } from '../links';
 
-export type ViewId = 'reviews' | 'rules' | 'skills' | 'checks' | 'decisions' | 'settings';
+export type ViewId = 'reviews' | 'rules' | 'skills' | 'checks' | 'decisions' | 'settings' | 'admin';
 
 /** The views, in the order of the menu. New views (the team view, settings) go into these groups later. */
 export const VIEWS: { group: string; items: { id: ViewId; label: string; icon: typeof GitPullRequestIcon }[] }[] = [
@@ -27,6 +27,8 @@ export const VIEWS: { group: string; items: { id: ViewId; label: string; icon: t
   },
   { group: 'Org', items: [{ id: 'settings', label: 'Settings', icon: SettingsIcon }] },
 ];
+
+export const ADMIN_VIEW_GROUP = { group: 'Operator', items: [{ id: 'admin' as ViewId, label: 'Admin', icon: ShieldIcon }] };
 
 /** The org's picture from GitHub, or its first letter while that loads or if it fails. */
 function OrgIcon({ org, className = 'size-6' }: { org: Org; className?: string }) {
@@ -168,7 +170,7 @@ function Updated({ at }: { at: number }) {
 }
 
 /** The page's own actions, out of the way until someone needs them. */
-function PageMenu({ orgLogin, onRefresh }: { orgLogin: string; onRefresh: () => void }) {
+function PageMenu({ refreshLabel, onRefresh }: { refreshLabel: string; onRefresh: () => void }) {
   const link = 'h-7 gap-1.5 rounded-[7px] px-2 text-[13px] text-ink-3 data-highlighted:text-ink';
   return (
     <DropdownMenu>
@@ -193,7 +195,7 @@ function PageMenu({ orgLogin, onRefresh }: { orgLogin: string; onRefresh: () => 
       >
         <DropdownMenuItem onClick={onRefresh}>
           <RotateCwIcon />
-          Refresh {orgLogin}
+          Refresh {refreshLabel}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -207,8 +209,9 @@ function PanelTrigger() {
   return <SidebarTrigger className="-ml-1.5 size-8 rounded-[8px] text-ink-3 hover:bg-white/[0.05] hover:text-ink" />;
 }
 
-export function AppShell({ user, orgs, org, onPickOrg, view, onView, onSignOut, loadedAt, onRefresh, children }: { user: Session['user']; orgs: Org[]; org: Org; onPickOrg: (id: number) => void; view: ViewId; onView: (v: ViewId) => void; onSignOut: () => void; loadedAt: number | null; onRefresh: () => void; children: ReactNode }) {
-  const group = VIEWS.find((g) => g.items.some((i) => i.id === view)) ?? VIEWS[0];
+export function AppShell({ user, orgs, org, isAdmin = false, onPickOrg, view, onView, onSignOut, loadedAt, onRefresh, children }: { user: Session['user']; orgs: Org[]; org: Org | null; isAdmin?: boolean; onPickOrg: (id: number) => void; view: ViewId; onView: (v: ViewId) => void; onSignOut: () => void; loadedAt: number | null; onRefresh: () => void; children: ReactNode }) {
+  const groups = [...(org ? VIEWS : []), ...(isAdmin ? [ADMIN_VIEW_GROUP] : [])];
+  const group = groups.find((g) => g.items.some((i) => i.id === view)) ?? groups[0] ?? VIEWS[0];
   const here = { label: group.items.find((i) => i.id === view)?.label ?? '' };
   return (
     <TooltipProvider>
@@ -221,13 +224,20 @@ export function AppShell({ user, orgs, org, onPickOrg, view, onView, onSignOut, 
                 <SidebarHeader className="px-2 pt-3">
                   <SidebarMenu>
                     <SidebarMenuItem className="flex items-center justify-between gap-2">
-                      <OrgPicker orgs={orgs} org={org} onPick={onPickOrg} />
+                      {org ? (
+                        <OrgPicker orgs={orgs} org={org} onPick={onPickOrg} />
+                      ) : (
+                        <div className="flex h-9 items-center gap-2.5 px-1.5">
+                          <img src="/logo.png" alt="" className="size-6 rounded-[7px]" />
+                          <span className="truncate text-[15px] font-semibold tracking-[-0.01em] text-ink group-data-[collapsible=icon]:hidden">Mergelight</span>
+                        </div>
+                      )}
                       <SidebarTrigger className="size-8 rounded-[8px] text-ink-3 hover:bg-white/[0.05] hover:text-ink group-data-[collapsible=icon]:hidden max-md:hidden" />
                     </SidebarMenuItem>
                   </SidebarMenu>
                 </SidebarHeader>
                 <SidebarContent className="gap-3 px-1 pt-3">
-                  {VIEWS.map((g) => {
+                  {groups.map((g) => {
                     const items = (
                       <SidebarMenu className="gap-1">
                         {g.items.map((item) => (
@@ -276,7 +286,7 @@ export function AppShell({ user, orgs, org, onPickOrg, view, onView, onSignOut, 
                   <h1 className="truncate text-[15px] font-medium text-ink">{here.label}</h1>
                   <div className="ml-auto flex items-center gap-2">
                     {loadedAt && <Updated at={loadedAt} />}
-                    <PageMenu orgLogin={org.login} onRefresh={onRefresh} />
+                    <PageMenu refreshLabel={view === 'admin' || !org ? 'admin' : org.login} onRefresh={onRefresh} />
                   </div>
                 </header>
                 <div className="flex w-full flex-1 flex-col px-5 pb-8 pt-6 md:px-10 md:pt-10">{children}</div>

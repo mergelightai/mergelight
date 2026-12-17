@@ -626,6 +626,11 @@ test("dashboard AI settings steer who reviews, who checks, models and effort, wh
   // Jobs runs skip the dashboard Review AI lookup so picking Antigravity for reviews never disables Jobs.
   const readAi = action.slice(action.indexOf("- name: Read dashboard AI settings\n"), action.indexOf("- name: Choose who reviews and who checks\n"));
   assert.match(readAi, /inputs\.run != 'jobs'/);
+  for (const optOut of ["off", "false", "none", "disabled", "0"]) {
+    assert.match(readAi, new RegExp(`inputs\\.server != '${optOut}'`), optOut);
+  }
+  const serverInput = action.slice(action.indexOf("  server:\n"), action.indexOf("\noutputs:\n"));
+  assert.match(serverInput, /default: https:\/\/cloud\.mergelight\.dev/);
 
   // A review following Codex Jobs keeps Codex login and refresh active even if the dashboard moves both review roles away.
   const afterJobs = choose({ dashProvider: "claude", dashChecker: "claude", claude: "1", codex: "1", codexChatgpt: "1", jobsResult: "/tmp/mergelight-jobs.json" });

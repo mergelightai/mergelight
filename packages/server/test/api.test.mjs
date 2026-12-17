@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 import { after, before, beforeEach, test } from "node:test";
 import pg from "pg";
 import { handle as tokenServer, resetJwksCache } from "../../token-server/dist/token.js";
-import { audienceOf, createApi, MAX_BODY, parseDeclines, parseReview, parseUsedMemories, RATE_MAX } from "../dist/api.js";
-import { assertRowRulesHold, connectOrg, createPool, deleteOrg, migrate, parseConnectOrgs, parseJobsOrgs, purgeExpiredMemories, withOrg } from "../dist/db.js";
+import { audienceOf, createApi, MAX_BODY, parseDeclines, parsePublicUrls, parseReview, parseUsedMemories, RATE_MAX } from "../dist/api.js";
+import { assertRowRulesHold, connectOrg, createPool, deleteOrg, migrate, parseAdminIds, parseConnectOrgs, parseJobsOrgs, purgeExpiredMemories, withAdmin, withOrg } from "../dist/db.js";
 import { createDataServer } from "../dist/server.js";
 import { startPostgres } from "./postgres.mjs";
 
@@ -103,12 +103,13 @@ beforeEach(async () => {
     // What an org pays for outlives a delete of its data, so the tests clear it themselves.
     await withOrg(pool, org.id, (db) => db.query("delete from billing"));
   }
+  await withAdmin(pool, (db) => db.query("delete from operator_grants"));
 });
 
 test("migrations apply once, and a second run changes nothing", async () => {
   await migrate(pool);
   const { rows } = await pool.query("select name from schema_migrations");
-  assert.deepEqual(rows.map((r) => r.name).sort(), ["001_base.sql", "002_memories.sql", "003_rules.sql", "004_skills.sql", "005_checks.sql", "006_written_skills.sql", "007_billing.sql", "008_billing_events.sql", "009_data_deleted.sql", "010_public_free.sql", "011_antigravity.sql", "012_action_version.sql", "013_ai_settings.sql"]);
+  assert.deepEqual(rows.map((r) => r.name).sort(), ["001_base.sql", "002_memories.sql", "003_rules.sql", "004_skills.sql", "005_checks.sql", "006_written_skills.sql", "007_billing.sql", "008_billing_events.sql", "009_data_deleted.sql", "010_public_free.sql", "011_antigravity.sql", "012_action_version.sql", "013_ai_settings.sql", "014_operator_grants.sql"]);
 });
 
 test("the server's own role can't bypass the row rules, and a superuser is refused", async () => {
@@ -856,4 +857,82 @@ test("over HTTP: a real request is answered, and an oversized body never reaches
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test("multi-audience PUBLIC_URL and EXTRA_PUBLIC_URLS accept tokens for both hosts and reject others", async () => {
+  assert.deepEqual(
+    parsePublicUrls("https://cloud.mergelight.dev/, https://mergelight-server.onrender.com", "https://cloud.mergelight.dev"),
+    ["https://cloud.mergelight.dev", "https://mergelight-server.onrender.com"],
+  );
+  assert.throws(() => parsePublicUrls(" , "), /at least one/);
+  assert.throws(() => parsePublicUrls("http://cloud.mergelight.dev"), /https:\/\//);
+
+  await connectOrg(pool, ACME.id, ACME.login);
+  const dual = createApi({
+    pool,
+    publicUrl: "https://cloud.mergelight.dev",
+    extraPublicUrls: ["https://mergelight-server.onrender.com"],
+    fetchImpl,
+    now: () => clock,
+  });
+  const req = (aud) => dual(new Request("https://cloud.mergelight.dev/v1/context", { headers: { authorization: `Bearer ${makeToken({ aud })}` } }));
+  assert.equal((await req("https://cloud.mergelight.dev")).status, 200);
+  assert.equal((await req("https://mergelight-server.onrender.com")).status, 200);
+  assert.equal((await req("https://evil.example")).status, 401);
+});
+
+test("operator_grants enforces RLS and enables private-repo dashboard + Jobs per plan", async () => {
+  assert.deepEqual([...parseAdminIds("7465835, 11")], [7465835, 11]);
+  assert.equal(parseAdminIds(undefined).size, 0);
+  assert.throws(() => parseAdminIds("steelzeh"), /ADMIN_IDS/);
+  assert.throws(() => parseAdminIds("0"), /ADMIN_IDS/);
+
+  // Create ACME as public_only with a canceled subscription (private repos blocked).
+  await withOrg(pool, ACME.id, async (db) => {
+    await db.query("insert into orgs (id, login, public_only) values ($1, $2, true)", [ACME.id, ACME.login]);
+    await db.query("select set_config('mergelight.billing', 'on', true)");
+    await db.query("insert into billing (org_id, provider, plan, seats, status) values ($1, 'paddle', 'light', 2, 'canceled')", [ACME.id]);
+  });
+  const before = await (await get(makeToken({ repository_visibility: "private" }))).json();
+  assert.deepEqual(before, { connected: false, plan_ended: true });
+
+  // Normal org transaction cannot insert or update operator_grants.
+  await assert.rejects(
+    withOrg(pool, ACME.id, (db) => db.query("insert into operator_grants (org_id, org_login, plan, granted_by) values ($1, 'acme', 'pro', 'hacker')", [ACME.id])),
+    /row-level security/,
+  );
+
+  // Operator grants Light -> private repos connect, Jobs stays false.
+  await withAdmin(pool, (db) =>
+    db.query("insert into operator_grants (org_id, org_login, plan, granted_by) values ($1, 'acme', 'light', 'ada')", [ACME.id]),
+  );
+  const lightCtx = await (await get(makeToken({ repository_visibility: "private" }))).json();
+  assert.equal(lightCtx.connected, true);
+  assert.equal(lightCtx.jobs, false);
+
+  // The CLI admin delete command refuses deletion while an operator grant is active, leaving orgs intact.
+  const adminCli = fileURLToPath(new URL("../dist/admin.js", import.meta.url));
+  const { CONNECT_ORGS: _, ...cleanEnv } = process.env;
+  const blocked = spawnSync(process.execPath, [adminCli, "delete", String(ACME.id)], { env: { ...cleanEnv, DATABASE_URL: postgres.url }, encoding: "utf8" });
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /active operator grant \(light\)/);
+  assert.equal((await rowsOf(ACME.id, "select id from orgs")).length, 1);
+
+  // Other org cannot see ACME's operator_grants row.
+  assert.deepEqual(await rowsOf(OTHER.id, "select * from operator_grants"), []);
+  // ACME can only read its own grant row, never modify it.
+  assert.equal((await rowsOf(ACME.id, "select plan from operator_grants")).length, 1);
+  assert.equal((await withOrg(pool, ACME.id, (db) => db.query("update operator_grants set plan = 'pro' where org_id = $1", [ACME.id]))).rowCount, 0);
+
+  // Operator upgrades to Pro -> Jobs turns true.
+  await withAdmin(pool, (db) => db.query("update operator_grants set plan = 'pro' where org_id = $1", [ACME.id]));
+  const proCtx = await (await get(makeToken({ repository_visibility: "private" }))).json();
+  assert.equal(proCtx.connected, true);
+  assert.equal(proCtx.jobs, true);
+
+  // Once the grant is revoked, CLI admin delete succeeds cleanly.
+  await withAdmin(pool, (db) => db.query("delete from operator_grants where org_id = $1", [ACME.id]));
+  const deleted = spawnSync(process.execPath, [adminCli, "delete", String(ACME.id)], { env: { ...cleanEnv, DATABASE_URL: postgres.url }, encoding: "utf8" });
+  assert.equal(deleted.status, 0, deleted.stderr);
+  assert.match(deleted.stdout, /Removed everything stored for 1001/);
 });

@@ -96,6 +96,46 @@ export async function withOrg<T>(pool: Pool, orgId: number, fn: (db: Db) => Prom
 }
 
 /**
+ * Runs fn in a transaction with operator admin visibility across orgs (mergelight.admin = 'on').
+ * Only call after verifying the signed-in session belongs to an operator in ADMIN_IDS.
+ */
+export async function withAdmin<T>(pool: Pool, fn: (db: Db) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await client.query("select set_config('mergelight.admin', 'on', true)");
+    const result = await fn(client);
+    await client.query("commit");
+    return result;
+  } catch (err) {
+    await client.query("rollback").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Permanent numeric GitHub user IDs allowed to access operator admin routes (ADMIN_IDS), comma-separated.
+ * Uses numeric IDs rather than usernames so renaming or deleting an account can never transfer operator access.
+ * Empty means admin endpoints are completely disabled.
+ */
+export function parseAdminIds(value: string | undefined): Set<number> {
+  const ids = (value ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const id = /^\d{1,18}$/.test(entry) ? Number(entry) : NaN;
+      if (!isId(id)) {
+        throw new Error(`ADMIN_IDS has an entry that isn't a GitHub user id: ${entry.slice(0, 60)}`);
+      }
+      return id;
+    });
+  return new Set(ids);
+}
+
+/**
  * Drops every decision that nobody needed for 90 days, in all orgs at once. The database only shows
  * this transaction the rows that ran out, and only lets it delete them (migrations/002_memories.sql).
  */
@@ -118,7 +158,7 @@ export async function purgeExpiredMemories(pool: Pool): Promise<number> {
 /** Turns the dashboard on for an org. Until then the server stores nothing about it. */
 export async function connectOrg(pool: Pool, orgId: number, login: string): Promise<void> {
   // On for every repository: an org that had only the free plan for public ones gets them all.
-  await withOrg(pool, orgId, (db) => db.query("insert into orgs (id, login) values ($1, $2) on conflict (id) do update set login = excluded.login, public_only = false", [orgId, login]));
+  await withOrg(pool, orgId, (db) => db.query("insert into orgs (id, login) values ($1, $2) on conflict (id) do update set login = excluded.login, public_only = false, grant_only = false", [orgId, login]));
 }
 
 /**

@@ -2,12 +2,13 @@
 // optional specific models, and reasoning effort. Takes effect on the next review without editing workflows.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { BrainIcon, PencilIcon, PlusIcon } from '@/lib/icons';
+import { BrainIcon, ChevronDownIcon, PencilIcon, PlusIcon } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { cn } from '@/lib/utils';
 import { SignedOut, type AiEffort, type AiProvider, type AiSettings, type AiSettingsInput, type Org, type OrgAiConfig, type RepoAiOverride } from './api';
 import { ago } from './format';
-import { Choose, Code, Confirm, Field, GlassCard, markResume, ReadOnly, TextInput, type Choice } from './kit';
+import { Choose, Confirm, Field, GlassCard, markResume, ReadOnly, TextInput, type Choice } from './kit';
 
 const AUTO = 'auto';
 
@@ -169,6 +170,12 @@ function AiFields({
   const chkChoices = scope === 'repo' ? [{ value: AUTO, label: 'Org default', note: 'Inherits the org default or workflow' }, ...CHECKER_CHOICES.slice(1)] : CHECKER_CHOICES;
   const effChoices = scope === 'repo' ? [{ value: AUTO, label: 'Org default' }, ...EFFORT_CHOICES.slice(1)] : EFFORT_CHOICES;
 
+  const hasModels = Boolean(draft.model.trim() || draft.verify_model.trim());
+  const [modelsOpen, setModelsOpen] = useState(hasModels);
+  useEffect(() => {
+    if (hasModels) setModelsOpen(true);
+  }, [hasModels]);
+
   // When the same non-Claude AI reviews and checks, review.ts reuses the reviewer model if checker model is blank.
   const inheritedRevProvider = scope === 'repo' && !revProvider ? (inheritedOrg?.provider ?? null) : null;
   const effectiveRevProvider = revProvider ?? inheritedRevProvider;
@@ -187,9 +194,11 @@ function AiFields({
           ? 'Leave blank for this AI\u2019s default, or the reviewer model if the same AI also reviews.'
           : 'Leave blank for this AI\u2019s default model.';
 
+  const modelSummary = [draft.model.trim(), draft.verify_model.trim()].filter(Boolean).join(' · ');
+
   return (
     <div className="grid gap-4">
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-3">
         <Field label="Who reviews">
           <Choose
             label="Who reviews"
@@ -199,19 +208,6 @@ function AiFields({
             placeholder="Pick an AI"
           />
         </Field>
-        <Field label="Reviewer model (optional)" hint={revProvider ? 'Leave blank for this AI\u2019s default model.' : 'Pick a reviewer AI first to set a model.'}>
-          <TextInput
-            aria-label="Reviewer model"
-            value={draft.model}
-            maxLength={100}
-            disabled={disabled || !revProvider}
-            onChange={(e) => onChange({ ...draft, model: e.target.value })}
-            placeholder={revProvider ? MODEL_PLACEHOLDER[revProvider] : 'Default'}
-            className="font-mono text-[13px]"
-          />
-        </Field>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Who checks findings">
           <Choose
             label="Who checks findings"
@@ -221,22 +217,54 @@ function AiFields({
             placeholder="Pick an AI"
           />
         </Field>
-        <Field label="Checker model (optional)" hint={checkerHint}>
-          <TextInput
-            aria-label="Checker model"
-            value={draft.verify_model}
-            maxLength={100}
-            disabled={disabled || !chkProvider}
-            onChange={(e) => onChange({ ...draft, verify_model: e.target.value })}
-            placeholder={checkerPlaceholder}
-            className="font-mono text-[13px]"
-          />
-        </Field>
-      </div>
-      <div className="sm:w-1/2 sm:pr-2">
         <Field label="Reasoning effort">
           <Choose label="Reasoning effort" value={draft.effort} onChange={(v) => onChange({ ...draft, effort: v })} choices={effChoices.map((c) => ({ ...c, disabled }))} placeholder="Default" />
         </Field>
+      </div>
+      <div className="rounded-[10px] bg-shell hairline">
+        <button
+          type="button"
+          aria-expanded={modelsOpen}
+          onClick={() => setModelsOpen((open) => !open)}
+          className="flex w-full items-center justify-between gap-3 rounded-[10px] px-3.5 py-2.5 text-left transition-colors hover:bg-white/[0.02]"
+        >
+          <span className="flex items-center gap-2 text-[13px] font-medium text-ink-2">
+            Custom models
+            <span className="font-normal text-ink-4">(optional)</span>
+          </span>
+          <span className="flex items-center gap-2">
+            <span className={cn('max-w-[14rem] truncate text-[12.5px]', modelSummary ? 'font-mono text-ink-2' : 'text-ink-4')}>
+              {modelSummary || 'Using defaults'}
+            </span>
+            <ChevronDownIcon className={cn('size-3.5 text-ink-4 transition-transform duration-150', modelsOpen && 'rotate-180')} />
+          </span>
+        </button>
+        {modelsOpen && (
+          <div className="grid gap-4 border-t border-white/[0.06] px-3.5 py-4 sm:grid-cols-2">
+            <Field label="Reviewer model" hint={revProvider ? 'Leave blank for this AI\u2019s default model.' : 'Pick a reviewer AI first to set a model.'}>
+              <TextInput
+                aria-label="Reviewer model"
+                value={draft.model}
+                maxLength={100}
+                disabled={disabled || !revProvider}
+                onChange={(e) => onChange({ ...draft, model: e.target.value })}
+                placeholder={revProvider ? MODEL_PLACEHOLDER[revProvider] : 'Default'}
+                className="font-mono text-[13px]"
+              />
+            </Field>
+            <Field label="Checker model" hint={checkerHint}>
+              <TextInput
+                aria-label="Checker model"
+                value={draft.verify_model}
+                maxLength={100}
+                disabled={disabled || !chkProvider}
+                onChange={(e) => onChange({ ...draft, verify_model: e.target.value })}
+                placeholder={checkerPlaceholder}
+                className="font-mono text-[13px]"
+              />
+            </Field>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -315,7 +343,7 @@ function OverrideDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && (next ? onOpenChange(true) : close())}>
-      <DialogContent className="gap-0 rounded-[14px]! bg-transparent! p-0! ring-0! shadow-none! sm:max-w-lg" showCloseButton={false}>
+      <DialogContent className="gap-0 rounded-[14px]! bg-transparent! p-0! ring-0! shadow-none! sm:max-w-xl" showCloseButton={false}>
         <div className="rounded-[14px] shadow-[0_24px_60px_-18px_rgb(0_0_0/0.75)]">
           <form
             className="flex max-h-[calc(100svh-3rem)] flex-col overflow-hidden rounded-[14px] bg-panel shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)]"
@@ -522,7 +550,7 @@ export function AiSettingsCard({
   return (
     <GlassCard label="Review AI" icon={<BrainIcon className="size-4" />}>
       <p className="text-[14px] leading-relaxed text-ink-3">
-        Choose which AI reviews pull requests and which AI checks the findings across {org.login}, without opening workflow pull requests. Each repository still needs the chosen AI&apos;s login saved as a GitHub Actions secret. Explicit <Code>provider:</Code>, <Code>verify-with:</Code>, and <Code>effort:</Code> inputs in <Code>.github/workflows/mergelight.yml</Code> still take precedence, along with <Code>model:</Code> and <Code>verify-model:</Code> when they match the selected AI.
+        Choose which AI reviews pull requests and which AI checks findings across {org.login}, without opening workflow pull requests.
       </p>
       {planEnded && (
         <div className="mt-4">
@@ -629,8 +657,8 @@ export function AiSettingsCard({
       </div>
 
       <div className="mt-6 border-t border-white/[0.06] pt-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
             <p className="text-[14px] font-medium text-ink">Repository overrides</p>
             <p className="mt-0.5 text-[13px] text-ink-3">Pick a different reviewer, checker, or model for individual repositories.</p>
           </div>
@@ -639,7 +667,7 @@ export function AiSettingsCard({
               type="button"
               variant="outline"
               size="sm"
-              className="gap-1.5"
+              className="shrink-0 gap-1.5"
               onClick={() => {
                 setRestoredRepo(null);
                 setEditing(null);

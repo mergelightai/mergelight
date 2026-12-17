@@ -5,7 +5,8 @@ import type { Review } from "./types.js";
 import { isMovingTagRef, isPinnedRef, versionTag } from "./update.js";
 
 /**
- * The Mergelight server, for teams that use the dashboard. Off unless MERGELIGHT_SERVER is set.
+ * The Mergelight server, for teams that use the dashboard. The Action defaults to DEFAULT_SERVER
+ * (https://cloud.mergelight.dev); set MERGELIGHT_SERVER to "off" (or empty) to disable it completely.
  *
  * This program talks to the server, before the reviewing model starts and after it has finished.
  * The model never does: it has no network, no tool for it and no token.
@@ -89,10 +90,20 @@ export function reviewNumbers(review: Review, env: Record<string, string | undef
   };
 }
 
+/** Default hosted Mergelight server used by the GitHub Action unless opted out or overridden. */
+export const DEFAULT_SERVER = "https://cloud.mergelight.dev";
+
+/** Explicit values that turn the server off, since GitHub Actions replaces empty inputs with the default. */
+const SERVER_OPT_OUT = new Set(["off", "false", "none", "disabled", "0"]);
+
+export function isServerOptOut(raw: string | undefined): boolean {
+  return SERVER_OPT_OUT.has(raw?.trim().toLowerCase() ?? "");
+}
+
 /** The server's address, or null when it's off. Plain http is only for a server on this machine. */
 export function serverUrl(env: Record<string, string | undefined>): URL | null {
   const raw = env.MERGELIGHT_SERVER?.trim();
-  if (!raw) return null;
+  if (!raw || isServerOptOut(raw)) return null;
   let url: URL;
   try {
     url = new URL(raw);
@@ -166,10 +177,12 @@ export function endpoint(server: URL, path: string): URL {
   return new URL(server.pathname.replace(/\/+$/, "") + path, server.origin);
 }
 
-/** The server is off without a word when it isn't set. A setting that can't be used gets a line, or a typo would look like "on". */
+/** The server is off without a word when it isn't set or is opted out. A setting that can't be used gets a line, or a typo would look like "on". */
 function serverOrSay(d: Deps): URL | null {
+  const raw = d.env.MERGELIGHT_SERVER?.trim();
+  if (!raw || isServerOptOut(raw)) return null;
   const server = serverUrl(d.env);
-  if (!server && d.env.MERGELIGHT_SERVER?.trim()) d.log("The Mergelight server setting isn't an https:// address, so the server is off for this review.");
+  if (!server) d.log("The Mergelight server setting isn't an https:// address, so the server is off for this review.");
   return server;
 }
 
@@ -245,6 +258,8 @@ export interface CloudContext {
   jobs?: boolean;
   /** True when the org has rules on the server but its plan ended or is paused, so none were sent. */
   planEnded?: boolean;
+  /** True when the default hosted server was skipped because the workflow lacks "id-token: write". */
+  noOidcToken?: boolean;
 }
 
 const NOTHING: CloudContext = { connected: false, memories: [], rules: [], skills: [], checks: [], writtenSkills: [] };
@@ -370,6 +385,12 @@ export async function fetchContext(deps: CloudDeps = {}): Promise<CloudContext> 
   const d = defaults(deps);
   const server = serverOrSay(d);
   if (!server) return NOTHING;
+  // Workflows without "id-token: write" on the built-in default server skip the dashboard quietly
+  // rather than marking failed (which would post a rulesUnread warning on the PR summary).
+  if ((!d.env.ACTIONS_ID_TOKEN_REQUEST_URL || !d.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) && audienceFor(server) === DEFAULT_SERVER) {
+    d.log('The workflow has no "id-token: write" permission, so the Mergelight dashboard is skipped for this review.');
+    return { ...NOTHING, noOidcToken: true };
+  }
   try {
     const res = await call(d, server, "/v1/context", { method: "GET" });
     if (!res.ok) {
@@ -463,6 +484,9 @@ export async function reportReview(review: Review, deps: CloudDeps = {}, decline
   const d = defaults(deps);
   const server = serverUrl(d.env);
   if (!server) return { stored: false, remembered: null };
+  if ((!d.env.ACTIONS_ID_TOKEN_REQUEST_URL || !d.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) && audienceFor(server) === DEFAULT_SERVER) {
+    return { stored: false, remembered: null };
+  }
   try {
     // One id for this report, the same on both tries, so the server keeps it once.
     const used = (review.used_memories ?? []).filter((id) => /^M\d{1,12}$/.test(id)).slice(0, 200);

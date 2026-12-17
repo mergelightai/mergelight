@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { audienceFor, cloudConnected, declinesOf, endpoint, fetchContext, readAiSettings, readMemories, readRules, reportReview, reviewNumbers, serverUrl } from "../dist/cloud.js";
+import { audienceFor, cloudConnected, declinesOf, DEFAULT_SERVER, endpoint, fetchContext, isServerOptOut, readAiSettings, readMemories, readRules, reportReview, reviewNumbers, serverUrl } from "../dist/cloud.js";
+import { jobsGate } from "../dist/jobs-command.js";
 import { readCloudSettings, writeOutputs } from "../scripts/cloud-settings.mjs";
 import { versionTag } from "../dist/update.js";
 import { agentEnv } from "../dist/providers/codex.js";
@@ -523,4 +524,38 @@ test("readAiSettings validates fields, keeps provider/model pairs together, and 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("explicit opt-out values turn the server off quietly with no warning or network call", async () => {
+  for (const val of ["off", "OFF", "false", "False", "none", "disabled", "0", " off "]) {
+    assert.equal(isServerOptOut(val), true, val);
+    assert.equal(serverUrl({ MERGELIGHT_SERVER: val }), null, val);
+    const s = setup(json(200, { connected: true }));
+    const deps = { ...s.deps, env: { ...env, MERGELIGHT_SERVER: val } };
+    const ctx = await fetchContext(deps);
+    assert.equal(ctx.connected, false, val);
+    assert.equal(ctx.failed, undefined, val);
+    assert.equal((await reportReview(review, deps)).stored, false, val);
+    assert.equal(s.calls.length, 0, val);
+    assert.equal(s.lines.length, 0, val);
+  }
+  assert.equal(isServerOptOut(DEFAULT_SERVER), false);
+});
+
+test("default server without id-token: write skips quietly instead of marking failed", async () => {
+  const s = setup(json(200, { connected: true }));
+  const ctx = await fetchContext({ ...s.deps, env: { MERGELIGHT_SERVER: DEFAULT_SERVER } });
+  assert.equal(ctx.connected, false);
+  assert.equal(ctx.failed, undefined);
+  assert.equal(ctx.noOidcToken, true);
+  assert.equal(s.calls.length, 0);
+  assert.match(s.lines[0], /id-token: write/);
+  assert.match(jobsGate(ctx), /id-token: write/);
+  const rep = await reportReview(review, { ...s.deps, env: { MERGELIGHT_SERVER: DEFAULT_SERVER } });
+  assert.deepEqual(rep, { stored: false, remembered: null });
+
+  // An explicit custom server without id-token: write still marks failed so misconfiguration is surfaced.
+  const custom = setup(json(200, { connected: true }));
+  const customCtx = await fetchContext({ ...custom.deps, env: { MERGELIGHT_SERVER: "https://server.test" } });
+  assert.equal(customCtx.failed, true);
 });
