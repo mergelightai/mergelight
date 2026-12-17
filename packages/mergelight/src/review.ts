@@ -98,8 +98,6 @@ export interface ReviewOptions {
   onProgress?: (message: string, transient?: boolean) => void;
   /** Called once the models are known: after the first reviewer answers, and before the checker starts. */
   onModels?: (models: { reviewer: { name: ProviderName; model: string | null }; checker: { name: ProviderName; model: string | null } }) => void;
-  /** Called once the base branch workflows are inspected: whether approval-based clearance is enabled. */
-  onApprovalWorkflow?: (enabled: boolean) => void;
 }
 
 /**
@@ -554,7 +552,6 @@ export async function reviewPullRequest(ref: PrRef, opts: ReviewOptions = {}): P
 
   progress("Checking out the code");
   const ws = await prepareWorkspace(pr, opts.at, opts.skills, opts.writtenSkills);
-  opts.onApprovalWorkflow?.(ws.approvalWorkflow);
   const skillsMissing = (opts.skills?.length ?? 0) - ws.skills.length;
   if (skillsMissing > 0) progress(`${skillsMissing} of the skill folders your team picked ${skillsMissing === 1 ? "has" : "have"} no SKILL.md on the base branch, or couldn't be read: left out. Name the real folder, not a link to it`);
   const teamSkills = [...ws.skills, ...ws.writtenSkills];

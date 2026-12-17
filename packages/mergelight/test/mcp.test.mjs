@@ -88,14 +88,7 @@ if (x > -1) {
   const method = args[x + 1];
   const path = args[x + 2].replace("repos/o/r/", "");
   const body = JSON.parse(readFileSync(0, "utf8"));
-  log({
-    method,
-    path,
-    body: body.body,
-    ...(body.message ? { message: body.message } : {}),
-    ...(body.conclusion ? { conclusion: body.conclusion } : {}),
-    ...(body.output ? { output: body.output } : {}),
-  });
+  log({ method, path, body: body.body, ...(body.message ? { message: body.message } : {}) });
   if (s.failReplies && path.endsWith("/replies")) fail("HTTP 404");
   // Mergelight's app posts: what it posts names it, as GitHub's answer does.
   out({ id: 900, html_url: "https://github.com/o/r/pull/7#posted", user: { login: "mergelight-ai[bot]", type: "Bot" }, ...body });
@@ -683,42 +676,6 @@ test("a green review approves the pull request, unless the team turned approvals
   const person = useScenario({ issueComments: [summaryComment(stateOf([]))], prReviews: [{ ...prReviews[0], user: { login: "teammate" } }], head: PUSHED });
   await withFakeGh(person.env, () => publishReview(review, { approve: false }));
   assert.deepEqual(approvals(person.writes), []);
-});
-
-test("publishReview honors an existing push-access approval on yellow checks only when approval clearance is enabled, publishing yellow first and never clearing blocked checks", async () => {
-  const prReviews = [{ id: 88, state: "APPROVED", commit_id: PUSHED, submitted_at: "2026-12-17T10:00:00Z", body: "", user: { login: "ada", type: "User" } }];
-  const yellowReview = { pr: { owner: "o", repo: "r", number: 7, head_sha: PUSHED }, provider: { name: "codex", model: null }, light: "yellow", summary: "Needs review", findings: [], stats: { duration_ms: 1 } };
-
-  // Without confirmed approval workflow (default): yellow check stays yellow even with an approval on GitHub.
-  const withoutWorkflow = useScenario({ issueComments: [summaryComment(stateOf([]))], prReviews, permissions: { ada: "write" }, head: PUSHED });
-  await withFakeGh(withoutWorkflow.env, () => publishReview(yellowReview, { yellowBlocks: true }));
-  const withoutChecks = withoutWorkflow.writes().filter((w) => w.path.startsWith("check-runs"));
-  assert.equal(withoutChecks.length, 1);
-  assert.equal(withoutChecks[0].conclusion, "action_required");
-  assert.match(withoutChecks[0].output.title, /^🟡 Needs a human/);
-
-  // With confirmed approval workflow: publishes yellow first, then updates that same check run to approved.
-  const yellow = useScenario({ issueComments: [summaryComment(stateOf([]))], prReviews, permissions: { ada: "write" }, head: PUSHED });
-  const yellowResult = await withFakeGh(yellow.env, () => publishReview(yellowReview, { yellowBlocks: true, honorApprovals: true }));
-  assert.equal(yellowResult.light, "yellow");
-  const yellowChecks = yellow.writes().filter((w) => w.path.startsWith("check-runs"));
-  assert.equal(yellowChecks.length, 2);
-  assert.equal(yellowChecks[0].method, "POST");
-  assert.equal(yellowChecks[0].conclusion, "action_required");
-  assert.equal(yellowChecks[1].method, "PATCH");
-  assert.equal(yellowChecks[1].path, "check-runs/900");
-  assert.equal(yellowChecks[1].conclusion, "success");
-  assert.equal(yellowChecks[1].output.title, "🟢 Approved by ada");
-  assert.match(yellowChecks[1].output.summary, /^Approved by ada on this commit\./);
-
-  // Blocked reviews stay blocked even when approval clearance is enabled and someone already approved the commit.
-  const redReview = { ...yellowReview, light: "red" };
-  const red = useScenario({ issueComments: [summaryComment(stateOf([]))], prReviews, permissions: { ada: "write" }, head: PUSHED });
-  await withFakeGh(red.env, () => publishReview(redReview, { yellowBlocks: true, honorApprovals: true }));
-  const redChecks = red.writes().filter((w) => w.path.startsWith("check-runs"));
-  assert.equal(redChecks.length, 1);
-  assert.equal(redChecks[0].conclusion, "failure");
-  assert.match(redChecks[0].output.title, /^🔴 Blocked/);
 });
 
 test("review status and next step cover the cases an agent has to act on", () => {

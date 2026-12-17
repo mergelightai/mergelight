@@ -406,8 +406,6 @@ export async function publishReview(
     yellowBlocks?: boolean;
     /** False when the team turned Mergelight's approvals off. It then never approves, and takes back an approval it gave before. */
     approve?: boolean;
-    /** True only when the repository's base branch confirmed an approval workflow (pull_request_review clearance). */
-    honorApprovals?: boolean;
     /** True when the team's server couldn't be asked, so its rules and checks weren't used in this review. */
     teamUnread?: boolean;
     /** When this review read the pull request's threads. A reply written after it is newer than this round. */
@@ -510,7 +508,6 @@ export async function publishReview(
     summaryUrl = created?.html_url ?? null;
   }
 
-  const baseSummary = summaryBody(summaryInput, false).replace(SUMMARY_MARKER, "").slice(0, 65_000);
   const check = {
     status: "completed",
     conclusion: checkConclusion(review.light, opts.yellowBlocks),
@@ -518,36 +515,10 @@ export async function publishReview(
     ...(summaryUrl ? { details_url: summaryUrl } : {}),
     output: {
       title: checkTitle(review, handled.size, update),
-      summary: baseSummary,
+      summary: summaryBody(summaryInput, false).replace(SUMMARY_MARKER, "").slice(0, 65_000),
     },
   };
-  const written = await writeCheck(api, opts.checkRunId, review.pr.head_sha, check, log);
-  // Publish the yellow check first, then look up standing approvals and update that same check.
-  // Any approval submitted before the lookup is caught here; any approval submitted after sees the
-  // completed yellow check and is handled by the approval workflow. Only enabled when the base branch
-  // has confirmed approval-based clearance, and never for blocked (red) reviews.
-  const checkId = written?.id ?? opts.checkRunId;
-  if (review.light === "yellow" && opts.honorApprovals && checkId) {
-    const approvedBy = await standingApprover(api, n, review.pr.head_sha).catch((err) => {
-      log(`Couldn't check existing approvals: ${err instanceof Error ? err.message : String(err)}`);
-      return null;
-    });
-    if (approvedBy) {
-      await writeCheck(
-        api,
-        checkId,
-        review.pr.head_sha,
-        {
-          conclusion: "success",
-          output: {
-            title: `🟢 Approved by ${approvedBy}`,
-            summary: `Approved by ${approvedBy} on this commit.\n\n${baseSummary}`.slice(0, 65_000),
-          },
-        },
-        log,
-      ).catch((err) => log(`Couldn't apply existing approval to the Mergelight check: ${err instanceof Error ? err.message : String(err)}`));
-    }
-  }
+  await writeCheck(api, opts.checkRunId, review.pr.head_sha, check, log);
   if (opts.approve === false) {
     // Turned off: no approval, and none of Mergelight's earlier ones stands next to a review that doesn't give one.
     await syncApproval(api, n, "yellow", review.pr.head_sha, log, { why: APPROVALS_OFF });
@@ -612,32 +583,27 @@ const reviewOrder = (a: PrReview, b: PrReview): number => {
 };
 
 /**
- * A person who can push and still has a valid approval of this exact commit on GitHub, or null.
- * Covers the race where a teammate approves while Mergelight is still reviewing: the approval job
- * ran while the check was still in progress and did nothing, so publishing a yellow check honors it here.
+ * Whether `by` still has a standing APPROVED review of `headSha` on GitHub (not dismissed and not
+ * superseded by a later CHANGES_REQUESTED from the same reviewer). Plain COMMENTED reviews leave an
+ * earlier APPROVED standing, matching GitHub's own review state.
  */
-export async function standingApprover(api: Pick<GitHub, "get" | "list">, number: number, headSha: string): Promise<string | null> {
+export async function hasStandingApproval(
+  api: Pick<GitHub, "list">,
+  number: number,
+  by: string,
+  headSha: string,
+): Promise<boolean> {
   const reviews = await api.list<PrReview>(`pulls/${number}/reviews`);
-  // Walk in submission order so a later CHANGES_REQUESTED or DISMISSED from the same person supersedes an
-  // earlier APPROVED. Plain comments (COMMENTED) and drafts (PENDING) don't change a reviewer's decision.
-  const latestByUser = new Map<string, PrReview>();
+  const target = by.toLowerCase();
+  let latest: PrReview | undefined;
   for (const r of [...reviews].sort(reviewOrder)) {
     const login = r.user?.login;
-    if (!login || isOwnApproval(r) || r.user?.type === "Bot" || login.endsWith("[bot]")) continue;
+    if (!login || login.toLowerCase() !== target || isOwnApproval(r)) continue;
     if (r.state === "APPROVED" || r.state === "CHANGES_REQUESTED" || r.state === "DISMISSED") {
-      latestByUser.set(login.toLowerCase(), r);
+      latest = r;
     }
   }
-  const candidates = [...latestByUser.values()]
-    .filter((r) => r.state === "APPROVED" && r.commit_id === headSha && r.user?.login)
-    .sort((a, b) => reviewOrder(b, a));
-  if (!candidates.length) return null;
-  const canPush = writeAccess(api as GitHub);
-  for (const r of candidates) {
-    const login = r.user!.login;
-    if (await canPush(login)) return login;
-  }
-  return null;
+  return latest?.state === "APPROVED" && latest.commit_id === headSha;
 }
 
 /**
@@ -842,24 +808,119 @@ export async function latestCheck(api: GitHub, sha: string): Promise<CheckRun | 
   return [...runs.check_runs].sort((a, b) => b.id - a.id)[0];
 }
 
-/** When someone approves a PR with a yellow check, it turns green. A blocked check (a bug to fix) stays as it is: only a fix changes it. */
-export async function approveCheck(api: GitHub, number: number, by: string, approvedSha?: string): Promise<string> {
-  const pr = await api.get<{ head: { sha: string } }>(`pulls/${number}`);
+export interface ApproveOptions {
+  /** How long to wait when Mergelight is still reviewing this commit before giving up. */
+  waitMs?: number;
+  /** How long to wait when no Mergelight check exists yet (e.g. the review job is still starting). */
+  noCheckWaitMs?: number;
+  /** Delay between polls while waiting for the check to finish. */
+  pollMs?: number;
+  /** Injectable sleep for tests. */
+  sleep?: (ms: number) => Promise<void>;
+  /** Injectable clock for tests. */
+  now?: () => number;
+  log?: (line: string) => void;
+}
+
+const isPendingCheck = (check: CheckRun): boolean =>
+  check.status === "queued" || check.status === "in_progress" || (!check.status && check.conclusion === null);
+
+/**
+ * When someone approves a PR with a yellow check, it turns green. If Mergelight is still reviewing
+ * that commit (or just starting), waits for the check to finish before re-checking that the commit,
+ * push access, and approval still stand. A blocked check (a bug to fix) stays as it is: only a fix changes it.
+ */
+export async function approveCheck(
+  api: GitHub,
+  number: number,
+  by: string,
+  approvedSha?: string,
+  opts: ApproveOptions = {},
+): Promise<string> {
+  const waitMs = opts.waitMs ?? (api.dryRun ? 0 : 25 * 60_000);
+  const noCheckWaitMs = opts.noCheckWaitMs ?? (api.dryRun ? 0 : 60_000);
+  const pollMs = opts.pollMs ?? 15_000;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const now = opts.now ?? (() => Date.now());
+
+  const pr = await api.get<{ state?: string; head: { sha: string } }>(`pulls/${number}`);
+  if (pr.state && pr.state !== "open") return "This pull request is closed, nothing to approve.";
+  const headSha = pr.head.sha;
   // An approval covers the commit the person looked at. Code pushed after it hasn't had its human yet.
-  if (approvedSha && approvedSha !== pr.head.sha) return `${by} approved an earlier commit, so it doesn't turn the Mergelight check on the newest one green.`;
-  const latest = await latestCheck(api, pr.head.sha);
-  if (!latest) return "No Mergelight check on this commit.";
-  // A blocked review ends neutral like a yellow one, so say which it is: an approval doesn't clear a bug.
-  if (latest.output.title?.startsWith(LIGHT.red.dot)) return "The Mergelight check is blocked. An approval doesn't clear it: fix the code and push, and the next review checks it again.";
-  if (!isYellowCheck(latest)) return `Mergelight check is ${latest.conclusion ?? "still running"}, nothing to approve.`;
+  if (approvedSha && approvedSha !== headSha) {
+    return `${by} approved an earlier commit, so it doesn't turn the Mergelight check on the newest one green.`;
+  }
+  let latest = await latestCheck(api, headSha);
+  // If the check already finished as blocked, green, or failed, stop right away without waiting.
+  if (latest && !isPendingCheck(latest)) {
+    // A blocked review ends neutral like a yellow one, so say which it is: an approval doesn't clear a bug.
+    if (latest.output.title?.startsWith(LIGHT.red.dot)) {
+      return "The Mergelight check is blocked. An approval doesn't clear it: fix the code and push, and the next review checks it again.";
+    }
+    if (!isYellowCheck(latest)) return `Mergelight check is ${latest.conclusion ?? "still running"}, nothing to approve.`;
+  }
   // GitHub lets anyone who can read a repository leave an approving review. "Needs a human" means a
   // human the team trusts with the code, so only someone who can push turns the check green.
-  if (!(await writeAccess(api)(by))) return `${by} can't push to this repository, so their approval doesn't turn the Mergelight check green.`;
+  // Check before waiting so someone who can't push never holds a workflow runner open.
+  if (!(await writeAccess(api)(by))) {
+    return `${by} can't push to this repository, so their approval doesn't turn the Mergelight check green.`;
+  }
+
+  let waited = false;
+  if (!latest || isPendingCheck(latest)) {
+    const startedAt = now();
+    let sawCheck = Boolean(latest);
+    if (latest && waitMs > 0) opts.log?.(`Mergelight is still reviewing ${headSha.slice(0, 7)}; waiting for it to finish.`);
+    else if (!latest && Math.min(waitMs, noCheckWaitMs) > 0) opts.log?.(`No Mergelight check on ${headSha.slice(0, 7)} yet; waiting briefly in case a review is starting.`);
+
+    while (!latest || isPendingCheck(latest)) {
+      const limit = sawCheck ? waitMs : Math.min(waitMs, noCheckWaitMs);
+      const remaining = limit - (now() - startedAt);
+      if (remaining <= 0) break;
+      waited = true;
+      await sleep(Math.min(pollMs, remaining));
+      try {
+        const currentPr = await api.get<{ state?: string; head: { sha: string } }>(`pulls/${number}`);
+        if (currentPr.state && currentPr.state !== "open") return "This pull request is closed, nothing to approve.";
+        if (currentPr.head.sha !== headSha) {
+          return `A newer commit was pushed while waiting for the Mergelight check, so ${by}'s approval no longer applies.`;
+        }
+        latest = await latestCheck(api, headSha);
+        if (latest) sawCheck = true;
+      } catch (err) {
+        opts.log?.(`Couldn't poll the Mergelight check yet: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+
+  if (!latest) return "No Mergelight check on this commit.";
+  if (latest.output.title?.startsWith(LIGHT.red.dot)) {
+    return "The Mergelight check is blocked. An approval doesn't clear it: fix the code and push, and the next review checks it again.";
+  }
+  if (!isYellowCheck(latest)) return `Mergelight check is ${latest.conclusion ?? "still running"}, nothing to approve.`;
+
+  if (waited) {
+    // Re-verify open state, head commit, and push access after waiting.
+    const currentPr = await api.get<{ state?: string; head: { sha: string } }>(`pulls/${number}`);
+    if (currentPr.state && currentPr.state !== "open") return "This pull request is closed, nothing to approve.";
+    if (currentPr.head.sha !== headSha) {
+      return `A newer commit was pushed while waiting for the Mergelight check, so ${by}'s approval no longer applies.`;
+    }
+    if (!(await writeAccess(api)(by))) {
+      return `${by} can't push to this repository, so their approval doesn't turn the Mergelight check green.`;
+    }
+  }
+  // Confirm the approval still stands (not dismissed or replaced with CHANGES_REQUESTED while queued or waiting).
+  const stillStanding = await hasStandingApproval(api, number, by, headSha).catch(() => false);
+  if (!stillStanding) {
+    return `${by}'s approval of this commit couldn't be confirmed or no longer stands, so the Mergelight check stays as it is.`;
+  }
+
   const body = {
     conclusion: "success",
     output: {
       title: `🟢 Approved by ${by}`,
-      summary: `Approved by ${by} after the Mergelight review.\n\n${latest.output.summary ?? ""}`.slice(0, 65_000),
+      summary: `${waited ? `Approved by ${by} for this commit.` : `Approved by ${by} after the Mergelight review.`}\n\n${latest.output.summary ?? ""}`.slice(0, 65_000),
     },
   };
   try {
@@ -867,7 +928,7 @@ export async function approveCheck(api: GitHub, number: number, by: string, appr
   } catch {
     await api.write("POST", "check-runs", {
       name: CHECK_NAME,
-      head_sha: pr.head.sha,
+      head_sha: headSha,
       status: "completed",
       completed_at: new Date().toISOString(),
       ...body,

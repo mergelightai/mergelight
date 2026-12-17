@@ -538,387 +538,23 @@ const MAX_IMPORTED_FILE_BYTES = 64_000_000;
 
 /** How many rule files are read at most. */
 const MAX_RULE_FILES = 100;
-const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$/i;
-const MAX_WORKFLOW_FILES = 50;
-
-/** Strips a YAML `#` comment outside single or double quotes. */
-function stripYamlComment(line: string): string {
-  let quote: "'" | '"' | null = null;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i]!;
-    if (quote) {
-      if (quote === '"' && ch === "\\") {
-        i++;
-        continue;
-      }
-      if (ch === quote) quote = null;
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-    } else if (ch === "#" && (i === 0 || /\s/.test(line[i - 1]!))) {
-      return line.slice(0, i);
-    }
-  }
-  return line;
-}
-
-/** Whether a YAML flow/inline list or scalar value includes `submitted`. */
-function typesValueAllowsSubmitted(raw: string): boolean {
-  const v = raw.trim();
-  if (!v) return false;
-  if (v.startsWith("[") && v.endsWith("]")) {
-    const inner = v.slice(1, -1).trim();
-    if (!inner) return false;
-    return inner.split(",").some((part) => /^["']?submitted["']?$/.test(part.trim()));
-  }
-  return /^["']?submitted["']?$/.test(v);
-}
-
-/**
- * Checks inline options after `pull_request_review: <inline>`.
- * Empty / null / `{}` allows all types (including `submitted`). An inline mapping is accepted only when
- * cleanly parsed and `types` (if present) includes `submitted`; unrecognized options fail closed.
- */
-function inlineReviewEventAllowsSubmitted(raw: string): boolean {
-  const v = raw.trim();
-  if (!v || v === "~" || v === "null" || /^\{\s*\}$/.test(v)) return true;
-  const mapMatch = /^\{\s*["']?types["']?\s*:\s*(\[[^\]]*\]|["']?[A-Za-z_]+["']?)\s*,?\s*\}$/.exec(v);
-  if (mapMatch) return typesValueAllowsSubmitted(mapMatch[1]!);
-  return false;
-}
-
-/**
- * Whether an `if:` expression is equivalent to Mergelight's standard approval condition (running on
- * every approved `pull_request_review`, with no extra actor, team, or branch restrictions).
- * Any additional or unrecognized condition returns false so custom team approval gates stay enforced.
- */
-function isStandardApprovalCondition(raw: string): boolean {
-  let expr = raw.trim();
-  if (!expr) return false;
-  // Block scalars (`>`, `|`) usually carry compound custom conditions; leave those to the workflow.
-  if (/^[>|][+-]?\d?$/.test(expr)) return false;
-  // Strip optional `${{ ... }}` wrapper.
-  const wrapped = /^\$\{\{\s*([\s\S]*?)\s*\}\}$/.exec(expr);
-  if (wrapped) expr = wrapped[1]!.trim();
-  // Strip redundant matching outer parentheses.
-  while (expr.startsWith("(") && expr.endsWith(")")) {
-    let depth = 0;
-    let balanced = true;
-    for (let i = 0; i < expr.length; i++) {
-      if (expr[i] === "(") depth++;
-      else if (expr[i] === ")") depth--;
-      if (depth === 0 && i < expr.length - 1) {
-        balanced = false;
-        break;
-      }
-    }
-    if (!balanced || depth !== 0) break;
-    expr = expr.slice(1, -1).trim();
-  }
-  const normalized = expr.replace(/\s+/g, " ");
-  const isApprovedClause = (clause: string) =>
-    /^github\.event\.review\.state == ('approved'|"approved")$|^('approved'|"approved") == github\.event\.review\.state$/i.test(clause);
-  const isReviewEventClause = (clause: string) =>
-    /^github\.event_name == ('pull_request_review'|"pull_request_review")$|^('pull_request_review'|"pull_request_review") == github\.event_name$/i.test(clause);
-  const stripParens = (c: string) => (c.startsWith("(") && c.endsWith(")") ? c.slice(1, -1).trim() : c);
-  const parts = normalized.split("&&").map((p) => stripParens(p.trim()));
-  if (parts.length === 1) return isApprovedClause(parts[0]!) || isReviewEventClause(parts[0]!);
-  if (parts.length === 2) {
-    return (
-      (isApprovedClause(parts[0]!) && isReviewEventClause(parts[1]!)) ||
-      (isReviewEventClause(parts[0]!) && isApprovedClause(parts[1]!))
-    );
-  }
-  return false;
-}
-
-/**
- * Whether a GitHub Actions workflow on the base branch enables unconditional Mergelight
- * `pull_request_review` approval clearance (such as `.github/workflows/mergelight-approve.yml`).
- * Fails closed when event filters or job/step `if:` conditions cannot be verified.
- */
-export function isApprovalWorkflow(content: string): boolean {
-  // Strip comments and blank out block-scalar content so literal script text is never parsed as YAML keys.
-  const rawLines = content.split(/\r?\n/).map(stripYamlComment);
-  const lines: string[] = [];
-  let scalarIndent: number | null = null;
-  for (const l of rawLines) {
-    if (scalarIndent !== null) {
-      if (!l.trim()) {
-        lines.push("");
-        continue;
-      }
-      const ind = /^([ \t]*)/.exec(l)![1]!.length;
-      if (ind > scalarIndent) {
-        lines.push("");
-        continue;
-      }
-      scalarIndent = null;
-    }
-    lines.push(l);
-    if (/:\s*[>|][+-]?\d?\s*$/.test(l)) {
-      scalarIndent = /^([ \t]*)/.exec(l)![1]!.length;
-    }
-  }
-
-  const indentOf = (l: string) => /^([ \t]*)/.exec(l)![1]!.length;
-  const isSeqItem = (l: string) => /^[ \t]*-(?:[ \t]+|$)/.test(l);
-
-  // 1. Check the top-level `on:` trigger block for `pull_request_review` allowing `submitted`.
-  let hasReviewTrigger = false;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    const m = /^["']?on["']?:\s*(.*)$/.exec(line);
-    if (!m) continue;
-    const inline = m[1]!.trim();
-    if (inline) {
-      if (inline.startsWith("{") && inline.endsWith("}")) {
-        // Inline mapping such as `on: { pull_request_review: { types: [submitted] } }`.
-        const ev = /(?:^|[{,\s])["']?pull_request_review["']?\s*:\s*(\{[^}]*\}|[^,}]*)/.exec(inline);
-        if (ev && inlineReviewEventAllowsSubmitted(ev[1]!)) hasReviewTrigger = true;
-      } else if (inline.startsWith("[") && inline.endsWith("]")) {
-        const inner = inline.slice(1, -1).trim();
-        if (inner && inner.split(",").some((p) => /^["']?pull_request_review["']?$/.test(p.trim()))) hasReviewTrigger = true;
-      } else if (/^["']?pull_request_review["']?$/.test(inline)) {
-        hasReviewTrigger = true;
-      }
-      break;
-    }
-    for (let j = i + 1; j < lines.length; j++) {
-      const sub = lines[j]!;
-      if (!sub.trim()) continue;
-      const subIndent = indentOf(sub);
-      // Accept same-indent sequence items under `on:` (e.g. `on:\n- pull_request_review`), stop on next top-level key.
-      if (subIndent === 0 && !isSeqItem(sub)) break;
-      const trig = /^([ \t]*)(?:-[ \t]+)?["']?pull_request_review["']?(?:\s*:\s*(.*))?$/.exec(sub);
-      if (!trig) continue;
-      const isListEvent = isSeqItem(sub);
-      const inlineOpt = (trig[2] ?? "").trim();
-      if (isListEvent) {
-        if (!inlineOpt) hasReviewTrigger = true;
-        continue;
-      }
-      if (inlineOpt) {
-        if (inlineReviewEventAllowsSubmitted(inlineOpt)) hasReviewTrigger = true;
-        continue;
-      }
-      const eventIndent = trig[1]!.length;
-      let sawTypes = false;
-      let allowsSubmitted = false;
-      let unknownOption = false;
-      for (let k = j + 1; k < lines.length; k++) {
-        const opt = lines[k]!;
-        if (!opt.trim()) continue;
-        const optIndent = indentOf(opt);
-        if (optIndent <= eventIndent) break;
-        const tm = /^([ \t]+)["']?types["']?:\s*(.*)$/.exec(opt);
-        if (!tm) {
-          // Skip items already belonging to a `types:` list; fail closed on other unrecognized event options.
-          if (!isSeqItem(opt)) unknownOption = true;
-          continue;
-        }
-        sawTypes = true;
-        const typesIndent = tm[1]!.length;
-        const tInline = tm[2]!.trim();
-        if (tInline) {
-          if (typesValueAllowsSubmitted(tInline)) allowsSubmitted = true;
-        } else {
-          for (let t = k + 1; t < lines.length; t++) {
-            const item = lines[t]!;
-            if (!item.trim()) continue;
-            const itemIndent = indentOf(item);
-            // Accept both indented and same-indent sequence items under `types:`.
-            if (itemIndent < typesIndent || (itemIndent === typesIndent && !isSeqItem(item))) break;
-            if (/^[ \t]*-[ \t]+["']?submitted["']?\s*$/.test(item)) allowsSubmitted = true;
-            k = t;
-          }
-        }
-      }
-      if (!unknownOption && (!sawTypes || allowsSubmitted)) hasReviewTrigger = true;
-    }
-    break;
-  }
-  if (!hasReviewTrigger) return false;
-
-  // 2. Inspect jobs under top-level `jobs:` for an eligible Mergelight approval step.
-  let jobsStart = -1;
-  let jobsEnd = lines.length;
-  for (let i = 0; i < lines.length; i++) {
-    if (/^["']?jobs["']?:\s*$/.test(lines[i]!)) {
-      jobsStart = i + 1;
-      for (let j = jobsStart; j < lines.length; j++) {
-        if (lines[j]!.trim() && indentOf(lines[j]!) === 0) {
-          jobsEnd = j;
-          break;
-        }
-      }
-      break;
-    }
-  }
-  if (jobsStart < 0) return false;
-
-  // Find each job's slice at the minimum indent inside `jobs:`.
-  let jobIndent = Infinity;
-  for (let i = jobsStart; i < jobsEnd; i++) {
-    if (lines[i]!.trim()) jobIndent = Math.min(jobIndent, indentOf(lines[i]!));
-  }
-  if (!Number.isFinite(jobIndent)) return false;
-
-  const jobBounds: { start: number; end: number }[] = [];
-  for (let i = jobsStart; i < jobsEnd; i++) {
-    const l = lines[i]!;
-    if (l.trim() && indentOf(l) === jobIndent && /^[ \t]+[\w.-]+:\s*$/.test(l)) {
-      if (jobBounds.length) jobBounds[jobBounds.length - 1]!.end = i;
-      jobBounds.push({ start: i + 1, end: jobsEnd });
-    }
-  }
-
-  for (const job of jobBounds) {
-    let propIndent = Infinity;
-    for (let i = job.start; i < job.end; i++) {
-      if (lines[i]!.trim()) propIndent = Math.min(propIndent, indentOf(lines[i]!));
-    }
-    if (!Number.isFinite(propIndent)) continue;
-
-    // Check job-level `if:` and `environment:` restrictions.
-    let jobAllowed = true;
-    let stepsStart = -1;
-    let stepsEnd = job.end;
-    let stepsIndent = -1;
-    for (let i = job.start; i < job.end; i++) {
-      const l = lines[i]!;
-      if (!l.trim() || indentOf(l) !== propIndent) continue;
-      const ifMatch = /^[ \t]+if:\s*(.*)$/.exec(l);
-      if (ifMatch) {
-        const expr = ifMatch[1]!.trim();
-        if (!expr || !isStandardApprovalCondition(expr)) {
-          jobAllowed = false;
-          break;
-        }
-        // Fail closed if `if:` continues on indented lines below.
-        const nextLine = lines.slice(i + 1, job.end).find((n) => n.trim());
-        if (nextLine && indentOf(nextLine) > propIndent) {
-          jobAllowed = false;
-          break;
-        }
-      }
-      if (/^[ \t]+(?:environment|needs):\s*/.test(l)) {
-        jobAllowed = false;
-        break;
-      }
-      if (/^[ \t]+steps:\s*$/.test(l)) {
-        stepsStart = i + 1;
-        stepsIndent = propIndent;
-        for (let k = stepsStart; k < job.end; k++) {
-          const kl = lines[k]!;
-          if (!kl.trim()) continue;
-          const ki = indentOf(kl);
-          if (ki < stepsIndent || (ki === stepsIndent && !isSeqItem(kl))) {
-            stepsEnd = k;
-            break;
-          }
-        }
-      }
-    }
-    if (!jobAllowed || stepsStart < 0) continue;
-
-    // Split `steps:` into individual step slices (supporting both indented and same-indent `- ` items).
-    let dashIndent = Infinity;
-    for (let i = stepsStart; i < stepsEnd; i++) {
-      const l = lines[i]!;
-      if (l.trim() && isSeqItem(l)) dashIndent = Math.min(dashIndent, indentOf(l));
-    }
-    if (!Number.isFinite(dashIndent)) continue;
-
-    const steps: { start: number; end: number }[] = [];
-    for (let i = stepsStart; i < stepsEnd; i++) {
-      const l = lines[i]!;
-      if (l.trim() && indentOf(l) === dashIndent && isSeqItem(l)) {
-        if (steps.length) steps[steps.length - 1]!.end = i;
-        steps.push({ start: i, end: stepsEnd });
-      }
-    }
-
-    // Only treat the first step as an ungated approval step: an earlier step in the job could act as a custom policy gate.
-    const firstStep = steps[0];
-    if (!firstStep) continue;
-    let stepPropIndent = -1;
-    let hasMergelightUses = false;
-    let stepAllowed = true;
-    let isNonApproveRun = false;
-    let inWith = false;
-    let withIndent = -1;
-    for (let j = firstStep.start; j < firstStep.end; j++) {
-      const sub = lines[j]!;
-      if (!sub.trim()) continue;
-      // Align a `- key: val` first line so its key has the same column indent as sibling keys below it.
-      const propLine =
-        j === firstStep.start
-          ? sub.replace(/^([ \t]*-[ \t]+)/, (m) => " ".repeat(m.length))
-          : sub;
-      if (!propLine.trim() || (j === firstStep.start && sub.trim() === "-")) continue;
-      const propInd = indentOf(propLine);
-      if (stepPropIndent < 0) stepPropIndent = propInd;
-
-      if (inWith) {
-        if (propInd <= withIndent) {
-          inWith = false;
-        } else {
-          const runMatch = /^[ \t]+run:\s*(.+?)\s*$/.exec(propLine);
-          if (runMatch) {
-            const runVal = runMatch[1]!.replace(/^["']|["']$/g, "").trim().toLowerCase();
-            if (runVal && runVal !== "review") isNonApproveRun = true;
-          }
-          continue;
-        }
-      }
-
-      if (propInd !== stepPropIndent) continue;
-      if (/^[ \t]*uses:[ \t]*["']?mergelightai\/mergelight@[^\s"']+["']?\s*$/.test(propLine)) {
-        hasMergelightUses = true;
-      } else if (/^[ \t]*with:\s*$/.test(propLine)) {
-        inWith = true;
-        withIndent = propInd;
-      } else if (/^[ \t]*with:\s*\{/.test(propLine)) {
-        if (/["']?run["']?\s*:\s*["']?(?!review\b)/i.test(propLine)) isNonApproveRun = true;
-      } else {
-        const stepIf = /^[ \t]*if:\s*(.*)$/.exec(propLine);
-        if (stepIf) {
-          const expr = stepIf[1]!.trim();
-          if (!expr || !isStandardApprovalCondition(expr)) stepAllowed = false;
-          const nextLine = lines.slice(j + 1, firstStep.end).find((n) => n.trim());
-          if (nextLine && indentOf(nextLine) > propInd) stepAllowed = false;
-        }
-      }
-    }
-    if (hasMergelightUses && stepAllowed && !isNonApproveRun) return true;
-  }
-  return false;
-}
 
 /**
  * The team's instruction files and rule files, as the base branch has them, from one listing of it.
  * Conventions are background for the reviewers; rules are what they check (repo-rules.ts).
  */
-export async function teamFilesFor(mirror: string, base: string, changedPaths: string[] = []): Promise<{ conventions: Convention[]; rules: TeamRule[]; unreadRules: string[]; droppedRules: number; approvalWorkflow: boolean }> {
-  const none = { conventions: [], rules: [], unreadRules: [], droppedRules: 0, approvalWorkflow: false };
+export async function teamFilesFor(mirror: string, base: string, changedPaths: string[] = []): Promise<{ conventions: Convention[]; rules: TeamRule[]; unreadRules: string[]; droppedRules: number }> {
+  const none = { conventions: [], rules: [], unreadRules: [], droppedRules: 0 };
   const tree = await baseTree(mirror, base);
   if (!tree) return none;
   const { read } = tree;
   const allRulePaths = tree.paths.filter((p) => RULE_FILE.test(p)).sort((a, b) => Number(!a.startsWith(".mergelight/")) - Number(!b.startsWith(".mergelight/")) || a.localeCompare(b));
   const rulePaths = allRulePaths.slice(0, MAX_RULE_FILES);
-  const workflowPaths = tree.paths
-    .filter((p) => WORKFLOW_FILE.test(p))
-    .sort((a, b) => Number(b.toLowerCase() === ".github/workflows/mergelight-approve.yml") - Number(a.toLowerCase() === ".github/workflows/mergelight-approve.yml") || a.localeCompare(b))
-    .slice(0, MAX_WORKFLOW_FILES);
-  // Read conventions, rules, and workflows together so none holds up another.
-  const [found, ruleFiles, workflowFiles] = await Promise.all([
+  // Both kinds at once: one slow read mustn't leave the other no time.
+  const [found, ruleFiles] = await Promise.all([
     Promise.all(conventionPaths(tree.paths, changedPaths).slice(0, MAX_CONVENTION_FILES * 2).map(read)),
     Promise.all(rulePaths.map(read)),
-    Promise.all(workflowPaths.map(read)),
   ]);
-  const approvalWorkflow = workflowFiles.some((f) => f !== null && !f.link && isApprovalWorkflow(f.text));
   const conventions: Convention[] = [];
   const seen = new Set<string>();
   let total = 0;
@@ -940,7 +576,7 @@ export async function teamFilesFor(mirror: string, base: string, changedPaths: s
   // Read but with no rules in it (a Copilot file without applyTo, say), or past the limit of files: named too.
   const noRules = readRules.filter((f) => parseRuleFile(f.path, f.text).length === 0).map((f) => f.path);
   const unreadRules = [...rulePaths.filter((_, i) => ruleFiles[i] === null), ...noRules, ...allRulePaths.slice(MAX_RULE_FILES)];
-  return { conventions, rules, unreadRules, droppedRules: stats.dropped, approvalWorkflow };
+  return { conventions, rules, unreadRules, droppedRules: stats.dropped };
 }
 
 /** The answer, or the fallback once the time is up, for work that must never hold up a review. */
@@ -1021,8 +657,6 @@ export interface Workspace {
   droppedRules: number;
   /** The instruction and rule files couldn't be read in time, so none are used. */
   teamFilesLate: boolean;
-  /** Whether the base branch has a Mergelight approval workflow (pull_request_review clearance). */
-  approvalWorkflow: boolean;
   cleanup: () => Promise<void>;
 }
 
@@ -1146,7 +780,7 @@ export async function prepareWorkspace(pr: PullRequest, at?: string, skillFolder
     } catch {
       written = [];
     }
-    const { conventions, rules: repoRuleList, unreadRules, droppedRules, approvalWorkflow, timedOut } = await withDeadline<Awaited<ReturnType<typeof teamFilesFor>> & { timedOut?: boolean }>(teamFilesFor(mirror, teamBase, touchedPaths), SKILL_IMPORT_TIMEOUT_MS + 2 * SKILL_GIT_TIMEOUT_MS, { conventions: [], rules: [], unreadRules: [], droppedRules: 0, approvalWorkflow: false, timedOut: true });
+    const { conventions, rules: repoRuleList, unreadRules, droppedRules, timedOut } = await withDeadline<Awaited<ReturnType<typeof teamFilesFor>> & { timedOut?: boolean }>(teamFilesFor(mirror, teamBase, touchedPaths), SKILL_IMPORT_TIMEOUT_MS + 2 * SKILL_GIT_TIMEOUT_MS, { conventions: [], rules: [], unreadRules: [], droppedRules: 0, timedOut: true });
 
     return {
       dir,
@@ -1166,7 +800,6 @@ export async function prepareWorkspace(pr: PullRequest, at?: string, skillFolder
       unreadRules,
       droppedRules,
       teamFilesLate: timedOut === true,
-      approvalWorkflow: timedOut === true ? false : approvalWorkflow,
       cleanup: async () => {
         await run("git", ["-C", mirror, "worktree", "remove", "--force", dir]);
         rmSync(dir, { recursive: true, force: true });
