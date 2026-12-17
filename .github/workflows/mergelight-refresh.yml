@@ -17,8 +17,8 @@ jobs:
     concurrency:
       group: mergelight-refresh-login
     steps:
-      # Pinned to a release, so new code only runs here once you merge an update.
-      # Mergelight says on your pull requests when a new version is out.
-      - uses: mergelightai/mergelight@81ba73cb9ca93e3c9b0761d329380f353beab457 # v0.1.29
+      # Not pinned, on purpose. @v0 moves to each new release, so fixes reach you without
+      # updating this file. For a fixed commit instead, see the release notes.
+      - uses: mergelightai/mergelight@v0
         with:
           codex-auth-json: ${{ secrets.CODEX_AUTH_JSON }}
