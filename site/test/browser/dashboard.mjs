@@ -825,7 +825,7 @@ const done = async (t) => {
   expect(/Only an admin of a repository can pick its skills\./.test(await t.text()) && !/New skill/.test(await t.text()), 'someone who is no admin sees no skill form, and is told who can');
   expect(/Only an admin of a repository can write its skills\./.test(await t.text()) && !/Write a skill/.test(await t.text()), `and no form to write a skill (${(await t.text()).slice(-400)})`);
   await t.view('Reviews');
-  expect(/No reviews to show yet/.test(await t.text()) && /id-token: write/.test(await t.text()) && /repositories this sign-in can't see/.test(await t.text()) && (await t.text()).includes(`server: ${SERVER}`) && /It never sends code/.test(await t.text()), 'an org with no reviews yet shows id-token: write, the server line, and what a review sends');
+  expect(/No reviews to show yet/.test(await t.text()) && /contents: read/.test(await t.text()) && /pull-requests: write/.test(await t.text()) && /checks: write/.test(await t.text()) && /id-token: write/.test(await t.text()) && /repositories this sign-in can't see/.test(await t.text()) && (await t.text()).includes(`server: ${SERVER}`) && /It never sends code/.test(await t.text()), 'an org with no reviews yet shows the full workflow permissions, the server line, and what a review sends');
   await t.shot('3-nothing-yet');
 
   await t.page.evaluate(() => { window.location.hash = 'checks'; });
