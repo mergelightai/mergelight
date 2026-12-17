@@ -130,17 +130,81 @@ test("standingApprover honors a still-valid push-access approval of the head com
   );
 });
 
-test("isApprovalWorkflow detects real approval workflows and rejects review-only, dismissed-only, jobs-only, or commented workflows", () => {
+test("isApprovalWorkflow detects real approval workflows and rejects restricted, dismissal-only, jobs-only, or commented workflows", () => {
   const approveExample = readFileSync(new URL("../../../examples/mergelight-approve.yml", import.meta.url), "utf8");
   const reviewExample = readFileSync(new URL("../../../examples/mergelight.yml", import.meta.url), "utf8");
   assert.equal(isApprovalWorkflow(approveExample), true);
   assert.equal(isApprovalWorkflow(approveExample.replace("@v0", "@0123456789abcdef0123456789abcdef01234567 # v0.1.31")), true);
   assert.equal(isApprovalWorkflow("on: pull_request_review\njobs:\n  a:\n    steps:\n      - uses: mergelightai/mergelight@v0\n"), true);
+  // Same-indent YAML sequence items under `on:`, `types:`, and `steps:`.
+  assert.equal(
+    isApprovalWorkflow("on:\n- pull_request_review\njobs:\n  approve:\n    steps:\n    - uses: mergelightai/mergelight@v0\n"),
+    true,
+  );
+  assert.equal(
+    isApprovalWorkflow(
+      "on:\n  pull_request_review:\n    types:\n    - submitted\njobs:\n  approve:\n    if: ${{ github.event.review.state == 'approved' }}\n    steps:\n      - uses: mergelightai/mergelight@v0\n",
+    ),
+    true,
+  );
+  // Inline event mappings: allow submitted, reject dismissed-only or unparseable options.
+  assert.equal(
+    isApprovalWorkflow("on:\n  pull_request_review: { types: [submitted] }\njobs:\n  a:\n    steps:\n      - uses: mergelightai/mergelight@v0\n"),
+    true,
+  );
+  assert.equal(
+    isApprovalWorkflow("on:\n  pull_request_review: { types: [dismissed] }\njobs:\n  a:\n    steps:\n      - uses: mergelightai/mergelight@v0\n"),
+    false,
+  );
+  assert.equal(
+    isApprovalWorkflow("on: { pull_request_review: { types: [dismissed] } }\njobs:\n  a:\n    steps:\n      - uses: mergelightai/mergelight@v0\n"),
+    false,
+  );
+  assert.equal(
+    isApprovalWorkflow("on: { pull_request_review: { types: [submitted] } }\njobs:\n  a:\n    steps:\n      - uses: mergelightai/mergelight@v0\n"),
+    true,
+  );
+  // Custom job or step `if:` conditions must NOT be bypassed by automatic standing-approval clearance.
+  assert.equal(
+    isApprovalWorkflow(
+      approveExample.replace(
+        "if: github.event.review.state == 'approved'",
+        "if: github.event.review.state == 'approved' && github.event.review.user.login == 'lead'",
+      ),
+    ),
+    false,
+  );
+  assert.equal(
+    isApprovalWorkflow(
+      "on:\n  pull_request_review:\n    types: [submitted]\njobs:\n  approve:\n    steps:\n      - if: github.event.review.user.login == 'lead'\n        uses: mergelightai/mergelight@v0\n",
+    ),
+    false,
+  );
+  assert.equal(
+    isApprovalWorkflow(
+      "on:\n  pull_request_review:\n    types: [submitted]\njobs:\n  approve:\n    needs: check-lead\n    steps:\n      - uses: mergelightai/mergelight@v0\n",
+    ),
+    false,
+  );
+  assert.equal(
+    isApprovalWorkflow(
+      "on:\n  pull_request_review:\n    types: [submitted]\njobs:\n  approve:\n    steps:\n      - run: ./scripts/verify-approver.sh\n      - uses: mergelightai/mergelight@v0\n",
+    ),
+    false,
+  );
+  // Reject review-only, dismissed-only, jobs-only, commented, and block-scalar decoys.
   assert.equal(isApprovalWorkflow(reviewExample), false);
   assert.equal(isApprovalWorkflow(approveExample.replace("[submitted]", "[dismissed]")), false);
   assert.equal(isApprovalWorkflow(`${approveExample}        with:\n          run: jobs\n`), false);
-  assert.equal(isApprovalWorkflow("on:\n  pull_request_review:\njobs:\n  a:\n    steps:\n      - name: Jobs\n        with:\n          run: jobs\n        uses: mergelightai/mergelight@v0\n"), false);
+  assert.equal(
+    isApprovalWorkflow("on:\n  pull_request_review:\njobs:\n  a:\n    steps:\n      - name: Jobs\n        with:\n          run: jobs\n        uses: mergelightai/mergelight@v0\n"),
+    false,
+  );
   assert.equal(isApprovalWorkflow(approveExample.replace("pull_request_review:", "# pull_request_review:")), false);
+  assert.equal(
+    isApprovalWorkflow("on:\n  pull_request_review:\njobs:\n  a:\n    steps:\n      - run: |\n          - uses: mergelightai/mergelight@v0\n"),
+    false,
+  );
 });
 
 test("the Reviewing comment gets the models' names, and a comment with a result is left alone", async () => {
