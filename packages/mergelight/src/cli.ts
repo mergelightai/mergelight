@@ -333,7 +333,7 @@ async function main(): Promise<number> {
       log("approve needs --by <login>");
       return 1;
     }
-    log(await approveCheck(new GitHub(ref.owner, ref.repo, { dryRun, log }), ref.number, values.by, values.at || undefined));
+    log(await approveCheck(new GitHub(ref.owner, ref.repo, { dryRun, log }), ref.number, values.by, values.at || undefined, { log }));
     return 0;
   }
 

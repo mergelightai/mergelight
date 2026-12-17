@@ -1,19 +1,34 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { headline } from "../dist/publish/markdown.js";
-import { approveCheck } from "../dist/publish/publish.js";
+import { approveCheck, hasStandingApproval } from "../dist/publish/publish.js";
 
 /** A pull request with a yellow Mergelight check, and who may push to the repository. */
-function fakeApi({ canPush = ["ada"], check = { id: 9, conclusion: "neutral", output: { title: "🟡 Needs a human: Changes a file that always needs a human", summary: "..." } } } = {}) {
+function fakeApi({
+  canPush = ["ada"],
+  check = { id: 9, conclusion: "neutral", output: { title: "🟡 Needs a human: Changes a file that always needs a human", summary: "..." } },
+  reviews = [{ id: 1, state: "APPROVED", commit_id: "a".repeat(40), submitted_at: "2026-12-17T10:00:00Z", body: "", user: { login: "ada", type: "User" } }],
+  headSha = "a".repeat(40),
+} = {}) {
   const writes = [];
   return {
     writes,
     get: async (path) => {
-      if (path === "pulls/7") return { head: { sha: "a".repeat(40) } };
-      if (path.startsWith(`commits/${"a".repeat(40)}/check-runs`)) return { check_runs: check ? [check] : [] };
+      if (path === "pulls/7") return { head: { sha: typeof headSha === "function" ? headSha() : headSha } };
+      if (path.startsWith("commits/") && path.includes("/check-runs")) {
+        const cur = typeof check === "function" ? check() : check;
+        return { check_runs: cur ? [cur] : [] };
+      }
       const login = /^collaborators\/([^/]+)\/permission$/.exec(path)?.[1];
-      if (login) return { permission: canPush.includes(decodeURIComponent(login)) ? "write" : "read" };
+      if (login) {
+        const list = typeof canPush === "function" ? canPush() : canPush;
+        return { permission: list.includes(decodeURIComponent(login)) ? "write" : "read" };
+      }
       throw new Error(`unexpected GET ${path}`);
+    },
+    list: async (path) => {
+      if (path === "pulls/7/reviews") return typeof reviews === "function" ? reviews() : reviews;
+      throw new Error(`unexpected LIST ${path}`);
     },
     write: async (method, path, body) => {
       writes.push({ method, path, body });
@@ -69,6 +84,130 @@ test("an approval of a blocked review says it doesn't clear it, though both end 
   const api = fakeApi({ check: { id: 9, conclusion: "neutral", output: { title: "🔴 Blocked: 1 bug to fix", summary: "..." } } });
   assert.match(await approveCheck(api, 7, "ada"), /blocked\. An approval doesn't clear it/);
   assert.deepEqual(api.writes, []);
+});
+
+test("approveCheck waits for an in-progress review to finish and turns a yellow check green while ignoring blocked, superseded, or revoked approvals", async () => {
+  const head = "a".repeat(40);
+  const nextSha = "b".repeat(40);
+  const clock = () => {
+    let t = 0;
+    return { now: () => t, sleep: async (ms) => { t += ms; } };
+  };
+
+  // 1. Starts with no check (review booting), sees in_progress, then yellow -> clears it.
+  {
+    const c = clock();
+    let polls = 0;
+    const states = [
+      null,
+      { id: 10, status: "in_progress", conclusion: null, output: { title: "Reviewing", summary: "" } },
+      { id: 10, status: "completed", conclusion: "action_required", output: { title: "🟡 Needs a human: 1 risk to fix", summary: "Details" } },
+    ];
+    const api = fakeApi({ check: () => states[Math.min(polls++, states.length - 1)] });
+    const msg = await approveCheck(api, 7, "ada", head, { ...c, pollMs: 1000, noCheckWaitMs: 5000, waitMs: 60_000 });
+    assert.match(msg, /approved by ada/);
+    assert.equal(api.writes.length, 1);
+    assert.equal(api.writes[0].path, "check-runs/10");
+    assert.equal(api.writes[0].body.conclusion, "success");
+    assert.equal(api.writes[0].body.output.title, "🟢 Approved by ada");
+  }
+
+  // 2. Finishes red (blocked) while waiting -> never clears it.
+  {
+    const c = clock();
+    let polls = 0;
+    const states = [
+      { id: 11, status: "in_progress", conclusion: null, output: { title: "Reviewing", summary: "" } },
+      { id: 11, status: "completed", conclusion: "failure", output: { title: "🔴 Blocked: 1 bug to fix", summary: "" } },
+    ];
+    const api = fakeApi({ check: () => states[Math.min(polls++, states.length - 1)] });
+    assert.match(await approveCheck(api, 7, "ada", head, { ...c, pollMs: 1000, waitMs: 60_000 }), /blocked/);
+    assert.deepEqual(api.writes, []);
+  }
+
+  // 3. New commit pushed while waiting -> exits without modifying the check.
+  {
+    const c = clock();
+    let prCalls = 0;
+    const api = fakeApi({
+      headSha: () => (prCalls++ === 0 ? head : nextSha),
+      check: { id: 12, status: "in_progress", conclusion: null, output: { title: "Reviewing", summary: "" } },
+    });
+    assert.match(await approveCheck(api, 7, "ada", head, { ...c, pollMs: 1000, waitMs: 60_000 }), /newer commit was pushed/);
+    assert.deepEqual(api.writes, []);
+  }
+
+  // 4. Approval dismissed or superseded by CHANGES_REQUESTED while waiting -> never clears the yellow check.
+  {
+    const c = clock();
+    let polls = 0;
+    const states = [
+      { id: 13, status: "in_progress", conclusion: null, output: { title: "Reviewing", summary: "" } },
+      { id: 13, status: "completed", conclusion: "action_required", output: { title: "🟡 Needs a human: 1 risk to fix", summary: "" } },
+    ];
+    const api = fakeApi({
+      check: () => states[Math.min(polls++, states.length - 1)],
+      reviews: [
+        { id: 10, state: "APPROVED", commit_id: head, submitted_at: "2026-12-17T10:00:00Z", body: "", user: { login: "ada", type: "User" } },
+        { id: 8, state: "CHANGES_REQUESTED", commit_id: head, submitted_at: "2026-12-17T10:02:00Z", body: "", user: { login: "ada", type: "User" } },
+      ],
+    });
+    assert.match(await approveCheck(api, 7, "ada", head, { ...c, pollMs: 1000, waitMs: 60_000 }), /no longer stands/);
+    assert.deepEqual(api.writes, []);
+  }
+
+  // 5. Push access revoked while waiting -> never clears the yellow check.
+  {
+    const c = clock();
+    let polls = 0;
+    let pushCalls = 0;
+    const states = [
+      { id: 14, status: "in_progress", conclusion: null, output: { title: "Reviewing", summary: "" } },
+      { id: 14, status: "completed", conclusion: "action_required", output: { title: "🟡 Needs a human: 1 risk to fix", summary: "" } },
+    ];
+    const api = fakeApi({
+      check: () => states[Math.min(polls++, states.length - 1)],
+      canPush: () => (pushCalls++ === 0 ? ["ada"] : []),
+    });
+    assert.match(await approveCheck(api, 7, "ada", head, { ...c, pollMs: 1000, waitMs: 60_000 }), /can't push/);
+    assert.deepEqual(api.writes, []);
+  }
+
+  // 6. hasStandingApproval keeps APPROVED across follow-up COMMENTED reviews, rejects DISMISSED and stale commits.
+  const reviewApi = (list) => ({ list: async () => list });
+  assert.equal(
+    await hasStandingApproval(
+      reviewApi([
+        { id: 1, state: "APPROVED", commit_id: head, submitted_at: "2026-12-17T10:00:00Z", body: "", user: { login: "ada" } },
+        { id: 2, state: "COMMENTED", commit_id: head, submitted_at: "2026-12-17T10:01:00Z", body: "nit", user: { login: "ada" } },
+      ]),
+      7,
+      "ada",
+      head,
+    ),
+    true,
+  );
+  assert.equal(
+    await hasStandingApproval(
+      reviewApi([
+        { id: 1, state: "APPROVED", commit_id: head, submitted_at: "2026-12-17T10:00:00Z", body: "", user: { login: "ada" } },
+        { id: 2, state: "DISMISSED", commit_id: head, submitted_at: "2026-12-17T10:01:00Z", body: "", user: { login: "ada" } },
+      ]),
+      7,
+      "ada",
+      head,
+    ),
+    false,
+  );
+  assert.equal(
+    await hasStandingApproval(
+      reviewApi([{ id: 1, state: "APPROVED", commit_id: nextSha, submitted_at: "2026-12-17T10:00:00Z", body: "", user: { login: "ada" } }]),
+      7,
+      "ada",
+      head,
+    ),
+    false,
+  );
 });
 
 test("the Reviewing comment gets the models' names, and a comment with a result is left alone", async () => {

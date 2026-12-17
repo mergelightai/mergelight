@@ -2325,17 +2325,31 @@ function AddStep(props: {
           </button>
           {failed && (
             <div role="alert" className="mt-4 text-center text-[13px] leading-relaxed text-ink-3">
-              <p>{failed === 'scan' ? SCAN_NOTE : failed === 'refused' ? "GitHub didn't let us open the PR. Your install may need to approve the access." : "That didn't work. Please try again."}</p>
-              <p className="mt-1.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
-                {failed === 'refused' && (
-                  <a href={repo.accessUrl} target="_blank" rel="noreferrer" className={LINK}>
-                    Approve on GitHub <External />
-                  </a>
-                )}
-                <a href={fileUrl} target="_blank" rel="noreferrer" onClick={onByHand} className={LINK}>
-                  Add the file yourself <External />
-                </a>
+              <p>
+                {failed === 'open' && blockedBy
+                  ? `PR #${blockedBy.number} changes your Mergelight workflow already. Merge or close it first, then add Mergelight.`
+                  : failed === 'scan'
+                    ? SCAN_NOTE
+                    : failed === 'refused'
+                      ? "GitHub didn't let us open the PR. Your install may need to approve the access."
+                      : "That didn't work. Please try again."}
               </p>
+              {failed === 'open' && blockedBy ? (
+                <a href={blockedBy.url} target="_blank" rel="noreferrer" className={`${LINK} mx-auto mt-1.5`}>
+                  Open PR #{blockedBy.number} <External />
+                </a>
+              ) : (
+                <p className="mt-1.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+                  {failed === 'refused' && (
+                    <a href={repo.accessUrl} target="_blank" rel="noreferrer" className={LINK}>
+                      Approve on GitHub <External />
+                    </a>
+                  )}
+                  <a href={fileUrl} target="_blank" rel="noreferrer" onClick={onByHand} className={LINK}>
+                    Add the file yourself <External />
+                  </a>
+                </p>
+              )}
             </div>
           )}
         </>
