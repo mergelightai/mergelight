@@ -538,23 +538,140 @@ const MAX_IMPORTED_FILE_BYTES = 64_000_000;
 
 /** How many rule files are read at most. */
 const MAX_RULE_FILES = 100;
+const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$/i;
+const MAX_WORKFLOW_FILES = 50;
+
+/**
+ * Whether a GitHub Actions workflow on the base branch enables Mergelight's pull_request_review
+ * approval clearance (such as .github/workflows/mergelight-approve.yml).
+ */
+export function isApprovalWorkflow(content: string): boolean {
+  const rawLines = content.split(/\r?\n/).map((l) => l.replace(/(?:^|\s)#.*$/, ""));
+
+  // 1. Check the top-level `on:` trigger block for `pull_request_review` (including `submitted` when `types:` is set).
+  let hasReviewTrigger = false;
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i]!;
+    const m = /^["']?on["']?:\s*(.*)$/.exec(line);
+    if (!m) continue;
+    const inline = m[1]!.trim();
+    if (inline) {
+      if (/(?:^|[\s\[,])["']?pull_request_review["']?(?:\s*[\],]|$)/.test(inline)) hasReviewTrigger = true;
+      break;
+    }
+    for (let j = i + 1; j < rawLines.length; j++) {
+      const sub = rawLines[j]!;
+      if (!sub.trim()) continue;
+      if (!/^[ \t]/.test(sub)) break;
+      const trig = /^([ \t]+)(?:-[ \t]+)?["']?pull_request_review["']?(?:\s*:\s*(.*))?$/.exec(sub);
+      if (!trig) continue;
+      const indent = trig[1]!.length;
+      let sawTypes = false;
+      let allowsSubmitted = false;
+      for (let k = j + 1; k < rawLines.length; k++) {
+        const opt = rawLines[k]!;
+        if (!opt.trim()) continue;
+        const optIndent = /^([ \t]*)/.exec(opt)![1]!.length;
+        if (optIndent <= indent) break;
+        const tm = /^[ \t]+types:\s*(.*)$/.exec(opt);
+        if (!tm) continue;
+        sawTypes = true;
+        const tInline = tm[1]!.trim();
+        if (tInline) {
+          if (/(?:^|[\s\[,])["']?submitted["']?(?:\s*[\],]|$)/.test(tInline)) allowsSubmitted = true;
+        } else {
+          for (let t = k + 1; t < rawLines.length; t++) {
+            const item = rawLines[t]!;
+            if (!item.trim()) continue;
+            if (/^([ \t]*)/.exec(item)![1]!.length <= optIndent) break;
+            if (/^[ \t]+-[ \t]+["']?submitted["']?\s*$/.test(item)) allowsSubmitted = true;
+          }
+        }
+      }
+      if (!sawTypes || allowsSubmitted) hasReviewTrigger = true;
+    }
+    break;
+  }
+  if (!hasReviewTrigger) return false;
+
+  // 2. Check for a Mergelight action step that is not restricted to `run: jobs`.
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i]!;
+    const step = /^([ \t]*)(?:-[ \t]+)?uses:[ \t]*["']?mergelightai\/mergelight@[^\s"']+["']?\s*$/.exec(line);
+    if (!step) continue;
+    let start = i;
+    let dashIndent = step[1]!.length;
+    if (!/^[ \t]*-[ \t]+/.test(line)) {
+      for (let b = i - 1; b >= 0; b--) {
+        const prev = rawLines[b]!;
+        if (!prev.trim()) continue;
+        const prevIndent = /^([ \t]*)/.exec(prev)![1]!.length;
+        if (prevIndent < dashIndent) {
+          if (/^[ \t]*-[ \t]+/.test(prev)) {
+            start = b;
+            dashIndent = prevIndent;
+          }
+          break;
+        }
+      }
+    }
+    let end = rawLines.length;
+    for (let f = i + 1; f < rawLines.length; f++) {
+      const next = rawLines[f]!;
+      if (!next.trim()) continue;
+      const nextIndent = /^([ \t]*)/.exec(next)![1]!.length;
+      if (nextIndent <= dashIndent) {
+        end = f;
+        break;
+      }
+    }
+    let isJobsStep = false;
+    let inWith = false;
+    let withIndent = -1;
+    for (let j = start; j < end; j++) {
+      const sub = rawLines[j]!;
+      if (!sub.trim()) continue;
+      const subIndent = /^([ \t]*)/.exec(sub)![1]!.length;
+      if (!inWith) {
+        if (/^[ \t]+(?:-[ \t]+)?with:\s*$/.test(sub)) {
+          inWith = true;
+          withIndent = subIndent;
+        }
+      } else if (subIndent <= withIndent) {
+        inWith = /^[ \t]+(?:-[ \t]+)?with:\s*$/.test(sub);
+        withIndent = inWith ? subIndent : -1;
+      } else if (/^[ \t]+run:\s*["']?jobs["']?\s*$/.test(sub)) {
+        isJobsStep = true;
+        break;
+      }
+    }
+    if (!isJobsStep) return true;
+  }
+  return false;
+}
 
 /**
  * The team's instruction files and rule files, as the base branch has them, from one listing of it.
  * Conventions are background for the reviewers; rules are what they check (repo-rules.ts).
  */
-export async function teamFilesFor(mirror: string, base: string, changedPaths: string[] = []): Promise<{ conventions: Convention[]; rules: TeamRule[]; unreadRules: string[]; droppedRules: number }> {
-  const none = { conventions: [], rules: [], unreadRules: [], droppedRules: 0 };
+export async function teamFilesFor(mirror: string, base: string, changedPaths: string[] = []): Promise<{ conventions: Convention[]; rules: TeamRule[]; unreadRules: string[]; droppedRules: number; approvalWorkflow: boolean }> {
+  const none = { conventions: [], rules: [], unreadRules: [], droppedRules: 0, approvalWorkflow: false };
   const tree = await baseTree(mirror, base);
   if (!tree) return none;
   const { read } = tree;
   const allRulePaths = tree.paths.filter((p) => RULE_FILE.test(p)).sort((a, b) => Number(!a.startsWith(".mergelight/")) - Number(!b.startsWith(".mergelight/")) || a.localeCompare(b));
   const rulePaths = allRulePaths.slice(0, MAX_RULE_FILES);
-  // Both kinds at once: one slow read mustn't leave the other no time.
-  const [found, ruleFiles] = await Promise.all([
+  const workflowPaths = tree.paths
+    .filter((p) => WORKFLOW_FILE.test(p))
+    .sort((a, b) => Number(b.toLowerCase() === ".github/workflows/mergelight-approve.yml") - Number(a.toLowerCase() === ".github/workflows/mergelight-approve.yml") || a.localeCompare(b))
+    .slice(0, MAX_WORKFLOW_FILES);
+  // Read conventions, rules, and workflows together so none holds up another.
+  const [found, ruleFiles, workflowFiles] = await Promise.all([
     Promise.all(conventionPaths(tree.paths, changedPaths).slice(0, MAX_CONVENTION_FILES * 2).map(read)),
     Promise.all(rulePaths.map(read)),
+    Promise.all(workflowPaths.map(read)),
   ]);
+  const approvalWorkflow = workflowFiles.some((f) => f !== null && !f.link && isApprovalWorkflow(f.text));
   const conventions: Convention[] = [];
   const seen = new Set<string>();
   let total = 0;
@@ -576,7 +693,7 @@ export async function teamFilesFor(mirror: string, base: string, changedPaths: s
   // Read but with no rules in it (a Copilot file without applyTo, say), or past the limit of files: named too.
   const noRules = readRules.filter((f) => parseRuleFile(f.path, f.text).length === 0).map((f) => f.path);
   const unreadRules = [...rulePaths.filter((_, i) => ruleFiles[i] === null), ...noRules, ...allRulePaths.slice(MAX_RULE_FILES)];
-  return { conventions, rules, unreadRules, droppedRules: stats.dropped };
+  return { conventions, rules, unreadRules, droppedRules: stats.dropped, approvalWorkflow };
 }
 
 /** The answer, or the fallback once the time is up, for work that must never hold up a review. */
@@ -657,6 +774,8 @@ export interface Workspace {
   droppedRules: number;
   /** The instruction and rule files couldn't be read in time, so none are used. */
   teamFilesLate: boolean;
+  /** Whether the base branch has a Mergelight approval workflow (pull_request_review clearance). */
+  approvalWorkflow: boolean;
   cleanup: () => Promise<void>;
 }
 
@@ -780,7 +899,7 @@ export async function prepareWorkspace(pr: PullRequest, at?: string, skillFolder
     } catch {
       written = [];
     }
-    const { conventions, rules: repoRuleList, unreadRules, droppedRules, timedOut } = await withDeadline<Awaited<ReturnType<typeof teamFilesFor>> & { timedOut?: boolean }>(teamFilesFor(mirror, teamBase, touchedPaths), SKILL_IMPORT_TIMEOUT_MS + 2 * SKILL_GIT_TIMEOUT_MS, { conventions: [], rules: [], unreadRules: [], droppedRules: 0, timedOut: true });
+    const { conventions, rules: repoRuleList, unreadRules, droppedRules, approvalWorkflow, timedOut } = await withDeadline<Awaited<ReturnType<typeof teamFilesFor>> & { timedOut?: boolean }>(teamFilesFor(mirror, teamBase, touchedPaths), SKILL_IMPORT_TIMEOUT_MS + 2 * SKILL_GIT_TIMEOUT_MS, { conventions: [], rules: [], unreadRules: [], droppedRules: 0, approvalWorkflow: false, timedOut: true });
 
     return {
       dir,
@@ -800,6 +919,7 @@ export async function prepareWorkspace(pr: PullRequest, at?: string, skillFolder
       unreadRules,
       droppedRules,
       teamFilesLate: timedOut === true,
+      approvalWorkflow: timedOut === true ? false : approvalWorkflow,
       cleanup: async () => {
         await run("git", ["-C", mirror, "worktree", "remove", "--force", dir]);
         rmSync(dir, { recursive: true, force: true });

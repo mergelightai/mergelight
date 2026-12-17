@@ -449,6 +449,7 @@ async function main(): Promise<number> {
     const later = followUpFor(earlier?.reviewed, earlier?.open ?? [], Boolean(values.full));
     if (later.why) log(later.why);
     if (earlier?.comments.length) log(`Reading ${earlier.comments.length} comment${earlier.comments.length === 1 ? "" : "s"} written since the latest review.`);
+    let approvalWorkflow = false;
     const review = await reviewPullRequest(ref, {
       previous,
       ...(later.followUp ? { followUp: later.followUp } : {}),
@@ -463,6 +464,7 @@ async function main(): Promise<number> {
       writtenSkills: cloud.writtenSkills,
       checks: cloud.checks,
       onTeamChecks: (results) => (answered = results),
+      onApprovalWorkflow: (enabled) => (approvalWorkflow = enabled),
       jobCommit,
       onModels: (models) => {
         // One after the other: a later name never lands before an earlier one, nor after the result.
@@ -523,7 +525,7 @@ async function main(): Promise<number> {
       // Also when the server couldn't be asked this time, so a waiting reason isn't dropped from the state.
       const remember = cloud.connected || cloud.failed ? (previous ?? []).filter((p) => p.handled?.from === "reply" && p.handled.remember && p.handled.at).map((p) => ({ id: p.id, at: p.handled!.at!, tries: (p.handled!.tries ?? 0) + (cloud.connected ? 1 : 0) })) : [];
       await naming;
-      const result = await publishReview(review, { dryRun, log, checkRunId, yellowBlocks: values["yellow-blocks"], approve: !values["no-approve"], teamUnread: cloud.failed === true, startedAt, remember, decided: keep });
+      const result = await publishReview(review, { dryRun, log, checkRunId, yellowBlocks: values["yellow-blocks"], approve: !values["no-approve"], honorApprovals: approvalWorkflow, teamUnread: cloud.failed === true, startedAt, remember, decided: keep });
       checkFinished();
       log(`Posted: ${result.inline} inline, ${result.outside} in the summary only, ${result.resolved} resolved. ${result.summaryUrl ?? ""}`);
       // Once the review is up: a reaction on each reply and answer it read, and a reply where it disagrees.

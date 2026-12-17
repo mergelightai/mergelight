@@ -406,6 +406,8 @@ export async function publishReview(
     yellowBlocks?: boolean;
     /** False when the team turned Mergelight's approvals off. It then never approves, and takes back an approval it gave before. */
     approve?: boolean;
+    /** True only when the repository's base branch confirmed an approval workflow (pull_request_review clearance). */
+    honorApprovals?: boolean;
     /** True when the team's server couldn't be asked, so its rules and checks weren't used in this review. */
     teamUnread?: boolean;
     /** When this review read the pull request's threads. A reply written after it is newer than this round. */
@@ -509,27 +511,43 @@ export async function publishReview(
   }
 
   const baseSummary = summaryBody(summaryInput, false).replace(SUMMARY_MARKER, "").slice(0, 65_000);
-  // A teammate may have approved this exact commit while Mergelight was still reviewing; honor a
-  // still-valid approval from someone who can push when publishing a yellow check. Blocked reviews
-  // are never cleared by an approval.
-  const approvedBy =
-    review.light === "yellow"
-      ? await standingApprover(api, n, review.pr.head_sha).catch((err) => {
-          log(`Couldn't check existing approvals: ${err instanceof Error ? err.message : String(err)}`);
-          return null;
-        })
-      : null;
   const check = {
     status: "completed",
-    conclusion: approvedBy ? "success" : checkConclusion(review.light, opts.yellowBlocks),
+    conclusion: checkConclusion(review.light, opts.yellowBlocks),
     completed_at: new Date().toISOString(),
     ...(summaryUrl ? { details_url: summaryUrl } : {}),
     output: {
-      title: approvedBy ? `🟢 Approved by ${approvedBy}` : checkTitle(review, handled.size, update),
-      summary: approvedBy ? `Approved by ${approvedBy} on this commit.\n\n${baseSummary}`.slice(0, 65_000) : baseSummary,
+      title: checkTitle(review, handled.size, update),
+      summary: baseSummary,
     },
   };
-  await writeCheck(api, opts.checkRunId, review.pr.head_sha, check, log);
+  const written = await writeCheck(api, opts.checkRunId, review.pr.head_sha, check, log);
+  // Publish the yellow check first, then look up standing approvals and update that same check.
+  // Any approval submitted before the lookup is caught here; any approval submitted after sees the
+  // completed yellow check and is handled by the approval workflow. Only enabled when the base branch
+  // has confirmed approval-based clearance, and never for blocked (red) reviews.
+  const checkId = written?.id ?? opts.checkRunId;
+  if (review.light === "yellow" && opts.honorApprovals && checkId) {
+    const approvedBy = await standingApprover(api, n, review.pr.head_sha).catch((err) => {
+      log(`Couldn't check existing approvals: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    });
+    if (approvedBy) {
+      await writeCheck(
+        api,
+        checkId,
+        review.pr.head_sha,
+        {
+          conclusion: "success",
+          output: {
+            title: `🟢 Approved by ${approvedBy}`,
+            summary: `Approved by ${approvedBy} on this commit.\n\n${baseSummary}`.slice(0, 65_000),
+          },
+        },
+        log,
+      ).catch((err) => log(`Couldn't apply existing approval to the Mergelight check: ${err instanceof Error ? err.message : String(err)}`));
+    }
+  }
   if (opts.approve === false) {
     // Turned off: no approval, and none of Mergelight's earlier ones stands next to a review that doesn't give one.
     await syncApproval(api, n, "yellow", review.pr.head_sha, log, { why: APPROVALS_OFF });

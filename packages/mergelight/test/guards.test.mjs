@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { headline } from "../dist/publish/markdown.js";
 import { approveCheck, standingApprover } from "../dist/publish/publish.js";
+import { isApprovalWorkflow } from "../dist/workspace.js";
 
 /** A pull request with a yellow Mergelight check, and who may push to the repository. */
 function fakeApi({ canPush = ["ada"], check = { id: 9, conclusion: "neutral", output: { title: "🟡 Needs a human: Changes a file that always needs a human", summary: "..." } } } = {}) {
@@ -126,6 +128,19 @@ test("standingApprover honors a still-valid push-access approval of the head com
     ),
     null,
   );
+});
+
+test("isApprovalWorkflow detects real approval workflows and rejects review-only, dismissed-only, jobs-only, or commented workflows", () => {
+  const approveExample = readFileSync(new URL("../../../examples/mergelight-approve.yml", import.meta.url), "utf8");
+  const reviewExample = readFileSync(new URL("../../../examples/mergelight.yml", import.meta.url), "utf8");
+  assert.equal(isApprovalWorkflow(approveExample), true);
+  assert.equal(isApprovalWorkflow(approveExample.replace("@v0", "@0123456789abcdef0123456789abcdef01234567 # v0.1.31")), true);
+  assert.equal(isApprovalWorkflow("on: pull_request_review\njobs:\n  a:\n    steps:\n      - uses: mergelightai/mergelight@v0\n"), true);
+  assert.equal(isApprovalWorkflow(reviewExample), false);
+  assert.equal(isApprovalWorkflow(approveExample.replace("[submitted]", "[dismissed]")), false);
+  assert.equal(isApprovalWorkflow(`${approveExample}        with:\n          run: jobs\n`), false);
+  assert.equal(isApprovalWorkflow("on:\n  pull_request_review:\njobs:\n  a:\n    steps:\n      - name: Jobs\n        with:\n          run: jobs\n        uses: mergelightai/mergelight@v0\n"), false);
+  assert.equal(isApprovalWorkflow(approveExample.replace("pull_request_review:", "# pull_request_review:")), false);
 });
 
 test("the Reviewing comment gets the models' names, and a comment with a result is left alone", async () => {

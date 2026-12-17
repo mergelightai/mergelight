@@ -883,7 +883,9 @@ export function realClient(token: string): GitHubClient {
       if (open) {
         // Never push setup/update commits onto an unrelated PR (another branch or non-Mergelight files),
         // nor into a roles or refresh PR: each pull request says only what it changes.
-        const foreignPr = !open.head.ref.startsWith('mergelight-setup-') || open.hasOtherFiles;
+        // The CLI uses the exact branch name `mergelight-setup`, while this page uses `mergelight-setup-<id>`.
+        const isSetupBranch = open.head.ref === 'mergelight-setup' || open.head.ref.startsWith('mergelight-setup-');
+        const foreignPr = !isSetupBranch || open.hasOtherFiles;
         if (
           foreignPr ||
           change.kind === 'roles' ||

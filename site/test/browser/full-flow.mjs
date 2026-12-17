@@ -105,7 +105,7 @@ async function run(name, { login = false, apiKey = false, claude = false, orgSec
           return json(req, {}, 500);
         }
         // The PR's head commit holds what its branch does.
-        if (ref === 'mergelight-setup-old' || ref === 'oldsha' || (ref === 'newsha' && prFile)) {
+        if (ref === prBranch || ref === 'oldsha' || (ref === 'newsha' && prFile)) {
           const body = isRefresh ? prRefresh : prFile;
           return body ? json(req, { sha: isRefresh ? 'prrefreshblob' : 'prblob', content: b64(body) }) : json(req, {}, 404);
         }
@@ -278,6 +278,17 @@ await run('update-waits-for-an-unrelated-pr', { onBase: customized(`${OLD_SHA} #
 await run('update-waits-for-setup-pr-with-other-files', { onBase: customized(`${OLD_SHA} # v0.1.0`), prFile: customized(`${OLD_SHA} # v0.1.0`), prFiles: ['.github/workflows/mergelight.yml', 'src/app.ts'], login: true, button: 'Update to v0.2.0' }, ({ writes, after }) => {
   expect(writes.length === 0, 'an update never pushes onto a setup branch that also edits non-Mergelight files');
   expect(/PR #5 changes your Mergelight workflow already\. Merge or close it first, then update\./.test(after), 'and tells the user to merge or close it first');
+});
+await run('update-reuses-cli-setup-branch', { onBase: customized(`${OLD_SHA} # v0.1.0`), prFile: customized(`${OLD_SHA} # v0.1.0`), prBranch: 'mergelight-setup', login: true, button: 'Update to v0.2.0' }, ({ puts, after }) => {
+  const review = puts.find((w) => w.p.endsWith('/mergelight.yml'));
+  expect(review?.body.branch === 'mergelight-setup', 'reuses an open PR on the CLI branch mergelight-setup when it only touches Mergelight workflows');
+  expect(/PR #5 opened/.test(after), 'keeps the existing CLI setup pull request');
+});
+await run('add-waits-for-an-unrelated-pr', { prFile: customized('v0'), prTitle: 'WIP workflow tweak', prBranch: 'feat/ci', prFiles: ['.github/workflows/mergelight.yml', 'src/app.ts'], login: true }, ({ writes, after, page }) => {
+  expect(writes.length === 0, 'first-time setup writes nothing when an unrelated open PR already edits the workflow');
+  expect(/PR #5 changes your Mergelight workflow already\. Merge or close it first, then add Mergelight\./.test(after), 'names the blocking pull request on the Add screen');
+  expect(!/Add the file yourself/.test(after), 'hides the manual file link so it does not confuse the unrelated PR for a manual setup');
+  return page.evaluate(() => [...document.querySelectorAll('a')].find((a) => a.textContent.includes('Open PR #5'))?.href).then((href) => expect(href === 'https://github.com/acme/api/pull/5', 'links the blocking PR'));
 });
 await run('setup-keeps-the-prs-refresh-job', { baseRefresh: customized(`${OLD_SHA} # v0.1.0`), prFile: customized(`${OLD_SHA} # v0.1.0`), prRefresh: ourRefresh(`${OLD_SHA} # v0.1.0`) }, ({ puts }) => {
   const job = puts.find((w) => w.p.endsWith('/mergelight-refresh.yml'));
