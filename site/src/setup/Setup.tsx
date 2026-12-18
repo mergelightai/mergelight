@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Select from '@radix-ui/react-select';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useReducedMotion } from '../lib/reduced-motion';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react';
 import { siClaude, siGooglegemini } from 'simple-icons';
 import workflowFile from '../../../examples/mergelight.yml?raw';
@@ -95,6 +96,31 @@ function newFileUrl(repo: string, branch: string, content: string): string {
   return `https://github.com/${repo}/new/${path}?filename=.github/workflows/mergelight.yml&value=${encodeURIComponent(content)}`;
 }
 
+/**
+ * The link to sign in with GitHub. Its address holds a state this tab keeps, which the return trip must match. The
+ * build prerenders this page, so the address is made here in the browser, never at build time: a state written into
+ * the built page would differ from the one this tab keeps, and the first sign-in would fail.
+ */
+function SignInLink({ className, children }: { className: string; children: ReactNode }) {
+  const [href, setHref] = useState<string | undefined>(undefined);
+  useEffect(() => setHref(signInUrl()), []);
+  return (
+    // No address until the browser makes one: a click before the page's script runs then does nothing, instead of
+    // reloading the page or starting a sign-in that can't come back.
+    <a
+      href={href}
+      className={className}
+      onClick={(event) => {
+        if (href) return;
+        event.preventDefault();
+        window.location.assign(signInUrl());
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
 const WIDE = '(min-width: 1160px)';
 /** Whether there's room for the file beside the card. */
 function useWide(): boolean {
@@ -105,6 +131,8 @@ function useWide(): boolean {
       return () => media.removeEventListener('change', changed);
     },
     () => window.matchMedia(WIDE).matches,
+    // The page is prerendered at build time, where there is no screen: it starts narrow and widens once it hydrates.
+    () => false,
   );
 }
 
@@ -218,7 +246,8 @@ interface RolesChange {
 }
 
 export default function Setup() {
-  const params = useMemo(() => new URLSearchParams(window.location.search), []);
+  // Empty when the page is prerendered at build time, which is the plain first screen.
+  const params = useMemo(() => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search), []);
   const requested = params.get('setup_action') === 'request';
   const backFromInstall = params.has('installation_id') && !params.has('state') && !requested;
   const connectLink = useMemo(() => readConnectLink(params), [params]);
@@ -1468,13 +1497,13 @@ function Welcome({ failed, requested }: { failed: boolean; requested: boolean })
       </p>
       {failed && <p className="mt-4 text-[13px] text-human-ink">GitHub sign-in didn't work. Please try again.</p>}
       {requested ? (
-        <a href={signInUrl()} className="mt-6 inline-flex text-[13px] text-ink-3 transition-colors hover:text-ink">
+        <SignInLink className="mt-6 inline-flex text-[13px] text-ink-3 transition-colors hover:text-ink">
           Already approved? Continue with GitHub
-        </a>
+        </SignInLink>
       ) : (
-        <a href={signInUrl()} className={`${PRIMARY} mt-7`}>
+        <SignInLink className={`${PRIMARY} mt-7`}>
           <GitHubIcon className="size-[18px]" /> Continue with GitHub
-        </a>
+        </SignInLink>
       )}
     </div>
   );
@@ -1518,9 +1547,9 @@ function RepoStep({ repos, onChoose, failed, missing, onUpdateAll }: { repos: Re
     return (
       <div>
         <Heading title="Couldn't reach GitHub" sub="Your sign-in may have run out. Sign in again to pick up where you were." />
-        <a href={signInUrl()} className={`${PRIMARY} mt-6`}>
+        <SignInLink className={`${PRIMARY} mt-6`}>
           <GitHubIcon className="size-[18px]" /> Continue with GitHub
-        </a>
+        </SignInLink>
       </div>
     );
   }

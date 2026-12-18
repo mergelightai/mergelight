@@ -2,7 +2,7 @@
 // and /vs/ from site/content/ (see content.ts). Each page is finished HTML before the browser runs anything, so search
 // engines and AI tools read the whole text. The pages are written to site/docs/, site/blog/ and site/vs/ (ignored by
 // git) and Vite builds them like the site's other pages. Each page also gets a plain Markdown copy next to it
-// (/docs/<page>.md), and /llms.txt lists them for AI tools.
+// (/docs/<page>.md), /llms.txt lists them for AI tools, and /llms-full.txt holds all of them in one file.
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
@@ -15,6 +15,7 @@ import type { Content } from './content.ts';
 import { MENU_LINK, MENU_LINK_HERE, outline, shell } from './shell.ts';
 import type { Link } from './shell.ts';
 import { ogImage } from './og.ts';
+import { SUMMARY, breadcrumbs, techArticle } from './schema.ts';
 
 export type Doc = { file: string; slug: string; group: Group; title: string; label: string; description: string; html: string; toc: Heading[]; raw: string };
 
@@ -58,7 +59,7 @@ function menu(docs: Doc[], current: string): string {
 }
 
 /** The docs layout: the menu on the left, the article, and "On this page" on the right. */
-function page({ title, description, path, docs, current, body, toc = [], markdownCopy, footerLinks }: { title: string; description: string; path: string; docs: Doc[]; current: string; body: string; toc?: Heading[]; markdownCopy?: string; footerLinks: Link[] }): string {
+function page({ title, description, path, docs, current, body, toc = [], markdownCopy, footerLinks, jsonLd }: { title: string; description: string; path: string; docs: Doc[]; current: string; body: string; toc?: Heading[]; markdownCopy?: string; footerLinks: Link[]; jsonLd?: Record<string, unknown>[] }): string {
   const content = `<div class="mx-auto flex w-full max-w-7xl gap-10 px-5 sm:px-8">
   <aside class="hidden w-56 shrink-0 lg:block"><nav aria-label="Docs" class="sticky top-16 max-h-[calc(100dvh-4rem)] overflow-y-auto py-12">${menu(docs, current)}</nav></aside>
   <main class="min-w-0 flex-1 pb-24 pt-10 sm:pt-14">
@@ -66,7 +67,7 @@ ${body}
   </main>
 ${outline(toc)}
 </div>`;
-  return shell({ title, description, path, section: { href: '/docs/', label: 'Docs' }, content, phoneMenu: menu(docs, current), footerLinks, markdownCopy });
+  return shell({ title, description, path, section: { href: '/docs/', label: 'Docs' }, content, phoneMenu: menu(docs, current), footerLinks, markdownCopy, jsonLd });
 }
 
 function docPage(doc: Doc, docs: Doc[], footerLinks: Link[]): string {
@@ -94,6 +95,14 @@ ${doc.html}    </article>
     toc: doc.toc,
     markdownCopy: `/docs/${doc.slug}.md`,
     footerLinks,
+    jsonLd: [
+      techArticle({ title: doc.title, description: doc.description, path: `/docs/${doc.slug}/` }),
+      breadcrumbs([
+        { name: 'Mergelight', path: '/' },
+        { name: 'Docs', path: '/docs/' },
+        { name: doc.label, path: `/docs/${doc.slug}/` },
+      ]),
+    ],
   });
 }
 
@@ -120,7 +129,13 @@ function overviewPage(docs: Doc[], footerLinks: Link[]): string {
 ${sections}
       <p class="mt-12 text-sm text-ink-4">Every page is also plain Markdown for your AI tools: add .md to its address, or start from <a href="/llms.txt" class="text-ink-3 underline decoration-ink-4/50 underline-offset-4 hover:decoration-ink">llms.txt</a>.</p>
     </div>`;
-  return page({ title: 'Docs · Mergelight', description: INTRO, path: '/docs/', docs, current: '', body, footerLinks });
+  return page({ title: 'Docs · Mergelight', description: INTRO, path: '/docs/', docs, current: '', body, footerLinks, jsonLd: [
+      breadcrumbs([
+        { name: 'Mergelight', path: '/' },
+        { name: 'Docs', path: '/docs/' },
+      ]),
+    ],
+  });
 }
 
 const EMPTY: Content = { blog: [], vs: [] };
@@ -132,7 +147,32 @@ const EMPTY: Content = { blog: [], vs: [] };
 export function llmsTxt(docs: Doc[], content: Content = EMPTY): string {
   const lines = docs.map((d) => `- [${d.title}](${SITE}/docs/${d.slug}.md): ${d.description}`);
   const more = llmsSections(content);
-  return `# Mergelight\n\n> Mergelight reviews GitHub pull requests in your own GitHub Actions with a Claude, ChatGPT or Google AI plan, or an API key.\n\n## Docs\n\n${lines.join('\n')}\n${more ? `\n${more}` : ''}`;
+  return `# Mergelight
+
+> ${SUMMARY}
+
+Mergelight runs as a GitHub Action in your own repository. Your runner sends the code it reads to the AI providers you connect, and Mergelight never receives your source code or AI credentials. The Action is free. Paid plans are priced per developer per month, before tax; the landing page lists what each plan adds.
+
+- [Mergelight](${SITE}/): what it does, plans and prices, and common questions
+- [Set up Mergelight](${SITE}/setup/): turn it on for a GitHub repository in the browser
+- [All docs in one file](${SITE}/llms-full.txt): every page below as one Markdown file
+
+## Docs
+
+${lines.join('\n')}
+${more ? `\n${more}` : ''}`;
+}
+
+/**
+ * Every docs page's Markdown in one file, in the menu's order, for AI tools that read a whole site at once, then each
+ * blog post and comparison when there are any.
+ */
+export function llmsFullTxt(docs: Doc[], content: Content = EMPTY): string {
+  const pages = [
+    ...docs.map((d) => ({ url: `${SITE}/docs/${d.slug}/`, raw: d.raw })),
+    ...COLLECTIONS.flatMap((c) => content[c].map((a) => ({ url: `${SITE}/${c}/${a.slug}/`, raw: a.raw }))),
+  ].map((p) => `<!-- Source: ${p.url} -->\n\n${p.raw.trim()}\n`);
+  return `# Mergelight docs\n\n> ${SUMMARY}\n\n${pages.join('\n---\n\n')}`;
 }
 
 /** XML sitemap covering the public landing, setup, legal and docs pages, and each blog and comparison page with the day it last changed. */
@@ -202,6 +242,7 @@ export function docsPlugin(root: string): Plugin {
           this.emitFile({ type: 'asset', fileName: ogPathOf(a).slice(1), source: await ogImage(root, cardFor(a)) });
         }
       this.emitFile({ type: 'asset', fileName: 'llms.txt', source: llmsTxt(docs, content) });
+      this.emitFile({ type: 'asset', fileName: 'llms-full.txt', source: llmsFullTxt(docs, content) });
       this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemapXml(docs, content) });
     },
   };

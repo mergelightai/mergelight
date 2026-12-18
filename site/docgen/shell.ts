@@ -2,6 +2,7 @@
 // the footer and the docs search. The docs layout and the article layout only fill in what goes between them.
 import { REPO, SITE } from './pages.ts';
 import { esc } from './markdown.ts';
+import { jsonLdScript } from './schema.ts';
 import type { Heading } from './markdown.ts';
 
 export const EMAIL = 'hello@mergelight.dev';
@@ -25,7 +26,8 @@ export type Shell = {
   markdownCopy?: string;
   ogImage?: string;
   article?: { published: string; modified: string };
-  jsonLd?: object[];
+  /** Structured data, written as one JSON-LD graph by schema.ts. */
+  jsonLd?: Record<string, unknown>[];
 };
 
 const SEARCH_ICON =
@@ -35,11 +37,6 @@ const GITHUB_ICON =
 
 export const MENU_LINK = 'block rounded-[10px] px-3 py-1.5 text-ink-3 transition-colors hover:bg-hover hover:text-ink';
 export const MENU_LINK_HERE = 'block rounded-[10px] bg-hover px-3 py-1.5 text-ink';
-
-/** A JSON-LD block. `<` is escaped so no text in the data can close the script early. */
-export function jsonLdScript(data: object): string {
-  return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`;
-}
 
 /** "On this page": the h2 and h3 headings, shown beside the article on wide screens. */
 export function outline(toc: Heading[]): string {
@@ -84,7 +81,7 @@ export function shell(p: Shell): string {
     `<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">`,
     `<link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">`,
     `<link rel="apple-touch-icon" href="/apple-touch-icon.png">`,
-    ...(p.jsonLd ?? []).map(jsonLdScript),
+    p.jsonLd?.length && jsonLdScript(p.jsonLd),
   ].filter(Boolean);
   return `<!doctype html>
 <html lang="en" class="dark">

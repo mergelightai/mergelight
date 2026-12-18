@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build && pagefind --site dist",
+    "build": "tsc -b && vite build && vite build --ssr src/entry-server.tsx --outDir .ssr && node --experimental-strip-types --disable-warning=ExperimentalWarning prerender.ts && pagefind --site dist",
     "preview": "vite preview",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test test/unit/*.test.mjs",
     "test:browser": "npm test && node test/browser/run.mjs"

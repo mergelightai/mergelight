@@ -6,3 +6,6 @@ dist/
 /docs/
 /blog/
 /vs/
+
+# The build-time render of the public pages, which prerender.ts reads.
+.ssr/

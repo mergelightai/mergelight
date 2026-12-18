@@ -9,6 +9,7 @@ import { esc, render } from './markdown.ts';
 import type { Heading } from './markdown.ts';
 import { MENU_LINK, MENU_LINK_HERE, outline, shell } from './shell.ts';
 import type { Link } from './shell.ts';
+import { breadcrumbs as trail } from './schema.ts';
 
 export const COLLECTIONS = ['blog', 'vs'] as const;
 export type Collection = (typeof COLLECTIONS)[number];
@@ -208,21 +209,17 @@ export const pathOf = (a: Article) => `/${a.collection}/${a.slug}/`;
 export const ogPathOf = (a: Article) => `/og/${a.collection}/${a.slug}.png`;
 export const markdownPathOf = (a: Article) => `/${a.collection}/${a.slug}.md`;
 
-const ORG = { '@type': 'Organization', name: 'Mergelight', url: `${SITE}/`, logo: { '@type': 'ImageObject', url: `${SITE}/logo.png` } };
+// The same Organization node schema.ts gives the landing page, by its @id.
+const ORG = { '@type': 'Organization', '@id': `${SITE}/#organization`, name: 'Mergelight', url: `${SITE}/` };
 
-function breadcrumbs(items: Link[]): object {
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: items.map((l, i) => ({ '@type': 'ListItem', position: i + 1, name: l.label, item: `${SITE}${l.href}` })),
-  };
+function breadcrumbs(items: Link[]): Record<string, unknown> {
+  return trail(items.map((l) => ({ name: l.label, path: l.href })));
 }
 
 /** The structured data an article page carries: a BlogPosting or Article, and its breadcrumbs. */
-export function articleJsonLd(a: Article): object[] {
+export function articleJsonLd(a: Article): Record<string, unknown>[] {
   const url = `${SITE}${pathOf(a)}`;
   const main: Record<string, unknown> = {
-    '@context': 'https://schema.org',
     '@type': META[a.collection].schema,
     headline: a.title,
     description: a.description,
@@ -339,8 +336,7 @@ export function indexPage(collection: Collection, content: Content): string {
     footerLinks: contentLinks(content),
     jsonLd: [
       {
-        '@context': 'https://schema.org',
-        '@type': collection === 'blog' ? 'Blog' : 'CollectionPage',
+            '@type': collection === 'blog' ? 'Blog' : 'CollectionPage',
         name: meta.heading,
         description: meta.intro,
         url,

@@ -1,9 +1,11 @@
 import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
+import { hydrateRoot } from 'react-dom/client';
 import '../index.css';
 import Privacy from './Privacy';
 
-createRoot(document.getElementById('root')!).render(
+// The build put this page's HTML in #root already (see prerender.ts), so React attaches to it.
+hydrateRoot(
+  document.getElementById('root')!,
   <StrictMode>
     <Privacy />
   </StrictMode>,

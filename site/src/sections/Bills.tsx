@@ -1,5 +1,6 @@
 import { Collapsible } from '@base-ui/react/collapsible';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
+import { useReducedMotion } from '../lib/reduced-motion';
 import { useState, type ReactNode } from 'react';
 import { siCoderabbit, siGithubcopilot } from 'simple-icons';
 import mark from '../../../brand/mergelight-mark.svg';
@@ -55,6 +56,9 @@ function Savings({ result }: { result: ReturnType<typeof compareCosts> }) {
         aria-hidden="true"
         className="relative mt-3 h-8 text-action sm:h-9"
         initial={reduce ? false : 'start'}
+        // The first render in the browser can't know about reduced motion yet (see lib/reduced-motion.ts), so once it
+        // does, the bar goes straight to full width instead of waiting to scroll into view.
+        animate={reduce ? 'end' : undefined}
         whileInView="end"
         viewport={{ once: true }}
       >

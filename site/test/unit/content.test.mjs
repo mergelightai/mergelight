@@ -8,7 +8,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { docsPlugin, writePages } from '../../docgen/build.ts';
 import { LIMITS, loadContent, renderCollection, splitFrontmatter, validate } from '../../docgen/content.ts';
-import { jsonLdScript } from '../../docgen/shell.ts';
 
 const SITE_ROOT = new URL('../../', import.meta.url).pathname;
 const pad = (text, length) => (text + ' and more words here'.repeat(20)).slice(0, length).replace(/\s$/, 'x');
@@ -75,7 +74,13 @@ function fixture({ articles = true } = {}) {
 }
 
 const read = (root, path) => readFileSync(join(root, path), 'utf8');
-const jsonLd = (html) => [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
+// Each page carries one JSON-LD graph (docgen/schema.ts); this returns its nodes.
+const jsonLd = (html) => {
+  const scripts = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
+  assert.equal(scripts.length, 1, 'one JSON-LD script per page');
+  assert.equal(scripts[0]['@context'], 'https://schema.org');
+  return scripts[0]['@graph'];
+};
 const problems = (collection, file, source) => {
   const { data, body } = splitFrontmatter(source);
   try {
@@ -203,6 +208,7 @@ test('with no posts and no comparisons, nothing changes: no pages, no links, no 
   }
   const emitted = await bundle(root);
   assert.ok(!emitted['llms.txt'].includes('## Blog') && !emitted['llms.txt'].includes('## Comparisons'));
+  assert.ok(!emitted['llms-full.txt'].includes('/blog/') && !emitted['llms-full.txt'].includes('/vs/'));
   assert.ok(!emitted['sitemap.xml'].includes('/blog/') && !emitted['sitemap.xml'].includes('/vs/'));
   assert.ok(!Object.keys(emitted).some((f) => f.startsWith('og/')));
 });
@@ -232,6 +238,11 @@ test('the build adds the Markdown copies, the social cards, llms.txt and the sit
   assert.ok(llms.includes('## Blog\n\n- [How a Mergelight review works](https://mergelight.dev/blog/how-a-review-works.md): How Mergelight'));
   assert.ok(llms.includes('## Comparisons\n\n- [Mergelight vs Other Tool](https://mergelight.dev/vs/other-tool.md):'));
 
+  const full = emitted['llms-full.txt'];
+  assert.ok(full.includes('<!-- Source: https://mergelight.dev/docs/guide/ -->'));
+  assert.ok(full.includes('<!-- Source: https://mergelight.dev/blog/how-a-review-works/ -->\n\n# How a Mergelight review works'));
+  assert.ok(full.includes('<!-- Source: https://mergelight.dev/vs/other-tool/ -->'));
+
   const sitemap = emitted['sitemap.xml'];
   assert.ok(sitemap.includes('<url><loc>https://mergelight.dev/blog/how-a-review-works/</loc><lastmod>2026-12-15</lastmod></url>'));
   assert.ok(sitemap.includes('<url><loc>https://mergelight.dev/blog/</loc><lastmod>2026-12-15</lastmod></url>'));
@@ -247,6 +258,11 @@ test('the build adds the Markdown copies, the social cards, llms.txt and the sit
   }
 });
 
-test('structured data cannot close its script early', () => {
-  assert.equal(jsonLdScript({ headline: 'a </script><b>' }), '<script type="application/ld+json">{"headline":"a \\u003c/script>\\u003cb>"}</script>');
+test('structured data cannot close its script early', async () => {
+  const root = fixture();
+  writeFileSync(join(root, 'content', 'blog', 'how-a-review-works.md'), BLOG.replace('title: How a Mergelight review works', 'title: How a Mergelight review works </script>'));
+  await writePages(root);
+  const html = read(root, 'blog/how-a-review-works/index.html');
+  assert.ok(html.includes('"headline":"How a Mergelight review works \\u003c/script>"'));
+  assert.equal(jsonLd(html)[0].headline, 'How a Mergelight review works </script>');
 });
