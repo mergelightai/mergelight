@@ -1,4 +1,5 @@
-import { motion, useInView, useReducedMotion } from 'motion/react';
+import { motion, useInView } from 'motion/react';
+import { useReducedMotion } from '../lib/reduced-motion';
 import { useEffect, useRef, useState } from 'react';
 
 const MAX = 900;

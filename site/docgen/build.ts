@@ -1,7 +1,8 @@
 // Builds the docs pages at /docs/ from the Markdown files in the repository's docs/ folder.
 // Each page is finished HTML before the browser runs anything, so search engines and AI tools read the whole text.
 // The pages are written to site/docs/ (ignored by git) and Vite builds them like the site's other pages.
-// Each page also gets a plain Markdown copy at /docs/<page>.md, and /llms.txt lists them for AI tools.
+// Each page also gets a plain Markdown copy at /docs/<page>.md, /llms.txt lists them for AI tools, and /llms-full.txt
+// holds all of them in one file.
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import markdownIt from 'markdown-it';
@@ -10,6 +11,7 @@ import { createHighlighter } from 'shiki';
 import type { Plugin } from 'vite';
 import { EXTRA, GROUPS, REPO, SITE, descriptionFor, groupFor, headingId, labelFor, ordered, pageHref, rawMarkdown, shorten, slugFor } from './pages.ts';
 import type { Group } from './pages.ts';
+import { SUMMARY, breadcrumbs, jsonLdScript, techArticle } from './schema.ts';
 
 type Heading = { level: 2 | 3; id: string; text: string };
 export type Doc = { file: string; slug: string; group: Group; title: string; label: string; description: string; html: string; toc: Heading[]; raw: string };
@@ -123,7 +125,7 @@ function outline(toc: Heading[]): string {
   return `<aside class="hidden w-52 shrink-0 xl:block"><nav aria-label="On this page" class="sticky top-16 max-h-[calc(100dvh-4rem)] overflow-y-auto py-14"><p class="text-sm font-medium text-ink">On this page</p><ul class="mt-3 space-y-1.5 border-l border-line text-[13px] leading-snug">${links}</ul></nav></aside>`;
 }
 
-function page({ title, description, path, docs, current, body, toc = [], markdownCopy }: { title: string; description: string; path: string; docs: Doc[]; current: string; body: string; toc?: Heading[]; markdownCopy?: string }): string {
+function page({ title, description, path, docs, current, body, toc = [], markdownCopy, schema }: { title: string; description: string; path: string; docs: Doc[]; current: string; body: string; toc?: Heading[]; markdownCopy?: string; schema?: string }): string {
   return `<!doctype html>
 <html lang="en" class="dark">
 <head>
@@ -133,6 +135,7 @@ function page({ title, description, path, docs, current, body, toc = [], markdow
 <meta name="description" content="${esc(description)}">
 <link rel="canonical" href="${SITE}${path}">
 ${markdownCopy ? `<link rel="alternate" type="text/markdown" href="${markdownCopy}">\n` : ''}<meta property="og:type" content="website">
+<meta property="og:site_name" content="Mergelight">
 <meta property="og:url" content="${SITE}${path}">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(description)}">
@@ -148,7 +151,7 @@ ${markdownCopy ? `<link rel="alternate" type="text/markdown" href="${markdownCop
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-</head>
+${schema ? `${schema}\n` : ''}</head>
 <body class="bg-panel text-ink-3">
 <header class="sticky top-0 z-30 border-b border-line bg-panel/85 backdrop-blur">
   <div class="mx-auto flex h-16 w-full max-w-7xl items-center gap-3 px-5 sm:px-8">
@@ -214,6 +217,14 @@ ${doc.html}    </article>
     body,
     toc: doc.toc,
     markdownCopy: `/docs/${doc.slug}.md`,
+    schema: jsonLdScript([
+      techArticle({ title: doc.title, description: doc.description, path: `/docs/${doc.slug}/` }),
+      breadcrumbs([
+        { name: 'Mergelight', path: '/' },
+        { name: 'Docs', path: '/docs/' },
+        { name: doc.label, path: `/docs/${doc.slug}/` },
+      ]),
+    ]),
   });
 }
 
@@ -240,13 +251,38 @@ function overviewPage(docs: Doc[]): string {
 ${sections}
       <p class="mt-12 text-sm text-ink-4">Every page is also plain Markdown for your AI tools: add .md to its address, or start from <a href="/llms.txt" class="text-ink-3 underline decoration-ink-4/50 underline-offset-4 hover:decoration-ink">llms.txt</a>.</p>
     </div>`;
-  return page({ title: 'Docs · Mergelight', description: INTRO, path: '/docs/', docs, current: '', body });
+  const schema = jsonLdScript([
+    breadcrumbs([
+      { name: 'Mergelight', path: '/' },
+      { name: 'Docs', path: '/docs/' },
+    ]),
+  ]);
+  return page({ title: 'Docs · Mergelight', description: INTRO, path: '/docs/', docs, current: '', body, schema });
 }
 
 /** The list of docs for AI tools, as llmstxt.org describes it: a title, a summary, then a link to each page's Markdown. */
 export function llmsTxt(docs: Doc[]): string {
   const lines = docs.map((d) => `- [${d.title}](${SITE}/docs/${d.slug}.md): ${d.description}`);
-  return `# Mergelight\n\n> Mergelight reviews GitHub pull requests in your own GitHub Actions with a Claude, ChatGPT or Google AI plan, or an API key.\n\n## Docs\n\n${lines.join('\n')}\n`;
+  return `# Mergelight
+
+> ${SUMMARY}
+
+Mergelight runs as a GitHub Action in your own repository. Your runner sends the code it reads to the AI providers you connect, and Mergelight never receives your source code or AI credentials. The Action is free. Paid plans are priced per developer per month, before tax; the landing page lists what each plan adds.
+
+- [Mergelight](${SITE}/): what it does, plans and prices, and common questions
+- [Set up Mergelight](${SITE}/setup/): turn it on for a GitHub repository in the browser
+- [All docs in one file](${SITE}/llms-full.txt): every page below as one Markdown file
+
+## Docs
+
+${lines.join('\n')}
+`;
+}
+
+/** Every docs page's Markdown in one file, in the menu's order, for AI tools that read a whole site at once. */
+export function llmsFullTxt(docs: Doc[]): string {
+  const pages = docs.map((d) => `<!-- Source: ${SITE}/docs/${d.slug}/ -->\n\n${d.raw.trim()}\n`);
+  return `# Mergelight docs\n\n> ${SUMMARY}\n\n${pages.join('\n---\n\n')}`;
 }
 
 /** XML sitemap covering the public landing, setup, legal and generated docs pages. */
@@ -295,6 +331,7 @@ export function docsPlugin(root: string): Plugin {
       const docs = await renderDocs(dir);
       for (const doc of docs) this.emitFile({ type: 'asset', fileName: `docs/${doc.slug}.md`, source: doc.raw });
       this.emitFile({ type: 'asset', fileName: 'llms.txt', source: llmsTxt(docs) });
+      this.emitFile({ type: 'asset', fileName: 'llms-full.txt', source: llmsFullTxt(docs) });
       this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemapXml(docs) });
     },
   };

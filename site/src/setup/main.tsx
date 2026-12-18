@@ -1,5 +1,5 @@
 import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createRoot, hydrateRoot } from 'react-dom/client';
 import './setup.css';
 import Setup from './Setup';
 
@@ -10,9 +10,19 @@ const params = new URLSearchParams(window.location.search);
 if (params.get('state')?.startsWith('dash.')) {
   window.location.replace(`/dashboard/${window.location.search}`);
 } else {
-  createRoot(document.getElementById('root')!).render(
+  const root = document.getElementById('root')!;
+  const page = (
     <StrictMode>
       <Setup />
-    </StrictMode>,
+    </StrictMode>
   );
+  // The build put the plain first screen in #root (see prerender.ts). A visit with anything in the address, such as
+  // a sign-in code back from GitHub, starts on another screen, so that one draws the page fresh instead.
+  if (window.location.search) {
+    root.replaceChildren();
+    document.documentElement.removeAttribute('data-fresh');
+    createRoot(root).render(page);
+  } else {
+    hydrateRoot(root, page);
+  }
 }
