@@ -12,7 +12,7 @@ const EMAIL = 'hello@mergelight.dev';
 
 /** The description the landing page gives in its meta tags. */
 export const SUMMARY =
-  'Mergelight reviews GitHub pull requests in your own GitHub Actions with a Claude, ChatGPT or Google AI plan, or an API key. Start free, check findings with a second AI and share review rules across your team.';
+  'Mergelight reviews GitHub pull requests in your own GitHub Actions with a Claude, ChatGPT or Google AI (Antigravity) plan, or an API key. Start free, check findings with a second AI and share review rules across your team.';
 
 export function organization(): Thing {
   return {

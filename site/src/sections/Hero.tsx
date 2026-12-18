@@ -46,7 +46,7 @@ export default function Hero() {
       )}
 
       <p className="mx-auto mt-5 max-w-[31em] text-balance text-[17px] leading-[1.5] tracking-[-0.01em] text-white/85 max-[360px]:text-base sm:mt-6 sm:text-xl">
-        Review GitHub pull requests with your <span className="font-medium text-white">Claude</span>, <span className="font-medium text-white">ChatGPT</span> or <span className="whitespace-nowrap font-medium text-white">Google AI</span> plan.{' '}
+        Review GitHub pull requests with your <span className="font-medium text-white">Claude</span>, <span className="font-medium text-white">ChatGPT</span> or <span className="whitespace-nowrap"><span className="font-medium text-white">Google AI</span> (Antigravity)</span> plan.{' '}
         <a href="#bills" className="underline decoration-white/25 underline-offset-4 hover:text-white hover:decoration-white/70 max-sm:block">
           No per-review or per-file fees.
         </a>
