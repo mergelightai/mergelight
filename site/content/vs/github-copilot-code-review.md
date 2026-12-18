@@ -45,7 +45,7 @@ According to GitHub's official billing documentation for Copilot code review, Co
 - `effort`: `low`, `medium`, or `high`
 - `verify-with`: a second provider that reads every candidate finding against the repository and disproves false positives before they are posted.
 
-Every Mergelight summary comment ends with a footer naming the exact AI that reviewed, the AI that verified, the round number, the commit SHA, the duration, and the tokens used.
+Every Mergelight summary comment ends with a footer giving the round number, the commit SHA, the duration, the AI that reviewed, and any different AI that verified, with model names and token counts when the provider reports them.
 
 ```yaml
       - uses: mergelightai/mergelight@v0
@@ -80,7 +80,7 @@ Assuming **40 review runs per developer per month** (15 to 20 PRs with ~2 to 2.5
 
 Both tools integrate tightly with GitHub pull requests, but they optimize for different developer workflows.
 
-- **Base-branch integrity:** Mergelight reads `AGENTS.md`, `CLAUDE.md`, and `.mergelight/rules.md` exclusively from the **base branch** so a pull request cannot tamper with its own review rules. It also strips checkout agent folders (`.agents`, `.codex/skills`, `.gemini`, etc.) before running the reviewer and denies network access during the review.
+- **Base-branch integrity:** Mergelight reads `AGENTS.md`, `CLAUDE.md`, and `.mergelight/rules.md` exclusively from the **base branch** so a pull request cannot tamper with its own review rules. It also removes the `.agents/skills` and `.codex/skills` folders from the review's copy of the code before every review (Antigravity reviews also remove whole `.agents`, `.agent`, `.gemini`, and `.antigravity` folders) and denies network access during the review.
 - **Handling findings in your own coding agent:** If your team writes code in Claude Code, Codex, Cursor, or Antigravity rather than GitHub Copilot, Mergelight's local MCP server (`npx @mergelight/cli init`) lets your agent fetch structured findings via `list_findings`, fix them locally with your own test suite, and record dispositions via `mark_finding_handled`. No agent can mark a red check green without the next CI review verifying the fix in code.
 - **Native GitHub integration:** Copilot code review requires zero third-party GitHub Apps or external provider secrets. It appears natively in GitHub's Reviewers dropdown, works directly with GitHub Secret Protection AI Scan, and plugs into GitHub's Enterprise billing and cost centers.
 
@@ -93,7 +93,7 @@ Both tools integrate tightly with GitHub pull requests, but they optimize for di
 
 ## Choose Mergelight If...
 
-1. **You already pay for Claude, ChatGPT, or Google AI plans** and want predictable $0/review pricing instead of variable $0.25 to $25 per-review AI credit bills.
+1. **You already pay for Claude, ChatGPT, or Google AI plans** and want predictable $0/review pricing instead of variable $0.05 to $25 per-review AI credit bills.
 2. **You want explicit control over which model reviews your code** and want a second AI to adversarially verify findings before posting.
 3. **You want strict noise caps** (max 3 inline comments, round-4 loop breaker, and zero style/linter nitpicks).
 4. **You code in Claude Code, Codex, Cursor, or Antigravity** and want a closed-loop local MCP workflow (`npx @mergelight/cli init`).

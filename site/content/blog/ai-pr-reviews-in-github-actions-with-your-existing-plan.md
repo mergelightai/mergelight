@@ -29,7 +29,12 @@ Your team's real instruction and rule files (`AGENTS.md`, `CLAUDE.md`, `.mergeli
 
 ### Want Zero Contact With Mergelight's Servers?
 
-By default, Mergelight uses its stateless token server only to exchange GitHub's signed OIDC pass so reviews post under the Mergelight AI app identity (no code is sent or stored). If you want completely standalone execution with zero calls to Mergelight, pass empty strings for `token-server` and `server` in your workflow. Reviews then post as `github-actions[bot]`.
+By default, a Mergelight run makes two connections to Mergelight. Neither one sends your code, your diffs, or your AI login:
+
+- **Token server** (`token-server`, default `https://api.mergelight.dev/token`): the run sends GitHub's signed OIDC pass, which names the repository, branch, commit, workflow, and who started the run. It gets back a short-lived token so comments post as the Mergelight AI app. The token server keeps nothing.
+- **Dashboard server** (`server`, default `https://cloud.mergelight.dev`): a review run first shows this server the same signed pass. For an organization that has not turned the dashboard on, the server keeps nothing. Only if your organization uses the dashboard does the run also send the review's numbers and the findings your team declined.
+
+For zero contact, set `server: off` and `token-server: ''` on the Mergelight step in every Mergelight workflow, including the approval workflow (`mergelight-approve.yml`) and the login refresh workflow (`mergelight-refresh.yml`) if you use them. Reviews then post as `github-actions[bot]`, and saving a new or refreshed ChatGPT login back to `CODEX_AUTH_JSON` needs a fine-grained `secrets-token` with "Secrets: read and write" permission.
 
 ## Step-by-Step Setup in 3 Minutes
 

@@ -77,7 +77,7 @@ Even with an adversarial verifier, long PRs can still accumulate low-probability
 
 A genuine bug or major security flaw holds the merge in every round and cannot be waved away. Everything else stops churning the PR after round 3.
 
-And by default, 🟡 **Needs a human** and 🔴 **Blocked** end as GitHub `neutral` checks so Mergelight never locks a solo developer out of merging their own PR. Teams that want hard merge gates simply set `yellow-blocks: "true"`.
+And by default, 🟡 **Needs a human** and 🔴 **Blocked** end as GitHub `neutral` checks, which GitHub counts as passing, so Mergelight never locks a solo developer out of merging their own PR. Teams that want hard merge gates set `yellow-blocks: "true"` **and** require the **Mergelight** check in branch protection or a ruleset. The setting alone only changes the check's result; the required check is what stops the merge. Then 🔴 fails until the code changes, and 🟡 waits for an approval. For a human approval to turn a 🟡 check green, the repository also needs the [approval workflow](https://github.com/mergelightai/mergelight/blob/main/examples/mergelight-approve.yml). The setup page adds it; teams that install by hand copy it to `.github/workflows/mergelight-approve.yml`.
 
 ### 4. The Local MCP Closed Loop (`npx @mergelight/cli init`)
 
