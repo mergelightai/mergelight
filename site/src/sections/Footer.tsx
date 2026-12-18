@@ -1,4 +1,4 @@
-import { DOCS, EMAIL, GITHUB } from '../links';
+import { BLOG, COMPARISONS, DOCS, EMAIL, GITHUB } from '../links';
 import { Container } from '../ui';
 
 export default function Footer() {
@@ -11,6 +11,8 @@ export default function Footer() {
         </div>
         <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
           <a href={DOCS} className="transition-colors hover:text-ink">Docs</a>
+          <a href={BLOG} className="transition-colors hover:text-ink">Blog</a>
+          <a href={COMPARISONS} className="transition-colors hover:text-ink">Comparisons</a>
           <a href={GITHUB} className="transition-colors hover:text-ink">GitHub</a>
           <a href="/privacy/" className="transition-colors hover:text-ink">Privacy</a>
           <a href="/terms/" className="transition-colors hover:text-ink">Terms</a>
