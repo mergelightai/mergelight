@@ -7,6 +7,7 @@
 <meta name="description" content="Set up Mergelight on a GitHub repository in three steps, all in your browser.">
 <link rel="canonical" href="https://mergelight.dev/setup/">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="Mergelight">
 <meta property="og:url" content="https://mergelight.dev/setup/">
 <meta property="og:title" content="Turn on Mergelight">
 <meta property="og:description" content="Set up Mergelight on a GitHub repository in three steps, all in your browser.">
@@ -22,6 +23,10 @@
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<!-- The build puts the plain first screen in #root. A visit with anything in the address, such as a sign-in code
+     back from GitHub, starts on another screen, so that first screen never shows: src/setup/main.tsx draws the page fresh. -->
+<script>if (location.search) document.documentElement.setAttribute('data-fresh', '');</script>
+<style>[data-fresh] #root { display: none; }</style>
 </head>
 <body>
 <div id="root"></div>

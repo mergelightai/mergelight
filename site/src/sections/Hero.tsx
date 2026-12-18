@@ -1,4 +1,5 @@
-import { motion, useReducedMotion, useSpring } from 'motion/react';
+import { motion, useSpring } from 'motion/react';
+import { useReducedMotion } from '../lib/reduced-motion';
 import BlurText from '../components/reactbits/BlurText';
 import Magnet from '../components/reactbits/Magnet';
 import StarBorder from '../components/reactbits/StarBorder';

@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Select from '@radix-ui/react-select';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useReducedMotion } from '../lib/reduced-motion';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react';
 import { siClaude, siGooglegemini } from 'simple-icons';
 import workflowFile from '../../../examples/mergelight.yml?raw';
@@ -105,6 +106,8 @@ function useWide(): boolean {
       return () => media.removeEventListener('change', changed);
     },
     () => window.matchMedia(WIDE).matches,
+    // The page is prerendered at build time, where there is no screen: it starts narrow and widens once it hydrates.
+    () => false,
   );
 }
 
@@ -218,7 +221,8 @@ interface RolesChange {
 }
 
 export default function Setup() {
-  const params = useMemo(() => new URLSearchParams(window.location.search), []);
+  // Empty when the page is prerendered at build time, which is the plain first screen.
+  const params = useMemo(() => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search), []);
   const requested = params.get('setup_action') === 'request';
   const backFromInstall = params.has('installation_id') && !params.has('state') && !requested;
   const connectLink = useMemo(() => readConnectLink(params), [params]);

@@ -2,7 +2,7 @@ import { Accordion } from '@base-ui/react/accordion';
 import { ChevronDownIcon } from '../lib/icons';
 import { Container } from '../ui';
 
-const questions = [
+export const questions = [
   {
     question: 'What do I need to pay for?',
     answer: 'The GitHub Action, reviewer and coding agent tools are free. Reviews use the connected AI plan’s allowance. If you use an API key, your provider charges for usage. GitHub may also charge for runner minutes beyond your allowance. Light is free for public repositories.',
@@ -49,7 +49,8 @@ export default function Questions() {
                   <ChevronDownIcon className="size-4 shrink-0 text-ink-3 motion-safe:transition-transform group-aria-expanded:rotate-180" />
                 </Accordion.Trigger>
               </Accordion.Header>
-              <Accordion.Panel className="h-[var(--accordion-panel-height)] overflow-hidden motion-safe:transition-[height] motion-safe:duration-200 data-ending-style:h-0 data-starting-style:h-0">
+              {/* Closed answers stay in the page, so search engines, AI tools and find-in-page read them. */}
+              <Accordion.Panel hiddenUntilFound className="h-[var(--accordion-panel-height)] overflow-hidden motion-safe:transition-[height] motion-safe:duration-200 data-ending-style:h-0 data-starting-style:h-0">
                 <div className="pb-6 pr-5 leading-relaxed text-ink-2">
                   <p>{answer}</p>
                   <a href={href} className="mt-3 inline-block text-[15px] text-action hover:underline">{link}</a>

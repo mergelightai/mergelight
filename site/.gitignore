@@ -4,3 +4,6 @@ dist/
 
 # The docs pages, made from ../docs/*.md by docgen/build.ts on each build.
 /docs/
+
+# The build-time render of the public pages, which prerender.ts reads.
+.ssr/
