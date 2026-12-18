@@ -77,7 +77,8 @@ function isUrl(value: unknown): value is string {
 
 /** The text a reader sees, without code, so a code sample may hold anything. */
 function prose(body: string): string {
-  return body.replace(/^(```|~~~)[\s\S]*?^\1/gm, '').replace(/`[^`\n]*`/g, '');
+  // A fence may be indented, as it is inside a list item.
+  return body.replace(/^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1/gm, '').replace(/`[^`\n]*`/g, '');
 }
 
 /**

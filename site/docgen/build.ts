@@ -189,10 +189,20 @@ const OUT_DIRS = ['docs', ...COLLECTIONS];
  * Writes the docs (overview and one page per doc) to `<root>/docs/`, and each collection that has pages to
  * `<root>/<collection>/` (its index and one page per article), after removing what an earlier run wrote there.
  * Returns them as Vite's build inputs. `root` is the site's folder; the docs are read from the folder next to it.
+ * With `onContentError` (the dev server), an article that breaks the content rules is reported there and the site is
+ * built without the blog and comparisons, so a half-written draft never stops local work. Without it (the production
+ * build), the error stops the build.
  */
-export async function writePages(root: string): Promise<Record<string, string>> {
+export async function writePages(root: string, { onContentError }: { onContentError?: (error: Error) => void } = {}): Promise<Record<string, string>> {
   const docs = await renderDocs(join(root, '..', 'docs'));
-  const content = await loadContent(root);
+  let content: Content;
+  try {
+    content = await loadContent(root);
+  } catch (e) {
+    if (!onContentError) throw e;
+    onContentError(e as Error);
+    content = EMPTY;
+  }
   const footer = contentLinks(content);
   for (const dir of OUT_DIRS) rmSync(join(root, dir), { recursive: true, force: true });
   const inputs: Record<string, string> = {};
@@ -227,15 +237,21 @@ export function docsPlugin(root: string): Plugin {
         if (!(file.startsWith(dir) || file.startsWith(contentDir)) || !file.endsWith('.md')) return;
         // A half-written draft breaks the content rules. In dev that shows as an error and the server keeps running;
         // the production build stays strict and stops.
+        let failed = false;
         try {
-          await writePages(root);
+          await writePages(root, {
+            onContentError: (e) => {
+              failed = true;
+              server.config.logger.error(e.message, { timestamp: true });
+              server.ws.send({ type: 'error', err: { message: e.message, stack: '' } });
+            },
+          });
         } catch (e) {
-          const message = (e as Error).message;
-          server.config.logger.error(message, { timestamp: true });
-          server.ws.send({ type: 'error', err: { message, stack: '' } });
+          // A docs file can't break the rules, but a read error here must not stop the server either.
+          server.config.logger.error((e as Error).message, { timestamp: true });
           return;
         }
-        server.ws.send({ type: 'full-reload' });
+        if (!failed) server.ws.send({ type: 'full-reload' });
       };
       server.watcher.on('change', rebuild);
       server.watcher.on('add', rebuild);

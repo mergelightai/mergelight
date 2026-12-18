@@ -309,3 +309,17 @@ test('the index shows each page with the day it was published, in that order', a
   const days = [...index.matchAll(/<a href="\/blog\/[^"]+"[^>]*><span[^>]*><time datetime="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(days, ['2026-12-12', '2026-12-10']);
 });
+
+test('a code example indented in a list may hold anything', () => {
+  assert.equal(problems('blog', 'a.md', BLOG.replace('The Action starts.', 'The Action starts.\n\n1. Run it:\n\n   ```bash\n   echo "a — dash"\n   ```\n')), '');
+});
+
+test('in dev, a broken draft is reported and left out, and the docs still build; the production build stops', async () => {
+  const root = fixture();
+  writeFileSync(join(root, 'content', 'blog', 'draft.md'), '---\ntitle: Half\n---\n\nText.\n');
+  await assert.rejects(writePages(root), /content\/blog\/draft\.md/);
+  const reported = [];
+  const inputs = await writePages(root, { onContentError: (e) => reported.push(e.message) });
+  assert.match(reported.join(), /content\/blog\/draft\.md:[\s\S]*description is missing/);
+  assert.deepEqual(Object.keys(inputs).sort(), ['docs', 'docs-guide']);
+});
