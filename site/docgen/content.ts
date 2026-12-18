@@ -129,7 +129,9 @@ export function validate(collection: Collection, file: string, data: unknown, bo
     Object.assign(result, { competitor, competitorUrl: fm.competitorUrl, checkedAt: checkedAt ?? '', sources });
   }
 
-  const text = `${title}\n${description}\n${prose(body)}`;
+  // Everything a reader sees: for /vs/ also the competitor's name and the source labels.
+  const shown = [title, description, typeof fm.competitor === 'string' ? fm.competitor : '', ...(result.sources ?? []).map((s) => s.label)];
+  const text = `${shown.join('\n')}\n${prose(body)}`;
   if (/[—–]/.test(text)) problems.push('it has a long dash (— or –); use a comma, a colon or a full stop');
   if (/coachway/i.test(`${text}\n${body}`)) problems.push('it mentions Coachway');
   if (/^#\s/m.test(prose(body))) problems.push('the body has a # heading; the title comes from the frontmatter, so start sections at ##');
@@ -138,23 +140,38 @@ export function validate(collection: Collection, file: string, data: unknown, bo
   return result;
 }
 
-/** A link in an article as it works in the Markdown copy for AI tools: a site path becomes a full address. */
-function rawLinks(markdown: string): string {
+/**
+ * A link to another article's Markdown file, like `other-post.md#a-section` or `../vs/other-tool.md`, as that
+ * article's page path. `contentDir` is site/content/. Any other link stays as it is.
+ */
+export function articleHref(href: string, collection: Collection, contentDir: string): string {
+  const m = /^(?:\.\/)?(?:\.\.\/(blog|vs)\/)?([a-z0-9]+(?:-[a-z0-9]+)*)\.md(#.*)?$/.exec(href);
+  if (!m) return href;
+  const target = (m[1] as Collection | undefined) ?? collection;
+  return existsSync(join(contentDir, target, `${m[2]}.md`)) ? `/${target}/${m[2]}/${m[3] ?? ''}` : href;
+}
+
+/** The links in an article as they work in the Markdown copy for AI tools: another article or a site path becomes a full address. */
+function rawLinks(markdown: string, collection: Collection, contentDir: string): string {
   let fenced = false;
   return markdown
     .split('\n')
     .map((line) => {
       if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-      return fenced ? line : line.replace(/\]\((\/[^)\s]*)\)/g, (_, href: string) => `](${SITE}${href})`);
+      if (fenced) return line;
+      return line.replace(/\]\(([^)\s]+)\)/g, (all, href: string) => {
+        const path = articleHref(href, collection, contentDir);
+        return path.startsWith('/') ? `](${SITE}${path})` : all;
+      });
     })
     .join('\n');
 }
 
 /** The Markdown copy at /<collection>/<slug>.md: the title, the summary and dates, the body, and for /vs/ the sources. */
-function rawCopy(article: Omit<Article, 'raw' | 'html' | 'toc'>, body: string): string {
+function rawCopy(article: Omit<Article, 'raw' | 'html' | 'toc'>, body: string, contentDir: string): string {
   const lines = [`# ${article.title}`, '', `> ${article.description}`, '', `Published ${article.date}${article.updated !== article.date ? `, updated ${article.updated}` : ''} by Mergelight.`];
   if (article.collection === 'vs') lines.push('', `Checked against ${article.competitor} (${article.competitorUrl}) on ${article.checkedAt}.`);
-  lines.push('', rawLinks(body).trim());
+  lines.push('', rawLinks(body, article.collection, contentDir).trim());
   if (article.sources?.length) lines.push('', '## Sources', '', ...article.sources.map((s) => `- [${s.label}](${s.url})`));
   return `${lines.join('\n')}\n`;
 }
@@ -179,9 +196,19 @@ export async function renderCollection(dir: string, collection: Collection): Pro
       continue;
     }
     const slug = file.replace(/\.md$/, '');
-    const { html, toc } = await render(body);
+    const contentDir = join(dir, '..');
+    const { html, toc, h1Count } = await render(body, (href) => articleHref(href, collection, contentDir));
+    // What only the renderer sees: any top-level heading (also "Title\n===" and an indented #), and a Sources
+    // heading on a comparison, whose Sources section the page already makes from the frontmatter.
+    const late: string[] = [];
+    if (h1Count) late.push('the body has a top-level heading; the title comes from the frontmatter, so start sections at ##');
+    if (collection === 'vs' && toc.some((h) => h.id === 'sources')) late.push('the body has a Sources heading; the page makes its Sources section from the frontmatter sources');
+    if (late.length) {
+      problems.push(`content/${collection}/${file}:\n  - ${late.join('\n  - ')}`);
+      continue;
+    }
     const base = { ...fm, collection, file, slug };
-    articles.push({ ...base, html, toc, raw: rawCopy(base, body) });
+    articles.push({ ...base, html, toc, raw: rawCopy(base, body, contentDir) });
   }
   if (problems.length) throw new Error(`Some ${collection} pages break the content rules:\n${problems.join('\n')}`);
   return articles.sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug));
@@ -318,7 +345,7 @@ export function indexPage(collection: Collection, content: Content): string {
   const meta = META[collection];
   const articles = content[collection];
   const card = (a: Article) =>
-    `<a href="${pathOf(a)}" class="block rounded-[14px] bg-shell p-5 hairline transition-colors hover:bg-strip"><span class="block font-mono text-[11px] uppercase tracking-[0.1em] text-ink-4">${time(a.updated)}</span><span class="mt-2 block font-medium text-ink">${esc(a.title)}</span><span class="mt-2 block text-sm leading-relaxed text-ink-3">${esc(a.description)}</span></a>`;
+    `<a href="${pathOf(a)}" class="block rounded-[14px] bg-shell p-5 hairline transition-colors hover:bg-strip"><span class="block font-mono text-[11px] uppercase tracking-[0.1em] text-ink-4">${time(a.date)}</span><span class="mt-2 block font-medium text-ink">${esc(a.title)}</span><span class="mt-2 block text-sm leading-relaxed text-ink-3">${esc(a.description)}</span></a>`;
   const body = `    <div class="mx-auto max-w-3xl">
       ${crumbs([{ href: '/', label: 'Mergelight' }, { href: `/${collection}/`, label: meta.name }])}
       <h1 class="mt-6 text-3xl font-semibold tracking-[-0.03em] text-ink sm:text-4xl">${esc(meta.heading)}</h1>

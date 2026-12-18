@@ -266,3 +266,46 @@ test('structured data cannot close its script early', async () => {
   assert.ok(html.includes('"headline":"How a Mergelight review works \\u003c/script>"'));
   assert.equal(jsonLd(html)[0].headline, 'How a Mergelight review works </script>');
 });
+
+test('a link to another article by its file goes to its page, here and in the Markdown copy', async () => {
+  const root = fixture();
+  writeFileSync(join(root, 'content', 'blog', 'second-post.md'), BLOG.replace('Mergelight runs in your Actions.', 'See [the first](how-a-review-works.md#what-you-see), [the comparison](../vs/other-tool.md) and [a missing one](nope.md).'));
+  await writePages(root);
+  const html = read(root, 'blog/second-post/index.html');
+  assert.ok(html.includes('<a href="/blog/how-a-review-works/#what-you-see">the first</a>'));
+  assert.ok(html.includes('<a href="/vs/other-tool/">the comparison</a>'));
+  assert.ok(html.includes('<a href="nope.md">a missing one</a>'), 'a link to no article stays as written');
+  const md = (await bundle(root))['blog/second-post.md'];
+  assert.ok(md.includes('[the first](https://mergelight.dev/blog/how-a-review-works/#what-you-see)'));
+  assert.ok(md.includes('[the comparison](https://mergelight.dev/vs/other-tool/)'));
+});
+
+test("a heading can't take the id of the page's search dialog or menu", async () => {
+  const root = fixture();
+  writeFileSync(join(root, 'content', 'blog', 'how-a-review-works.md'), BLOG.replace('## What happens first', '## Docs search'));
+  await writePages(root);
+  const html = read(root, 'blog/how-a-review-works/index.html');
+  assert.equal([...html.matchAll(/id="docs-search"/g)].length, 1);
+  assert.ok(html.includes('<h2 id="docs-search-1">Docs search</h2>'));
+});
+
+test('the rules also cover the comparison fields, every top-level heading, and a Sources heading', async () => {
+  assert.match(problems('vs', 'other-tool.md', VS.replace('label: Other Tool docs', 'label: Other Tool — docs')), /long dash/);
+  assert.match(problems('vs', 'other-tool.md', VS.replace('competitor: Other Tool', 'competitor: Coachway')), /mentions Coachway/);
+  const dir = mkdtempSync(join(tmpdir(), 'mergelight-late-'));
+  mkdirSync(join(dir, 'vs'));
+  writeFileSync(join(dir, 'vs', 'setext.md'), VS.replace('## Where it runs', 'Where it runs\n============='));
+  writeFileSync(join(dir, 'vs', 'indented.md'), VS.replace('## Where it runs', '  # Where it runs'));
+  writeFileSync(join(dir, 'vs', 'sources.md'), `${VS}\n## Sources\n\nMine.\n`);
+  await assert.rejects(renderCollection(join(dir, 'vs'), 'vs'), (e) =>
+    /setext\.md:\n  - the body has a top-level heading/.test(e.message) && /indented\.md:\n  - the body has a top-level heading/.test(e.message) && /sources\.md:\n  - the body has a Sources heading/.test(e.message));
+});
+
+test('the index shows each page with the day it was published, in that order', async () => {
+  const root = fixture();
+  writeFileSync(join(root, 'content', 'blog', 'newer.md'), BLOG.replace('date: 2026-12-10\nupdated: 2026-12-15', 'date: 2026-12-12'));
+  await writePages(root);
+  const index = read(root, 'blog/index.html');
+  const days = [...index.matchAll(/<a href="\/blog\/[^"]+"[^>]*><span[^>]*><time datetime="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(days, ['2026-12-12', '2026-12-10']);
+});

@@ -225,7 +225,16 @@ export function docsPlugin(root: string): Plugin {
       server.watcher.add([dir, contentDir]);
       const rebuild = async (file: string) => {
         if (!(file.startsWith(dir) || file.startsWith(contentDir)) || !file.endsWith('.md')) return;
-        await writePages(root);
+        // A half-written draft breaks the content rules. In dev that shows as an error and the server keeps running;
+        // the production build stays strict and stops.
+        try {
+          await writePages(root);
+        } catch (e) {
+          const message = (e as Error).message;
+          server.config.logger.error(message, { timestamp: true });
+          server.ws.send({ type: 'error', err: { message, stack: '' } });
+          return;
+        }
         server.ws.send({ type: 'full-reload' });
       };
       server.watcher.on('change', rebuild);

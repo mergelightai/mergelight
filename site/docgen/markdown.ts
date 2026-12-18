@@ -14,6 +14,9 @@ const THEME = 'github-dark-default';
 const LANGS = ['bash', 'json', 'markdown', 'yaml', 'typescript', 'javascript'];
 const ALIASES: Record<string, string> = { sh: 'bash', shell: 'bash', zsh: 'bash', md: 'markdown', yml: 'yaml', ts: 'typescript', js: 'javascript' };
 
+/** Ids the page shell (shell.ts) uses for its own parts. */
+export const RESERVED_IDS = ['docs-search', 'docs-menu'];
+
 let highlighter: ReturnType<typeof createHighlighter> | undefined;
 let renderer: Promise<MarkdownIt> | undefined;
 
@@ -57,7 +60,8 @@ export function markdown(): Promise<MarkdownIt> {
 export async function render(source: string, href: (link: string) => string = (l) => l): Promise<Rendered> {
   const md = await markdown();
   const tokens = md.parse(source, {});
-  const seen = new Map<string, number>();
+  // The page shell's own ids, so a heading like "Docs search" gets docs-search-1 and never shadows the search dialog.
+  const seen = new Map<string, number>(RESERVED_IDS.map((id) => [id, 1]));
   const toc: Heading[] = [];
   let title = '';
   let firstParagraph = '';
