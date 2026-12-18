@@ -105,8 +105,10 @@ function SignInLink({ className, children }: { className: string; children: Reac
   const [href, setHref] = useState<string | undefined>(undefined);
   useEffect(() => setHref(signInUrl()), []);
   return (
+    // No address until the browser makes one: a click before the page's script runs then does nothing, instead of
+    // reloading the page or starting a sign-in that can't come back.
     <a
-      href={href ?? '/setup/'}
+      href={href}
       className={className}
       onClick={(event) => {
         if (href) return;
