@@ -96,6 +96,29 @@ function newFileUrl(repo: string, branch: string, content: string): string {
   return `https://github.com/${repo}/new/${path}?filename=.github/workflows/mergelight.yml&value=${encodeURIComponent(content)}`;
 }
 
+/**
+ * The link to sign in with GitHub. Its address holds a state this tab keeps, which the return trip must match. The
+ * build prerenders this page, so the address is made here in the browser, never at build time: a state written into
+ * the built page would differ from the one this tab keeps, and the first sign-in would fail.
+ */
+function SignInLink({ className, children }: { className: string; children: ReactNode }) {
+  const [href, setHref] = useState<string | undefined>(undefined);
+  useEffect(() => setHref(signInUrl()), []);
+  return (
+    <a
+      href={href ?? '/setup/'}
+      className={className}
+      onClick={(event) => {
+        if (href) return;
+        event.preventDefault();
+        window.location.assign(signInUrl());
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
 const WIDE = '(min-width: 1160px)';
 /** Whether there's room for the file beside the card. */
 function useWide(): boolean {
@@ -1472,13 +1495,13 @@ function Welcome({ failed, requested }: { failed: boolean; requested: boolean })
       </p>
       {failed && <p className="mt-4 text-[13px] text-human-ink">GitHub sign-in didn't work. Please try again.</p>}
       {requested ? (
-        <a href={signInUrl()} className="mt-6 inline-flex text-[13px] text-ink-3 transition-colors hover:text-ink">
+        <SignInLink className="mt-6 inline-flex text-[13px] text-ink-3 transition-colors hover:text-ink">
           Already approved? Continue with GitHub
-        </a>
+        </SignInLink>
       ) : (
-        <a href={signInUrl()} className={`${PRIMARY} mt-7`}>
+        <SignInLink className={`${PRIMARY} mt-7`}>
           <GitHubIcon className="size-[18px]" /> Continue with GitHub
-        </a>
+        </SignInLink>
       )}
     </div>
   );
@@ -1522,9 +1545,9 @@ function RepoStep({ repos, onChoose, failed, missing, onUpdateAll }: { repos: Re
     return (
       <div>
         <Heading title="Couldn't reach GitHub" sub="Your sign-in may have run out. Sign in again to pick up where you were." />
-        <a href={signInUrl()} className={`${PRIMARY} mt-6`}>
+        <SignInLink className={`${PRIMARY} mt-6`}>
           <GitHubIcon className="size-[18px]" /> Continue with GitHub
-        </a>
+        </SignInLink>
       </div>
     );
   }

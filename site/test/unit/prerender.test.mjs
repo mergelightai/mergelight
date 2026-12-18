@@ -61,6 +61,14 @@ test('the setup and legal pages hold their text and breadcrumbs before scripts r
     assert.deepEqual(types(html), ['BreadcrumbList'], route);
     assert.match(html, /<meta property="og:site_name" content="Mergelight">/, route);
   }
+  // A sign-in state written at build time would never match the one the visitor's tab keeps.
+  assert.doesNotMatch(read('setup/index.html'), /login\/oauth\/authorize/);
+});
+
+test('the plan prices in the built page are the real ones, not the counters\' starting zero', { skip }, () => {
+  const words = text(root(read('index.html')));
+  assert.match(words, /Light .*?\$ ?10 per developer per month, plus tax/);
+  assert.match(words, /Pro .*?\$ ?20 per developer per month, plus tax/);
 });
 
 test('each docs page has a TechArticle and breadcrumbs, written by Mergelight', { skip }, () => {

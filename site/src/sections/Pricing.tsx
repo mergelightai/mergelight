@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useSyncExternalStore, type ReactNode } from 'react';
 import CountUp from '../components/reactbits/CountUp';
 import PixelCard from '../components/reactbits/PixelCard';
 import { LIGHT_PER_DEV, PRO_PER_DEV } from '../bills';
@@ -96,6 +96,16 @@ function Plan({
   );
 }
 
+const noChange = () => () => {};
+/**
+ * A plan's price. The build writes the real number into the page, so search engines, AI tools and visitors without
+ * JavaScript read it; once React runs in the browser, it counts up to the same number as the card comes into view.
+ */
+function Price({ to }: { to: number }) {
+  const inBrowser = useSyncExternalStore(noChange, () => true, () => false);
+  return inBrowser ? <CountUp to={to} from={0} duration={1.4} /> : <>{to}</>;
+}
+
 export default function Pricing() {
   return (
     <section id="pricing" className="relative border-t border-line py-28 sm:py-36">
@@ -128,7 +138,7 @@ export default function Pricing() {
             tagline="For teams sharing review standards"
             price={
               <>
-                $<CountUp to={LIGHT_PER_DEV} from={0} duration={1.4} />
+                $<Price to={LIGHT_PER_DEV} />
               </>
             }
             unit="per developer per month, plus tax"
@@ -148,7 +158,7 @@ export default function Pricing() {
             tagline="For teams automating repeat work"
             price={
               <>
-                $<CountUp to={PRO_PER_DEV} from={0} duration={1.4} />
+                $<Price to={PRO_PER_DEV} />
               </>
             }
             unit="per developer per month, plus tax"
