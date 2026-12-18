@@ -2,8 +2,10 @@ node_modules/
 dist/
 *.tsbuildinfo
 
-# The docs pages, made from ../docs/*.md by docgen/build.ts on each build.
+# The docs, blog and comparison pages, made by docgen/build.ts on each build.
 /docs/
+/blog/
+/vs/
 
 # The build-time render of the public pages, which prerender.ts reads.
 .ssr/
