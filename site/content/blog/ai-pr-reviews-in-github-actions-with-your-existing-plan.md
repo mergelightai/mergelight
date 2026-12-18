@@ -6,13 +6,13 @@ updated: 2026-12-18
 ---
 You can run private AI pull request reviews directly inside your own GitHub Actions runner using the Claude, ChatGPT/Codex, or Google AI (Antigravity) subscription you already pay for, with $0 per-review SaaS fees and zero source code leaving your CI runner for a third-party review vendor.
 
-Most solo developers and small engineering teams already pay for a Claude, ChatGPT, or Google AI plan. Yet almost every hosted AI PR reviewer in 2026 charges a second usage bill on top ($1 to $10 per review in credits or Carrots) and requires granting a third-party cloud service read access to your repositories.
+Most solo developers and small engineering teams already pay for a Claude, ChatGPT, or Google AI plan. Yet most hosted AI PR reviewers in 2026 meter reviews on top of that plan, in credits, Carrots, or usage (from $0.05 to $25 per review, depending on the tool and tier), and require granting a third-party cloud service read access to your repositories.
 
 Running the reviewer inside GitHub Actions flips both defaults: your existing AI plan handles the inference, and your own runner keeps the repository checkout inside your GitHub security boundary.
 
 ## Why Third-Party SaaS PR Reviewers Create Two Avoidable Problems
 
-1. **Double billing:** Every hosted reviewer (CodeRabbit Carrots, Greptile credits, GitHub Copilot AI credits, Cursor Bugbot usage) meters reviews separately from the coding-agent plan you already pay for each month. A developer opening 15 to 20 PRs with two or three review rounds each easily triggers 40+ review runs per month.
+1. **Separate review metering:** Hosted reviewers meter reviews in their own units (CodeRabbit Carrots, Greptile credits, GitHub Copilot AI credits, Cursor Bugbot usage). Depending on the provider and plan, reviews either cost extra or use up usage that your plan includes. A developer opening 15 to 20 PRs with two or three review rounds each easily triggers 40+ review runs per month.
 2. **Third-party code egress:** Hosted reviewers pull your diffs and repository context into their own cloud infrastructure to index or analyze them. Self-hosting those tools usually requires an Enterprise contract (500+ seats or dedicated Kubernetes/VM clusters).
 
 ## How Zero-Network GitHub Actions Review Works
