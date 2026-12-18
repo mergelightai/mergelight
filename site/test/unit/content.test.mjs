@@ -128,7 +128,7 @@ test('the house rules: no long dashes, no # heading in the body, no Coachway, a 
   assert.match(problems('blog', 'a.md', BLOG.replace('The Action starts.', 'The Action starts — fast.')), /long dash/);
   assert.match(problems('blog', 'a.md', BLOG.replace('How a Mergelight review works', 'How a review works – fast')), /long dash/);
   assert.equal(problems('blog', 'a.md', BLOG), '', 'a dash inside a code block is fine');
-  assert.match(problems('blog', 'a.md', BLOG.replace('## What happens first', '# What happens first')), /the body has a # heading/);
+  assert.match(problems('blog', 'a.md', BLOG.replace('## What happens first', '# What happens first')), /the body has a top-level heading/);
   assert.match(problems('blog', 'a.md', BLOG.replace('The Action starts.', 'Built at Coachway.')), /mentions Coachway/);
   assert.match(problems('blog', 'Bad_Name.md', BLOG), /its name "Bad_Name" must be lower case words/);
   assert.match(problems('blog', 'a.md', 'No frontmatter here.'), /it has no frontmatter/);
@@ -310,7 +310,8 @@ test('the index shows each page with the day it was published, in that order', a
   assert.deepEqual(days, ['2026-12-12', '2026-12-10']);
 });
 
-test('a code example indented in a list may hold anything', () => {
+test('a code example may hold anything: indented in a list, or nested in a longer fence', () => {
+  assert.equal(problems('blog', 'a.md', BLOG.replace('The Action starts.', 'The Action starts.\n\n````markdown\n```yaml\nnote: a — dash\n```\n# Not a heading\n````\n')), '');
   assert.equal(problems('blog', 'a.md', BLOG.replace('The Action starts.', 'The Action starts.\n\n1. Run it:\n\n   ```bash\n   echo "a — dash"\n   ```\n')), '');
 });
 

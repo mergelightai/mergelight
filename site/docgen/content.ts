@@ -3,6 +3,7 @@
 // A collection with no files makes no pages and no links, so the site only shows Blog or Comparisons once it has one.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import markdownIt from 'markdown-it';
 import { parse as parseYaml } from 'yaml';
 import { SITE } from './pages.ts';
 import { esc, render } from './markdown.ts';
@@ -75,10 +76,21 @@ function isUrl(value: unknown): value is string {
   }
 }
 
-/** The text a reader sees, without code, so a code sample may hold anything. */
-function prose(body: string): string {
-  // A fence may be indented, as it is inside a list item.
-  return body.replace(/^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1/gm, '').replace(/`[^`\n]*`/g, '');
+// A parser for the checks only: it reads the body the way the page renders it.
+const parser = markdownIt({ html: false });
+
+/**
+ * What the body shows a reader, read by the Markdown parser so code (fenced at any length, indented, or inline) is left
+ * out exactly as the page renders it, and how many top-level headings it has (# , underlined or indented).
+ */
+function readBody(body: string): { prose: string; h1Count: number } {
+  const tokens = parser.parse(body, {});
+  const prose = tokens
+    .flatMap((t) => (t.type === 'inline' ? (t.children ?? []) : []))
+    .filter((c) => c.type === 'text')
+    .map((c) => c.content)
+    .join('\n');
+  return { prose, h1Count: tokens.filter((t) => t.type === 'heading_open' && t.tag === 'h1').length };
 }
 
 /**
@@ -132,10 +144,11 @@ export function validate(collection: Collection, file: string, data: unknown, bo
 
   // Everything a reader sees: for /vs/ also the competitor's name and the source labels.
   const shown = [title, description, typeof fm.competitor === 'string' ? fm.competitor : '', ...(result.sources ?? []).map((s) => s.label)];
-  const text = `${shown.join('\n')}\n${prose(body)}`;
+  const read = readBody(body);
+  const text = `${shown.join('\n')}\n${read.prose}`;
   if (/[—–]/.test(text)) problems.push('it has a long dash (— or –); use a comma, a colon or a full stop');
   if (/coachway/i.test(`${text}\n${body}`)) problems.push('it mentions Coachway');
-  if (/^#\s/m.test(prose(body))) problems.push('the body has a # heading; the title comes from the frontmatter, so start sections at ##');
+  if (read.h1Count) problems.push('the body has a top-level heading; the title comes from the frontmatter, so start sections at ##');
 
   if (problems.length) throw new Error(`content/${collection}/${file}:\n  - ${problems.join('\n  - ')}`);
   return result;
@@ -198,11 +211,9 @@ export async function renderCollection(dir: string, collection: Collection): Pro
     }
     const slug = file.replace(/\.md$/, '');
     const contentDir = join(dir, '..');
-    const { html, toc, h1Count } = await render(body, (href) => articleHref(href, collection, contentDir));
-    // What only the renderer sees: any top-level heading (also "Title\n===" and an indented #), and a Sources
-    // heading on a comparison, whose Sources section the page already makes from the frontmatter.
+    const { html, toc } = await render(body, (href) => articleHref(href, collection, contentDir));
+    // A Sources heading on a comparison: the page already makes its Sources section from the frontmatter.
     const late: string[] = [];
-    if (h1Count) late.push('the body has a top-level heading; the title comes from the frontmatter, so start sections at ##');
     if (collection === 'vs' && toc.some((h) => h.id === 'sources')) late.push('the body has a Sources heading; the page makes its Sources section from the frontmatter sources');
     if (late.length) {
       problems.push(`content/${collection}/${file}:\n  - ${late.join('\n  - ')}`);
