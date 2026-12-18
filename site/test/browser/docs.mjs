@@ -48,6 +48,11 @@ try {
 
   await page.goto(`${base}/docs/`, { waitUntil: 'load' });
   check((await page.$$eval('main a[href^="/docs/"]', (as) => as.length)) >= 3, 'the overview links to every page');
+  // The footer only links pages that were built: Blog and Comparisons show once they have a page (docgen/content.ts).
+  const footerLinks = await page.$$eval('footer a[href^="/"]', (as) => as.map((a) => a.getAttribute('href')));
+  const missing = footerLinks.filter((href) => !existsSync(join(dist, href, 'index.html')));
+  check(footerLinks.length >= 4 && !missing.length, `every footer link lands on a built page${missing.length ? ` (missing: ${missing.join(', ')})` : ''}`);
+  check(footerLinks.includes('/blog/') === existsSync(join(dist, 'blog', 'index.html')), 'the footer links the blog only when it has a page');
 
   await page.goto(`${base}/docs/github-action/`, { waitUntil: 'load' });
   check((await page.$eval('article h1', (h) => h.textContent)) === 'Mergelight GitHub Action', 'a page is finished HTML with its title');

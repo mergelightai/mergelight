@@ -1,7 +1,7 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { docsPlugin, writeDocs } from './docgen/build.ts';
+import { docsPlugin, writePages } from './docgen/build.ts';
 
 const root = decodeURIComponent(new URL('.', import.meta.url).pathname);
 const GA_MEASUREMENT_ID = 'G-CGF35P1FG0';
@@ -26,8 +26,8 @@ const analyticsPlugin = (): Plugin => ({
 });
 
 export default defineConfig(async () => {
-  // The docs pages are made from the Markdown files in docs/, one level up, before Vite builds them.
-  const docs = await writeDocs(root);
+  // The docs pages (from docs/, one level up) and the blog and comparison pages (from content/) are made before Vite builds them.
+  const pages = await writePages(root);
   return {
     plugins: [react(), tailwindcss(), docsPlugin(root), analyticsPlugin()],
     resolve: { alias: { '@': `${root}src` } },
@@ -35,7 +35,7 @@ export default defineConfig(async () => {
     server: { fs: { allow: ['..'] } },
     build: {
       rollupOptions: {
-        input: { main: 'index.html', setup: 'setup/index.html', dashboard: 'dashboard/index.html', privacy: 'privacy/index.html', terms: 'terms/index.html', refunds: 'refunds/index.html', ...docs },
+        input: { main: 'index.html', setup: 'setup/index.html', dashboard: 'dashboard/index.html', privacy: 'privacy/index.html', terms: 'terms/index.html', refunds: 'refunds/index.html', ...pages },
       },
     },
   };
