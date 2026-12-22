@@ -50,7 +50,7 @@ const DEFAULT_MODEL_NOTE: Record<AiProvider, string> = {
 const FIND_MODEL_NAME: Record<AiProvider, string> = {
   codex: 'Type the exact name, such as gpt-6.2-sol. To see them all, run codex and type /model.',
   claude: 'Type the exact name, such as claude-opus-5-5. To see them all, run claude and type /model.',
-  antigravity: 'Type the exact name, as agy models lists it.',
+  antigravity: 'Type a name from agy models without its effort ending: gemini-4-neon, not gemini-4-neon-high.',
 };
 
 const OTHER = 'other';

@@ -21,3 +21,8 @@ test('Codex names are lowercase with dashes, which is the spelling Codex takes',
   assert.ok(!isKnownModel('codex', 'gpt62sol'));
   assert.ok(!isKnownModel('codex', 'opus'), 'a Claude model is not offered for Codex');
 });
+
+test('Antigravity names carry no effort, which agy refuses next to the one a review passes', () => {
+  assert.ok(KNOWN_MODELS.antigravity.length);
+  for (const m of KNOWN_MODELS.antigravity) assert.doesNotMatch(m.value, /-(low|medium|high|xhigh)$/);
+});
