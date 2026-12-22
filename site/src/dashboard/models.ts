@@ -28,12 +28,13 @@ export const KNOWN_MODELS: Record<'codex' | 'claude' | 'antigravity', KnownModel
   // `agy models` lists each name once per effort, such as gemini-4-carbon-medium. agy refuses such a name next to
   // another --effort, and a review always passes one, so these are the names without that ending.
   antigravity: [
-    { value: 'gemini-4-neon', label: 'Gemini Neon', note: 'Google AI Pro or Ultra' },
-    { value: 'gemini-4-carbon', label: 'Gemini Carbon', note: 'Google AI Pro or Ultra' },
-    { value: 'gemini-helium', label: 'Gemini Helium', note: 'On every plan' },
-    { value: 'gemini-4-hydrogen', label: 'Gemini Hydrogen', note: 'On every plan' },
-    { value: 'claude-opus-5-5', label: 'Claude Opus 5.5', note: 'Google AI Pro or Ultra' },
-    { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', note: 'Google AI Pro or Ultra' },
+    { value: 'gemini-4-neon', label: 'Gemini Neon', note: 'Google AI Pro or Ultra, or an API key' },
+    { value: 'gemini-4-carbon', label: 'Gemini Carbon', note: 'Google AI Pro or Ultra, or an API key' },
+    { value: 'gemini-4-hydrogen', label: 'Gemini Hydrogen', note: 'Any Google AI plan, or an API key' },
+    // With a Gemini API key, agy 1.5.19 doesn't know these three and the review fails.
+    { value: 'gemini-helium', label: 'Gemini Helium', note: 'Any Google AI plan, no API key' },
+    { value: 'claude-opus-5-5', label: 'Claude Opus 5.5', note: 'Google AI Pro or Ultra, no API key' },
+    { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', note: 'Google AI Pro or Ultra, no API key' },
   ],
 };
 
