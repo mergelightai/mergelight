@@ -182,8 +182,11 @@ function ModelField({
   defaultNote: string;
   hint: string;
 }) {
-  const [typing, setTyping] = useState(false);
-  const other = Boolean(provider) && (typing || (value !== '' && !isKnownModel(provider!, value)));
+  // The text of "Other model" while it is typed. An empty one stays here and the draft goes back to the name it
+  // started from: closing the section, reloading or saving can then never turn a chosen model into the default.
+  const [typed, setTyped] = useState<string | null>(null);
+  const startedFrom = useRef(value);
+  const other = Boolean(provider) && (typed !== null || (value !== '' && !isKnownModel(provider!, value)));
   const choices: Choice[] = provider
     ? [
         { value: AUTO, label: 'Default', note: defaultNote },
@@ -200,8 +203,13 @@ function ModelField({
           disabled={disabled || !provider}
           onChange={(v) => {
             // "Other model" starts from the name picked until now. Only "Default" clears a model.
-            setTyping(v === OTHER);
-            if (v !== OTHER) onChange(v === AUTO ? '' : v);
+            if (v !== OTHER) {
+              setTyped(null);
+              onChange(v === AUTO ? '' : v);
+            } else if (!other) {
+              startedFrom.current = value;
+              setTyped(value);
+            }
           }}
           choices={choices}
           placeholder="Default"
@@ -211,10 +219,10 @@ function ModelField({
         <>
           <TextInput
             aria-label={`${label} name`}
-            value={value}
+            value={typed ?? value}
             maxLength={100}
             disabled={disabled}
-            // An empty name would be saved as the default, so the browser holds the save and says why.
+            // Holds the save while the name is empty, and says why.
             required
             pattern=".*\S.*"
             title="Type a model name, or pick Default"
@@ -222,9 +230,8 @@ function ModelField({
             autoCorrect="off"
             spellCheck={false}
             onChange={(e) => {
-              // Stay on "Other model" while the text is empty or happens to match a listed name.
-              setTyping(true);
-              onChange(e.target.value);
+              setTyped(e.target.value);
+              onChange(e.target.value.trim() ? e.target.value : startedFrom.current);
             }}
             placeholder="Exact model name"
             className="font-mono text-[13px]"

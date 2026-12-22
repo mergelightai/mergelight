@@ -1229,10 +1229,13 @@ const done = async (t) => {
   );
   expect(/Reset to automatic/.test(await t.text()) && /Updated by ada/.test(await t.text()), 'shows reset control and audit attribution after saving');
 
-  // "Other model" keeps the saved name to start from, and an emptied one can't be saved as the default.
+  // "Other model" keeps the saved name to start from. An emptied one holds the save, and closing the section
+  // over it keeps the saved model instead of quietly going back to the default.
+  const toggleModels = () => t.page.evaluate(() => [...document.querySelectorAll('main button')].find((b) => b.textContent.trim().startsWith('Models'))?.click());
   await pickModel(t, '', 'Reviewer model', 'Other model');
   const startsFrom = await t.page.evaluate(() => document.querySelector('[aria-label="Reviewer model name"]')?.value);
   expect(startsFrom === 'opus', `Other model starts from the saved name (${startsFrom})`);
+  await pickModel(t, '', 'Reasoning effort', 'High');
   for (const blank of ['', '  ']) {
     await t.page.focus('[aria-label="Reviewer model name"]');
     await t.page.evaluate(() => document.querySelector('[aria-label="Reviewer model name"]').select());
@@ -1241,9 +1244,15 @@ const done = async (t) => {
     const left = await t.page.evaluate(() => document.querySelector('[aria-label="Reviewer model name"]')?.value);
     await t.click('main button', 'Save');
     await wait(400);
-    expect(left === blank && t.aiSaves.length === 1, `an emptied model name is not saved (${JSON.stringify(left)}, saved ${JSON.stringify(t.aiSaves.slice(1).map((s) => s.model))})`);
+    expect(left === blank && t.aiSaves.length === 1, `an emptied model name holds the save (${JSON.stringify(left)}, saved ${JSON.stringify(t.aiSaves.slice(1).map((s) => s.model))})`);
   }
-  await pickModel(t, '', 'Reviewer model', 'Opus');
+  await toggleModels();
+  await wait(200);
+  await t.click('main button', 'Save');
+  await wait(600);
+  expect(t.aiSaves.length === 2 && t.aiSaves[1].model === 'opus' && t.aiSaves[1].effort === 'high', `closing Models over an emptied name keeps the saved model (${JSON.stringify(t.aiSaves[1])})`);
+  await toggleModels();
+  await wait(200);
 
   // Unsaved org edits survive saving a repository override.
   await t.page.click('[aria-label="Who reviews"]');
@@ -1304,7 +1313,7 @@ const done = async (t) => {
   // Org owner resets the org default back to automatic.
   await t.click('main button', 'Reset to automatic');
   await wait(600);
-  expect(t.aiSaves.length === 3 && t.aiSaves[2].provider === null && t.aiSaves[2].verify_with === null && t.aiSaves[2].effort === null, 'resets org default to automatic');
+  expect(t.aiSaves.length === 4 && t.aiSaves[3].provider === null && t.aiSaves[3].verify_with === null && t.aiSaves[3].effort === null, 'resets org default to automatic');
 
   // Non-owner org shows read-only notice.
   await t.menu('Switch org', 'fresh');
