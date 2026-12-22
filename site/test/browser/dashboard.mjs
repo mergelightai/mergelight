@@ -554,6 +554,21 @@ async function open(name, { signedOutAfter = Infinity, serverDown = false, forge
   console.log(`\n== ${name}`);
   return { page, plans, calls, deletes, exchanges, renewals, forgotten, added, removed, skillsAdded, skillsRemoved, written, writtenRemoved, checksAdded, checksRemoved, aiState, aiSaves, aiRemovals, adminGrants, errors, text, click, toggleMenu, menu, view, options, choose, dialog, signIn, comeBackFromGitHub, shot: (file) => page.screenshot({ path: `${out}${file}.png`, fullPage: true }).catch(() => {}) };
 }
+/** Opens a model menu inside `scope`, picks the entry with exactly this label, and says what the menu offered. */
+const pickModel = async (t, scope, field, label) => {
+  await t.page.click(`${scope}[aria-label="${field}"]`);
+  await wait(300);
+  const offered = await t.page.evaluate((want) => {
+    const options = [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')];
+    const texts = options.map((o) => o.textContent);
+    options.find((o) => [...o.querySelectorAll('span')].some((s) => !s.children.length && s.textContent === want))?.click();
+    return texts;
+  }, label);
+  await wait(250);
+  return offered;
+};
+const modelLocked = (t, scope, field) => t.page.evaluate((s) => document.querySelector(s)?.hasAttribute('data-disabled'), `${scope}[aria-label="${field}"]`);
+
 const done = async (t) => {
   if (t.errors.length) { console.log('  page errors', t.errors.slice(0, 3)); failures++; }
   await t.page.close();
@@ -1194,9 +1209,10 @@ const done = async (t) => {
   await wait(300);
   await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Claude'))?.click());
   await wait(250);
-  await t.page.evaluate(() => [...document.querySelectorAll('main button')].find((b) => b.textContent.trim().startsWith('Custom models'))?.click());
+  await t.page.evaluate(() => [...document.querySelectorAll('main button')].find((b) => b.textContent.trim().startsWith('Models'))?.click());
   await wait(200);
-  await t.page.type('[aria-label="Reviewer model"]', 'opus');
+  expect(await modelLocked(t, '', 'Checker model'), 'a model cannot be picked before its AI is');
+  await pickModel(t, '', 'Reviewer model', 'Opus');
   await t.page.click('[aria-label="Who checks findings"]');
   await wait(300);
   await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Codex'))?.click());
@@ -1218,9 +1234,23 @@ const done = async (t) => {
   await wait(300);
   await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Codex'))?.click());
   await wait(250);
-  await t.page.type('[aria-label="Reviewer model"]', 'gpt-5.4');
-  // Same non-Claude reviewer + checker with a custom reviewer model explains that blank checker model reuses it.
-  expect(/Leave blank to reuse the reviewer model above\./.test(await t.text()), 'checker model hint reflects inheriting reviewer model on same non-Claude AI');
+  const cleared = await t.page.evaluate(() => document.querySelector('[aria-label="Reviewer model"]')?.textContent ?? '');
+  expect(/^Default/.test(cleared), `picking another AI clears the model (${cleared})`);
+  const offered = await pickModel(t, '', 'Reviewer model', 'GPT-6.2 Sol');
+  expect(offered.some((o) => o.includes('gpt-6.2-sol')) && !offered.some((o) => /opus/i.test(o)) && /^Other model/.test(offered.at(-1)), `lists Codex's models with their exact names (${offered.join(' | ')})`);
+  // Same non-Claude reviewer + checker with a reviewer model explains that the default checker model reuses it.
+  expect(/Default reuses the reviewer model\./.test(await t.text()), 'checker model hint reflects inheriting reviewer model on same non-Claude AI');
+
+  // Two long names in the Models row are cut off on a phone, and don't make the page wider.
+  await pickModel(t, '', 'Checker model', 'GPT-6.1 Terra');
+  const desktop = t.page.viewport();
+  await t.page.setViewport({ width: 390, height: 844 });
+  await wait(400);
+  const phoneWidth = await t.page.evaluate(() => document.documentElement.scrollWidth);
+  expect(phoneWidth <= 390, `the page fits a phone with two models picked (${phoneWidth})`);
+  await t.page.setViewport(desktop);
+  await wait(400);
+  await pickModel(t, '', 'Checker model', 'Default');
 
   // Repo admin adds a per-repository override for acme/widgets, sees it listed, then removes it.
   await t.click('main button', 'Add override');
@@ -1229,15 +1259,25 @@ const done = async (t) => {
   await wait(300);
   await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Codex'))?.click());
   await wait(250);
-  await t.page.evaluate(() => [...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim().startsWith('Custom models'))?.click());
+  await t.page.evaluate(() => [...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim().startsWith('Models'))?.click());
   await wait(200);
-  await t.page.type('[role=dialog] [aria-label="Reviewer model"]', 'gpt-5.4');
+  // A model that isn't listed can still be typed, and a listed name typed by hand keeps its text field.
+  await pickModel(t, '[role=dialog] ', 'Reviewer model', 'Other model');
+  await t.page.type('[role=dialog] [aria-label="Reviewer model name"]', 'gpt-5.4');
+  expect(/run codex and type \/model/.test(await t.dialog()), 'Other model says where to find the exact name');
+  await t.page.screenshot({ path: `${out}review-ai-other-model.png` });
   await t.click('[role=dialog] button', 'Save override');
   await wait(600);
   const withOverride = await t.text();
   expect(/acme\/widgets/.test(withOverride) && /Reviews with Codex \(gpt-5\.4\)/.test(withOverride), 'lists the saved repository override');
-  const keptModel = await t.page.evaluate(() => document.querySelector('[aria-label="Reviewer model"]')?.value);
-  expect(keptModel === 'gpt-5.4', `saving a repo override preserves unsaved org edits (${keptModel})`);
+  const keptModel = await t.page.evaluate(() => document.querySelector('[aria-label="Reviewer model"]')?.textContent ?? '');
+  expect(/GPT-6\.2 Sol/.test(keptModel), `saving a repo override preserves unsaved org edits (${keptModel})`);
+  await t.page.click('[aria-label="Edit AI override for acme/widgets"]');
+  await wait(400);
+  const typedModel = await t.page.evaluate(() => document.querySelector('[role=dialog] [aria-label="Reviewer model name"]')?.value);
+  expect(typedModel === 'gpt-5.4', `a saved model that isn't listed opens as Other model with its name (${typedModel})`);
+  await t.click('[role=dialog] button', 'Cancel');
+  await wait(400);
   await t.page.click('[aria-label="Remove AI override for acme/widgets"]');
   await wait(300);
   await t.click('[data-slot=popover-content] button', 'Remove');
@@ -1270,9 +1310,9 @@ const done = async (t) => {
   await wait(300);
   await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Claude'))?.click());
   await wait(250);
-  await t.page.evaluate(() => [...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim().startsWith('Custom models'))?.click());
+  await t.page.evaluate(() => [...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim().startsWith('Models'))?.click());
   await wait(200);
-  await t.page.type('[role=dialog] [aria-label="Reviewer model"]', 'sonnet');
+  await pickModel(t, '[role=dialog] ', 'Reviewer model', 'Sonnet');
   await t.click('[role=dialog] button', 'Save override');
   await t.page.waitForFunction(() => /Your review AI settings couldn't load/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 10000 }).catch(() => null);
   expect(t.renewals.length === 1 && t.aiSaves.length === 0, 'expired session on AI save renews sign-in without saving');
@@ -1281,9 +1321,9 @@ const done = async (t) => {
   await t.page.waitForFunction(() => /Still could not load review AI settings/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 5000 }).catch(() => null);
   expect(/Still could not load review AI settings/.test(await t.text()), 'a second failed AI settings load shows explicit retry failure feedback');
   await t.click('main button', 'Try again');
-  await t.page.waitForFunction(() => document.querySelector('[role=dialog] [aria-label="Reviewer model"]')?.value === 'sonnet', { timeout: 5000 }).catch(() => null);
-  const restoredModel = await t.page.evaluate(() => document.querySelector('[role=dialog] [aria-label="Reviewer model"]')?.value);
-  expect(restoredModel === 'sonnet', `after retry succeeds, the override dialog still re-opens with the draft intact (${restoredModel})`);
+  await t.page.waitForFunction(() => /^Sonnet/.test(document.querySelector('[role=dialog] [aria-label="Reviewer model"]')?.textContent ?? ''), { timeout: 5000 }).catch(() => null);
+  const restoredModel = await t.page.evaluate(() => document.querySelector('[role=dialog] [aria-label="Reviewer model"]')?.textContent ?? '');
+  expect(/^Sonnet/.test(restoredModel), `after retry succeeds, the override dialog still re-opens with the draft intact (${restoredModel})`);
   await t.click('[role=dialog] button', 'Save override');
   await wait(600);
   expect(t.aiSaves.length === 1 && t.aiSaves[0].repo_id === 501 && t.aiSaves[0].provider === 'claude' && t.aiSaves[0].model === 'sonnet', 'one more click saves the restored override');
@@ -1327,9 +1367,9 @@ const done = async (t) => {
   await wait(300);
   await t.page.evaluate(() => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent.startsWith('Codex'))?.click());
   await wait(250);
-  await t.page.evaluate(() => [...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim().startsWith('Custom models'))?.click());
+  await t.page.evaluate(() => [...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim().startsWith('Models'))?.click());
   await wait(200);
-  expect(/Leave blank to reuse the inherited org reviewer model\./.test(await t.dialog()), 'checker model hint accounts for inherited org reviewer model');
+  expect(/Default reuses the inherited org reviewer model\./.test(await t.dialog()), 'checker model hint accounts for inherited org reviewer model');
   await done(t);
 }
 
