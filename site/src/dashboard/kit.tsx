@@ -203,9 +203,9 @@ export function TextInput({ className, ...props }: ComponentProps<typeof Input>)
 export type Choice = { value: string; label: string; disabled?: boolean; note?: string };
 
 /** A choice from a short list, in the small window style of the menus. */
-export function Choose({ label, value, onChange, choices, placeholder }: { label: string; value: string | null; onChange: (v: string) => void; choices: Choice[]; placeholder: string }) {
+export function Choose({ label, value, onChange, choices, placeholder, disabled }: { label: string; value: string | null; onChange: (v: string) => void; choices: Choice[]; placeholder: string; disabled?: boolean }) {
   return (
-    <Select value={value} onValueChange={(v) => v && onChange(String(v))} items={choices.map((c) => ({ value: c.value, label: c.label }))}>
+    <Select value={value} disabled={disabled} onValueChange={(v) => v && onChange(String(v))} items={choices.map((c) => ({ value: c.value, label: c.label }))}>
       <SelectTrigger aria-label={label} className="h-10 w-full px-3.5">
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>

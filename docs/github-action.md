@@ -24,7 +24,7 @@ If the review itself can't run, for example because the login expired, the check
 
 ### Two AIs: one reviews, the other checks
 
-`provider` says who reviews, and `verify-with` says who checks the findings, which drops the ones it can disprove. A value you set in the workflow always wins; teams that use the [dashboard](https://mergelight.dev/dashboard/) can also choose the reviewer, checker, models and reasoning effort under **Settings -> Review AI** for the whole org or per repository (explicit workflow inputs still take precedence). Left empty:
+`provider` says who reviews, and `verify-with` says who checks the findings, which drops the ones it can disprove. A value you set in the workflow always wins; teams that use the [dashboard](https://mergelight.dev/dashboard/) can also choose the reviewer, checker, models and reasoning effort under **Settings -> Review AI** for the whole org or per repository (explicit workflow inputs still take precedence). Models are picked from a list there, and **Other model** takes any other exact name. Left empty:
 
 - **Who reviews:** Claude when the repository has a Claude login and no ChatGPT login, Antigravity when it has only an Antigravity login, and Codex otherwise.
 - **Who checks:** when another AI has a login too, that AI, so two AIs look at every finding: Claude first, then Codex, then Antigravity. With one login, the reviewer checks its own findings.
@@ -168,7 +168,7 @@ Mergelight also checks each `.github/instructions/*.instructions.md` file as a r
 | `openai-api-key` | | OpenAI API key |
 | `secrets-token` | | Only without the app: a token that can update secrets, to save refreshed logins |
 | `auth-secret-name` | `CODEX_AUTH_JSON` | The secret the refreshed login is saved to, which must be the one `codex-auth-json` reads. It must be the repository's own, not an organization's, and the job must not use a GitHub environment, whose secret would win: such a login is never refreshed, as the new one could only be saved to this repository and would sign out every other repository that shares it. When it is due for a refresh, Codex doesn't run on it, and the review says how to save one of its own. Nor is a login refreshed, or used, when the secret was saved again after the run read it, or when GitHub can't say whose it is: the review then says to run it again. The check needs the job's `id-token: write` permission |
-| `model` | Codex default | Model to review with. For Antigravity, a slug from `agy models` |
+| `model` | Codex default | Model to review with, by its exact name: `gpt-6.2-sol` for Codex (`/model` in `codex` lists them), or `opus` or `claude-opus-5-5` for Claude. For Antigravity, a slug from `agy models` |
 | `effort` | `high` | Reasoning effort: `low`, `medium` or `high` |
 | `antigravity-auth-json` | | A Google AI plan's Antigravity login. See [Antigravity](#antigravity) |
 | `gemini-api-key` | | A Gemini API key for Antigravity. The plan's login is used first if both are set |

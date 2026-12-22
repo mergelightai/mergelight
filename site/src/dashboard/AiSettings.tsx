@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { SignedOut, type AiEffort, type AiProvider, type AiSettings, type AiSettingsInput, type Org, type OrgAiConfig, type RepoAiOverride } from './api';
 import { ago } from './format';
 import { Choose, Confirm, Field, GlassCard, markResume, ReadOnly, TextInput, type Choice } from './kit';
+import { isKnownModel, KNOWN_MODELS } from './models';
 
 const AUTO = 'auto';
 
@@ -39,11 +40,20 @@ const EFFORT_CHOICES: Choice[] = [
   { value: 'high', label: 'High' },
 ];
 
-const MODEL_PLACEHOLDER: Record<AiProvider, string> = {
-  codex: "Codex's default",
+const DEFAULT_MODEL_NOTE: Record<AiProvider, string> = {
+  codex: 'Codex picks its own default',
   claude: 'opus',
-  antigravity: "Antigravity's default",
+  antigravity: 'Antigravity picks its own default',
 };
+
+/** Where each AI shows the exact names it takes. */
+const FIND_MODEL_NAME: Record<AiProvider, string> = {
+  codex: 'Type the exact name, such as gpt-6.2-sol. To see them all, run codex and type /model.',
+  claude: 'Type the exact name, such as claude-opus-5-5. To see them all, run claude and type /model.',
+  antigravity: 'Type the exact name, as agy models lists it.',
+};
+
+const OTHER = 'other';
 
 interface Draft {
   provider: string;
@@ -151,14 +161,102 @@ function describeConfig(c: Pick<OrgAiConfig, 'provider' | 'model' | 'verify_with
   return parts.length ? parts.join(' · ') : isOverride ? 'Inherits org default' : 'Automatic (workflow default)';
 }
 
+/**
+ * A model from the list of the AI it runs on, or one typed by hand. Give it a new key when the AI or the saved
+ * settings change, so a half-typed name never carries over.
+ */
+function ModelField({
+  label,
+  provider,
+  value,
+  onChange,
+  disabled,
+  defaultNote,
+  hint,
+}: {
+  label: string;
+  provider: AiProvider | null;
+  value: string;
+  onChange: (next: string) => void;
+  disabled: boolean;
+  defaultNote: string;
+  hint: string;
+}) {
+  // The text of "Other model" while it is typed. An empty one stays here and the draft goes back to the name it
+  // started from: closing the section, reloading or saving can then never turn a chosen model into the default.
+  const [typed, setTyped] = useState<string | null>(null);
+  const startedFrom = useRef('');
+  const other = Boolean(provider) && (typed !== null || (value !== '' && !isKnownModel(provider!, value)));
+  const choices: Choice[] = provider
+    ? [
+        { value: AUTO, label: 'Default', note: defaultNote },
+        ...KNOWN_MODELS[provider].map((m) => ({ value: m.value, label: m.label, note: `${m.value} \u00b7 ${m.note}` })),
+        { value: OTHER, label: 'Other model', note: 'Type its exact name' },
+      ]
+    : [{ value: AUTO, label: 'Default' }];
+  return (
+    <div className="grid content-start gap-2">
+      <Field label={label} hint={other ? undefined : hint}>
+        <Choose
+          label={label}
+          value={other ? OTHER : value || AUTO}
+          disabled={disabled || !provider}
+          onChange={(v) => {
+            // "Other model" starts from the name picked until now. Only "Default" clears a model.
+            if (v !== OTHER) {
+              setTyped(null);
+              onChange(v === AUTO ? '' : v);
+            } else if (!other) {
+              startedFrom.current = value;
+              setTyped(value);
+            }
+          }}
+          choices={choices}
+          placeholder="Default"
+        />
+      </Field>
+      {other && provider && (
+        <>
+          <TextInput
+            aria-label={`${label} name`}
+            value={typed ?? value}
+            maxLength={100}
+            disabled={disabled}
+            // Holds the save while the name is empty, and says why.
+            required
+            pattern=".*\S.*"
+            title="Type a model name, or pick Default"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            onChange={(e) => {
+              // A name that isn't listed opens this field by itself, so its first edit is where the typing starts. Not
+              // when the field appears, as a reopened dialog fills in the saved name only after that.
+              if (typed === null) startedFrom.current = value;
+              setTyped(e.target.value);
+              onChange(e.target.value.trim() ? e.target.value : startedFrom.current);
+            }}
+            placeholder="Exact model name"
+            className="font-mono text-[13px]"
+          />
+          <span className="text-xs leading-relaxed text-ink-4">{FIND_MODEL_NAME[provider]}</span>
+        </>
+      )}
+    </div>
+  );
+}
+
 function AiFields({
   draft,
+  baseKey,
   onChange,
   disabled,
   scope,
   inheritedOrg,
 }: {
   draft: Draft;
+  /** The saved settings the draft started from. */
+  baseKey: string;
   onChange: (next: Draft) => void;
   disabled: boolean;
   scope: 'org' | 'repo';
@@ -181,18 +279,18 @@ function AiFields({
   const effectiveRevProvider = revProvider ?? inheritedRevProvider;
   const knownRevModel = revProvider ? draft.model.trim() : inheritedRevProvider ? (inheritedOrg?.model ?? '') : '';
   const sameNonClaude = Boolean(chkProvider && chkProvider !== 'claude' && effectiveRevProvider === chkProvider);
-  const checkerPlaceholder = !chkProvider ? 'Default' : sameNonClaude && knownRevModel ? knownRevModel : MODEL_PLACEHOLDER[chkProvider];
+  const checkerDefault = !chkProvider ? '' : sameNonClaude && knownRevModel ? knownRevModel : DEFAULT_MODEL_NOTE[chkProvider];
   const checkerHint = !chkProvider
     ? 'Pick a checker AI first to set a model.'
     : sameNonClaude && knownRevModel
       ? revProvider
-        ? 'Leave blank to reuse the reviewer model above.'
-        : 'Leave blank to reuse the inherited org reviewer model.'
+        ? 'Default reuses the reviewer model.'
+        : 'Default reuses the inherited org reviewer model.'
       : sameNonClaude
-        ? 'Leave blank for this AI\u2019s default (or the reviewer model if one is set).'
+        ? 'Default is this AI\u2019s own, or the reviewer model if one is set.'
         : chkProvider !== 'claude' && !revProvider
-          ? 'Leave blank for this AI\u2019s default, or the reviewer model if the same AI also reviews.'
-          : 'Leave blank for this AI\u2019s default model.';
+          ? 'Default is this AI\u2019s own, or the reviewer model if the same AI also reviews.'
+          : 'Default is this AI\u2019s own model.';
 
   const modelSummary = [draft.model.trim(), draft.verify_model.trim()].filter(Boolean).join(' · ');
 
@@ -228,41 +326,40 @@ function AiFields({
           onClick={() => setModelsOpen((open) => !open)}
           className="flex w-full items-center justify-between gap-3 rounded-[10px] px-3.5 py-2.5 text-left transition-colors hover:bg-white/[0.02]"
         >
-          <span className="flex items-center gap-2 text-[13px] font-medium text-ink-2">
-            Custom models
+          <span className="flex shrink-0 items-center gap-2 text-[13px] font-medium text-ink-2">
+            Models
             <span className="font-normal text-ink-4">(optional)</span>
           </span>
-          <span className="flex items-center gap-2">
-            <span className={cn('max-w-[14rem] truncate text-[12.5px]', modelSummary ? 'font-mono text-ink-2' : 'text-ink-4')}>
+          <span className="flex min-w-0 flex-1 items-center gap-2">
+            {/* No width of its own, so two long names are cut off instead of making a phone's page wider. */}
+            <span className={cn('w-0 flex-1 truncate text-right text-[12.5px]', modelSummary ? 'font-mono text-ink-2' : 'text-ink-4')}>
               {modelSummary || 'Using defaults'}
             </span>
-            <ChevronDownIcon className={cn('size-3.5 text-ink-4 transition-transform duration-150', modelsOpen && 'rotate-180')} />
+            <ChevronDownIcon className={cn('size-3.5 shrink-0 text-ink-4 transition-transform duration-150', modelsOpen && 'rotate-180')} />
           </span>
         </button>
         {modelsOpen && (
           <div className="grid gap-4 border-t border-white/[0.06] px-3.5 py-4 sm:grid-cols-2">
-            <Field label="Reviewer model" hint={revProvider ? 'Leave blank for this AI\u2019s default model.' : 'Pick a reviewer AI first to set a model.'}>
-              <TextInput
-                aria-label="Reviewer model"
-                value={draft.model}
-                maxLength={100}
-                disabled={disabled || !revProvider}
-                onChange={(e) => onChange({ ...draft, model: e.target.value })}
-                placeholder={revProvider ? MODEL_PLACEHOLDER[revProvider] : 'Default'}
-                className="font-mono text-[13px]"
-              />
-            </Field>
-            <Field label="Checker model" hint={checkerHint}>
-              <TextInput
-                aria-label="Checker model"
-                value={draft.verify_model}
-                maxLength={100}
-                disabled={disabled || !chkProvider}
-                onChange={(e) => onChange({ ...draft, verify_model: e.target.value })}
-                placeholder={checkerPlaceholder}
-                className="font-mono text-[13px]"
-              />
-            </Field>
+            <ModelField
+              key={`reviewer|${draft.provider}|${baseKey}`}
+              label="Reviewer model"
+              provider={revProvider}
+              value={draft.model}
+              onChange={(model) => onChange({ ...draft, model })}
+              disabled={disabled}
+              defaultNote={revProvider ? DEFAULT_MODEL_NOTE[revProvider] : ''}
+              hint={revProvider ? 'Default is this AI\u2019s own model.' : 'Pick a reviewer AI first to set a model.'}
+            />
+            <ModelField
+              key={`checker|${draft.verify_with}|${baseKey}`}
+              label="Checker model"
+              provider={chkProvider}
+              value={draft.verify_model}
+              onChange={(verify_model) => onChange({ ...draft, verify_model })}
+              disabled={disabled}
+              defaultNote={checkerDefault}
+              hint={checkerHint}
+            />
           </div>
         )}
       </div>
@@ -415,7 +512,7 @@ function OverrideDialog({
                   />
                 </Field>
               )}
-              <AiFields draft={draft} onChange={setDraft} disabled={busy} scope="repo" inheritedOrg={inheritedOrg} />
+              <AiFields draft={draft} baseKey={`${repoId}|${baseKey}`} onChange={setDraft} disabled={busy} scope="repo" inheritedOrg={inheritedOrg} />
             </div>
             {error && <p className="mx-5 mb-4 rounded-[8px] bg-blocked/[0.1] px-3.5 py-2.5 text-[13px] text-blocked-ink shadow-[inset_0_0_0_1px_rgb(211_134_125/0.25)]">{error}</p>}
             <div className="flex items-center justify-end gap-2 border-t border-white/[0.06] bg-shell/60 px-5 py-3">
@@ -618,7 +715,7 @@ export function AiSettingsCard({
                 </div>
               </div>
             )}
-            <AiFields draft={draft} onChange={updateDraft} disabled={busy || planEnded} scope="org" />
+            <AiFields draft={draft} baseKey={draftBaseKey} onChange={updateDraft} disabled={busy || planEnded} scope="org" />
             {error && <p role="alert" className="text-[13px] text-blocked-ink">{error}</p>}
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <Button type="submit" disabled={!dirty || busy || draftConflict || (planEnded && !isClearing)}>
