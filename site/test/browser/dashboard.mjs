@@ -1301,8 +1301,25 @@ const done = async (t) => {
   await wait(400);
   const typedModel = await t.page.evaluate(() => document.querySelector('[role=dialog] [aria-label="Reviewer model name"]')?.value);
   expect(typedModel === 'gpt-5.4', `a saved model that isn't listed opens as Other model with its name (${typedModel})`);
+  // A name typed and then cancelled never comes back: not even when the next edit empties the field and closes Models.
+  const nameField = '[role=dialog] [aria-label="Reviewer model name"]';
+  const emptyName = async () => {
+    await t.page.focus(nameField);
+    await t.page.evaluate((s) => document.querySelector(s).select(), nameField);
+    await t.page.keyboard.press('Backspace');
+  };
+  await emptyName();
+  await t.page.keyboard.type('gpt-cancelled');
   await t.click('[role=dialog] button', 'Cancel');
   await wait(400);
+  await t.page.click('[aria-label="Edit AI override for acme/widgets"]');
+  await wait(400);
+  await emptyName();
+  await t.page.evaluate(() => [...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim().startsWith('Models'))?.click());
+  await wait(200);
+  await t.click('[role=dialog] button', 'Save override');
+  await wait(600);
+  expect(t.aiSaves.length === 4 && t.aiSaves[3].model === 'gpt-5.4', `a cancelled model name is not saved later (${t.aiSaves.at(-1)?.model})`);
   await t.page.click('[aria-label="Remove AI override for acme/widgets"]');
   await wait(300);
   await t.click('[data-slot=popover-content] button', 'Remove');
@@ -1313,7 +1330,7 @@ const done = async (t) => {
   // Org owner resets the org default back to automatic.
   await t.click('main button', 'Reset to automatic');
   await wait(600);
-  expect(t.aiSaves.length === 4 && t.aiSaves[3].provider === null && t.aiSaves[3].verify_with === null && t.aiSaves[3].effort === null, 'resets org default to automatic');
+  expect(t.aiSaves.length === 5 && t.aiSaves[4].provider === null && t.aiSaves[4].verify_with === null && t.aiSaves[4].effort === null, 'resets org default to automatic');
 
   // Non-owner org shows read-only notice.
   await t.menu('Switch org', 'fresh');

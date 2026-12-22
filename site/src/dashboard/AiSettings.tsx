@@ -185,7 +185,7 @@ function ModelField({
   // The text of "Other model" while it is typed. An empty one stays here and the draft goes back to the name it
   // started from: closing the section, reloading or saving can then never turn a chosen model into the default.
   const [typed, setTyped] = useState<string | null>(null);
-  const startedFrom = useRef(value);
+  const startedFrom = useRef('');
   const other = Boolean(provider) && (typed !== null || (value !== '' && !isKnownModel(provider!, value)));
   const choices: Choice[] = provider
     ? [
@@ -230,6 +230,9 @@ function ModelField({
             autoCorrect="off"
             spellCheck={false}
             onChange={(e) => {
+              // A name that isn't listed opens this field by itself, so its first edit is where the typing starts. Not
+              // when the field appears, as a reopened dialog fills in the saved name only after that.
+              if (typed === null) startedFrom.current = value;
               setTyped(e.target.value);
               onChange(e.target.value.trim() ? e.target.value : startedFrom.current);
             }}
