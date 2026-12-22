@@ -50,7 +50,7 @@ const DEFAULT_MODEL_NOTE: Record<AiProvider, string> = {
 const FIND_MODEL_NAME: Record<AiProvider, string> = {
   codex: 'Type the exact name, such as gpt-6.2-sol. To see them all, run codex and type /model.',
   claude: 'Type the exact name, such as claude-opus-5-5. To see them all, run claude and type /model.',
-  antigravity: 'Type the exact name without its effort ending, such as -high. To see them all, run agy models.',
+  antigravity: 'Type the exact name, as agy models lists it.',
 };
 
 const OTHER = 'other';
@@ -199,9 +199,9 @@ function ModelField({
           value={other ? OTHER : value || AUTO}
           disabled={disabled || !provider}
           onChange={(v) => {
+            // "Other model" starts from the name picked until now. Only "Default" clears a model.
             setTyping(v === OTHER);
             if (v !== OTHER) onChange(v === AUTO ? '' : v);
-            else if (!other) onChange('');
           }}
           choices={choices}
           placeholder="Default"
@@ -214,6 +214,10 @@ function ModelField({
             value={value}
             maxLength={100}
             disabled={disabled}
+            // An empty name would be saved as the default, so the browser holds the save and says why.
+            required
+            pattern=".*\S.*"
+            title="Type a model name, or pick Default"
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}

@@ -1229,6 +1229,22 @@ const done = async (t) => {
   );
   expect(/Reset to automatic/.test(await t.text()) && /Updated by ada/.test(await t.text()), 'shows reset control and audit attribution after saving');
 
+  // "Other model" keeps the saved name to start from, and an emptied one can't be saved as the default.
+  await pickModel(t, '', 'Reviewer model', 'Other model');
+  const startsFrom = await t.page.evaluate(() => document.querySelector('[aria-label="Reviewer model name"]')?.value);
+  expect(startsFrom === 'opus', `Other model starts from the saved name (${startsFrom})`);
+  for (const blank of ['', '  ']) {
+    await t.page.focus('[aria-label="Reviewer model name"]');
+    await t.page.evaluate(() => document.querySelector('[aria-label="Reviewer model name"]').select());
+    await t.page.keyboard.press('Backspace');
+    if (blank) await t.page.keyboard.type(blank);
+    const left = await t.page.evaluate(() => document.querySelector('[aria-label="Reviewer model name"]')?.value);
+    await t.click('main button', 'Save');
+    await wait(400);
+    expect(left === blank && t.aiSaves.length === 1, `an emptied model name is not saved (${JSON.stringify(left)}, saved ${JSON.stringify(t.aiSaves.slice(1).map((s) => s.model))})`);
+  }
+  await pickModel(t, '', 'Reviewer model', 'Opus');
+
   // Unsaved org edits survive saving a repository override.
   await t.page.click('[aria-label="Who reviews"]');
   await wait(300);
